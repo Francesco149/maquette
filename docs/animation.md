@@ -12,7 +12,8 @@ The model is the finished part of this project. Rig and animation run, pass thei
 ## What is weak
 
 - **The motion reads stiff.** Hand-written keys have clean poses and little life between them. In the ready walk the knees never fully straighten and the trunk hardly gives.
-- **Wide sleeves can float** where they should drop and lie against the wrist.
+- **Wide sleeves can float** where they should drop and lie against the wrist. The reason is known: `kit/mq/sleeve.py` pulls the cloth back to the shape it was modelled in, arms held out, and has no gravity of its own. A first test
+  with a real cloth solver (position-based, with gravity and capsules for arms and body, the cuff held at the wrist) already hangs and folds much better at well under a millisecond a frame. That is the direction.
 - The idle's lapel gesture turns the arm over on characters with very short arms (`moves.idle(gesture='none')` avoids it).
 - Clips made by separate agents can end in slightly different resting poses: blend between them.
 - More than 64 bones with hair and wide sleeves; some game engines want fewer.
