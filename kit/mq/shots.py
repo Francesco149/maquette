@@ -33,7 +33,7 @@ def mode(m):
     s.render.image_settings.file_format = 'PNG'; s.render.image_settings.color_mode = 'RGBA'
     s.render.engine = ENG; sh = s.display.shading
     s.display.render_aa = '8'
-    sh.show_backface_culling = m == 'cull'; sh.show_cavity = False
+    sh.show_backface_culling = m == 'cull' or any(o.name in bpy.data.objects and o.get('shell') and any(x.use_backface_culling for x in o.data.materials if x) for o in bpy.data.objects if o.type == 'MESH'); sh.show_cavity = False      # a rigged wide sleeve is one-sided (rig.py sew)
     if m == 'tex': sh.light = 'FLAT'; sh.color_type = 'TEXTURE'; s.display.render_aa = '16'
     if m == 'cull': sh.light = 'FLAT'; sh.color_type = 'OBJECT'; s.display.render_aa = 'OFF'
     if m == 'clay': sh.light = 'STUDIO'; sh.color_type = 'SINGLE'; sh.single_color = (.8, .78, .76); sh.show_cavity = True

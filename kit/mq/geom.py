@@ -26,7 +26,8 @@ class Part:
     def mirror(s, name=None):                                          # the other side; shares the texture space
         m = Part(name or other(s.name), s.v * [-1, 1, 1], [q[::-1] for q in s.f], s.uv, s.mat, texel=s.texel, kind=s.kind)
         m.sym = s.name; m.joints = {other(k): (A(c) * [-1, 1, 1], r) for k, (c, r) in s.joints.items()}
-        if hasattr(s, 'wrap'): m.wrap = s.wrap                         # a tube's seam is the same on both sides
+        for k in ('wrap', 'shell'):                                    # a tube's seam, a sleeve's lining: the same on both sides
+            if hasattr(s, k): setattr(m, k, getattr(s, k))
         return m
 
 def other(n):
@@ -419,3 +420,32 @@ def shell(src, name, pick, off, mat='body', texel=1.0):
         F.append([b, a, inn[a], inn[b]])
     if inn: I = list(inn); V = np.vstack([V, src.v[[used[i] for i in I]] - N[[used[i] for i in I]] * off * .3]); UV = np.vstack([UV, UV[I]])
     p = Part(name, V, F, UV, mat, texel=texel); p.sym = name if src.sym == src.name and abs(V[:, 0].min() + V[:, 0].max()) < 1e-4 else None; return p      # one sleeve is not symmetric, a bodice is
+
+def sleeve(name, hole, over, under, edge, arm, rows=9, ease=.008, gap=.005, open=.016, lean=0., thick=.002, mat='cloth', texel=1.0):
+    """A wide sleeve the way it is sewn: flat cloth folded over the arm, closed along the underside, OPEN along its whole outer edge, lined, with a thin hem.
+    The front picture is its pattern. Traced there, (x, z): over = the upper outline, shoulder to cuff; under = the lower one, armpit to the bottom corner; edge = the
+    open edge, cuff to corner (every drawing that shows it long and straight means an opening that long, whatever a side view makes of it).
+    hole: the armhole, N points (N a multiple of 4), 0 = top of the shoulder, then down the front and up the back: the robe's own edge, so the two can be sewn.
+    arm: [(x, y, z, radius), ...] shoulder to wrist. ease: room round the arm; gap: half the space between the hanging walls; open: the same in the middle of the edge;
+    lean: how far back the corner hangs. part.shell = n: vertices 0..n-1 are the cloth, n..2n-1 its lining point for point (the rig needs that)."""
+    H = A(hole); N = len(H); h = N // 2; M = rows - 1; ar = A(arm); q = np.linspace(0, 1, h + 1); s = np.linspace(0, 1, rows)
+    al = np.r_[0, np.cumsum(np.linalg.norm(np.diff(ar[:, :3], axis=0), axis=1))]; al /= al[-1]; q = q ** 1.25; ay = np.interp(s, al, ar[:, 1]); r = np.interp(s, al, ar[:, 3]) + ease      # q: columns closer together round the arm
+    O, U, E = curve([H[0][[0, 2]]] + [tuple(p) for p in over], rows), curve([H[h][[0, 2]]] + [tuple(p) for p in under], rows), curve(edge, 200); E = np.stack([np.interp(q, np.linspace(0, 1, 200), E[:, k]) for k in (0, 1)], 1); E[0], E[-1] = O[-1], U[-1]
+    R = np.zeros((rows, N, 3)); ss = s[:, None, None]; qq = q[None, :, None]
+    for sd in (0, 1):                                                  # the front panel, then the back one: a patch between the four traced lines
+        J = np.arange(h + 1) if sd == 0 else (N - np.arange(h + 1)) % N; P = H[J]; g = P[:, [0, 2]]
+        X = (1 - ss) * g[None] + ss * E[None] + (1 - qq) * O[:, None] + qq * U[:, None] - ((1 - ss) * (1 - qq) * O[0] + ss * (1 - qq) * O[-1] + (1 - ss) * qq * U[0] + ss * qq * U[-1])
+        d = np.r_['1', np.zeros((rows, 1)), np.cumsum(np.linalg.norm(np.diff(X, axis=1), axis=2), axis=1)]; L = d[:, -1:]; rr = r[:, None]      # depth below the fold
+        w = np.where(d < rr, np.sqrt(np.maximum(0, 2 * rr * d - d * d)), gap + (rr - gap) * np.clip(1 - (d - rr) / (2.6 * rr), 0, 1) ** 1.6)
+        w = np.maximum(w, np.where(d > rr, open * np.sin(np.pi * np.clip(d / L, 0, 1)) ** .7 * s[:, None] ** 3, 0)); w *= np.clip((L - d) / (1.5 * gap), 0, 1) ** .5      # the edge gapes a little; the seam closes
+        y = ay[:, None] + lean * (d / np.maximum(L[-1], 1e-9)) ** 1.5 * np.sin(s * np.pi / 2)[:, None] + (-1 if sd == 0 else 1) * w
+        b = np.clip(s / .4, 0, 1)[:, None]; b = b * b * (3 - 2 * b); y = P[None, :, 1] * (1 - b) + y * b                                      # from the robe's round armhole to flat cloth
+        R[:, J, 0], R[:, J, 1], R[:, J, 2] = X[..., 0], y, X[..., 1]
+    n = rows * N; dj = np.roll(R, -1, 1) - np.roll(R, 1, 1); di = np.gradient(R, axis=0); nr = np.cross(dj, di); nr /= np.linalg.norm(nr, axis=2, keepdims=True) + 1e-12
+    if np.sum(nr[M // 2] * (R[M // 2] - R[M // 2].mean(0))) < 0: nr = -nr
+    V, F = _loft(list(R), False, False); F = _orient(V, F); V = np.vstack([V, (R - nr * thick).reshape(-1, 3)]); k = M * N; turn = F[0] != [0, 1, N + 1, N]
+    rim = [[k + j, k + (j + 1) % N, n + k + (j + 1) % N, n + k + j] for j in range(N)]; F += [f[::-1] for f in rim] if turn else rim
+    F += [[a + n, d + n, c + n, b + n] for a, b, c, d in F[:M * N]]          # the lining's quads split along the same diagonal as the cloth's: the two never cross
+    al_ = np.r_[0, np.cumsum(np.linalg.norm(np.diff(R, axis=0), axis=2).mean(1))]; ac = np.r_[0, np.cumsum(np.linalg.norm(np.roll(R, -1, 1) - R, axis=2).mean(0))]
+    uv = np.array([(ac[j], v) for v in al_ for j in range(N)] + [(ac[j], 2 * al_[-1] + thick - v) for v in al_ for j in range(N)])
+    p = Part(name, V, F, uv, mat, texel=texel, kind='sleeve'); p.wrap = (N, ac[-1]); p.shell = n; p.rows = R; p.cuff = float(al_[-1]); p.around = ac; return p

@@ -88,7 +88,7 @@ def main():
     for p in parts:
         me = bpy.data.meshes.new(p.name); me.from_pydata(p.v.tolist(), [], p.f); me.update(); uvl = me.uv_layers.new(name='UVMap')
         uvl.data.foreach_set('uv', np.vstack(p.corner).astype(np.float32).ravel()); me.materials.append(mats[p.mat]); me.shade_smooth()
-        o = bpy.data.objects.new(p.name, me); col.objects.link(o); o.color = (*pal.random(3) * .8 + .15, 1); o['mat'] = p.mat; o['kind'] = p.kind; o['sym'] = p.sym or ''
+        o = bpy.data.objects.new(p.name, me); col.objects.link(o); o.color = (*pal.random(3) * .8 + .15, 1); o['mat'] = p.mat; o['kind'] = p.kind; o['sym'] = p.sym or ''; o['shell'] = getattr(p, 'shell', 0)
         if len(p.v) and me.validate(verbose=False): print('NOTE', p.name, 'had invalid faces, dropped')
         if getattr(p, 'keys', None) and len(me.vertices) == len(p.v):    # expressions as shape keys (VRM 1.0 names)
             o.shape_key_add(name='Basis', from_mix=False)

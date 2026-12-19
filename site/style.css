@@ -1,5 +1,5 @@
-@font-face { font-family: Bricolage; font-weight: 700; src: url(fonts/bricolage-700.woff2) format("woff2"); font-display: swap }
-@font-face { font-family: Bricolage; font-weight: 600; src: url(fonts/bricolage-600.woff2) format("woff2"); font-display: swap }
+@font-face { font-family: Sofia; font-weight: 900; font-style: italic; src: url(fonts/sofia-900i.woff2) format("woff2"); font-display: swap }
+@font-face { font-family: Sofia; font-weight: 800; src: url(fonts/sofia-800.woff2) format("woff2"); font-display: swap }
 @font-face { font-family: Figtree; font-weight: 400; src: url(fonts/figtree-400.woff2) format("woff2"); font-display: swap }
 @font-face { font-family: Figtree; font-weight: 600; src: url(fonts/figtree-600.woff2) format("woff2"); font-display: swap }
 @font-face { font-family: JBMono; font-weight: 500; src: url(fonts/mono-500.woff2) format("woff2"); font-display: swap }
@@ -8,10 +8,10 @@
 html { scroll-behavior: smooth; -webkit-text-size-adjust: 100% }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 400 1.125rem/1.6 Figtree, system-ui, sans-serif }
 .wrap { width: min(1180px, 100% - 2.5rem); margin-inline: auto }
-h1, h2, h3 { font-family: Bricolage, system-ui, sans-serif; line-height: 1.08; letter-spacing: -.015em; text-wrap: balance; margin: 0 }
-h1 { font-size: clamp(1.9rem, 4.4vw, 3.4rem); max-width: 24ch; margin-bottom: 1.6rem }
-h2 { font-size: clamp(1.7rem, 3.4vw, 2.6rem); margin-bottom: 1.1rem }
-h3 { font-size: 1.4rem; font-weight: 600; margin-bottom: .7rem }
+h1, h2, h3 { font-family: Sofia, "Arial Narrow", system-ui, sans-serif; font-weight: 800; line-height: 1.02; text-wrap: balance; margin: 0 }
+h1 { font-size: clamp(2.5rem, 5.9vw, 4.6rem); font-weight: 900; font-style: italic; line-height: .98; max-width: 24ch; margin-bottom: 1.6rem }
+h2 { font-size: clamp(2.2rem, 4.4vw, 3.4rem); margin-bottom: 1.1rem }
+h3 { font-size: 1.8rem; margin-bottom: .7rem }
 p { margin: 0 0 1.1rem; max-width: 62ch; text-wrap: pretty }
 a { color: inherit; text-underline-offset: .18em; text-decoration-thickness: .08em }
 a:hover { color: var(--green) } .dark a:hover, .stage a:hover { color: var(--mint) }
@@ -25,7 +25,7 @@ section { padding-block: clamp(3.5rem, 8vw, 6.5rem) }
 .stage .cap, .dark .cap { color: #b4c3b8 }
 header.stage { padding-bottom: clamp(2rem, 5vw, 3.5rem) }
 .bar { display: flex; gap: 1.6rem; align-items: baseline; padding-block: 1.2rem 2.2rem; font-size: 1rem }
-.bar strong { font: 700 1.25rem Bricolage, sans-serif; margin-right: auto }
+.bar strong { font: italic 900 1.7rem/1 Sofia, sans-serif; margin-right: auto }
 .film { width: 100%; aspect-ratio: 16 / 9; background: #ecebdd; border-radius: 6px }
 
 .two { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: clamp(2rem, 5vw, 4.5rem); align-items: center }
@@ -59,7 +59,7 @@ button:hover { background: #ffffff50 } button[aria-pressed=true] { background: v
 .time { display: flex; gap: 4px; margin: .4rem 0 2.2rem } .time div { background: var(--sage); min-height: 4.2rem; padding: .7rem .9rem; display: flex; align-items: flex-end; font-weight: 600; line-height: 1.25 } .time .late { background: var(--green); color: #f2f5ea }
 .loops { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin-top: 1.8rem } .loops figure { margin: 0 } .loops video { width: 100%; border-radius: 6px; background: #8b97a4 } .loops figcaption { font: 500 .9rem JBMono, monospace; padding-top: .5rem; color: #b4c3b8 }
 .say { display: flex; gap: 1.2rem; align-items: center; background: var(--green); color: #f2f5ea; border-radius: 6px; padding: 1.3rem 1.5rem; margin: 0 0 2.8rem } .say p { font: 500 1.05rem/1.55 JBMono, monospace; margin: 0; max-width: none; flex: 1; overflow-wrap: anywhere } .say button:focus-visible { outline-color: #fff }
-.btn { display: inline-block; background: var(--ink); color: var(--paper); font-weight: 600; padding: .8rem 1.4rem; border-radius: 4px; text-decoration: none } .btn:hover { background: var(--green); color: #fff } .go { margin-top: 1.6rem }
+.btn { display: inline-block; background: var(--ink); color: var(--paper); font: 800 1.45rem/1.15 Sofia, sans-serif; padding: .8rem 1.4rem; border-radius: 4px; text-decoration: none } .btn:hover { background: var(--green); color: #fff } .go { margin-top: 1.6rem }
 footer { border-top: 1px solid var(--line); padding-block: 2rem 3rem; color: var(--soft); font-size: .95rem }
 
 @media (max-width: 860px) {
