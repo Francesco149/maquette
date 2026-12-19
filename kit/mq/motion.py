@@ -1,0 +1,124 @@
+"""Posing a rig from rig.py: rotations in the rest frame's world axes, the skirt that follows the legs, chains that hang.
+Front is -Y, up +Z, her left +X. A pose is {bone: [(axis, degrees), ...]}; a left-side bone name mirrors to the right
+with `mirror()`. Useful axes: +Y lowers her left arm, -X swings a leg forward, +X bends a knee back, nods the head and
+bends the spine forward, +Z turns the head to her left, -Z swings her left arm forward. 'lx' etc. is the bone's own axis
+(fingers curl on -lx)."""
+import math
+import bpy
+from mathutils import Vector, Quaternion, Matrix
+
+AX = {'x': Vector((1, 0, 0)), 'y': Vector((0, 1, 0)), 'z': Vector((0, 0, 1))}
+
+def mirror(P):
+    out = dict(P)
+    for b, rs in P.items():
+        if b.startswith('left'):
+            out['right' + b[4:]] = [(mir(a), d) for a, d in rs]
+    return out
+
+def mir(a):
+    if isinstance(a, str) and a[0] == 'l': return a
+    v = AX[a] if isinstance(a, str) else Vector(a)
+    return (v.x, -v.y, -v.z)
+
+def reset(arm):
+    for pb in arm.pose.bones: pb.rotation_mode = 'QUATERNION'; pb.rotation_quaternion = (1, 0, 0, 0); pb.location = (0, 0, 0); pb.scale = (1, 1, 1)
+
+def rot(arm, bone, axis, deg):
+    """Rotate a bone about a world axis of its rest frame, on top of what it has."""
+    pb = arm.pose.bones[bone]
+    if isinstance(axis, str) and axis[0] == 'l': loc = AX[axis[1]]                   # 'lx': the bone's own axis
+    else: loc = pb.bone.matrix_local.to_3x3().inverted() @ (AX[axis] if isinstance(axis, str) else Vector(axis))
+    pb.rotation_quaternion = pb.rotation_quaternion @ Quaternion(loc.normalized(), math.radians(deg))
+
+def pose(arm, P, root=(0, 0, 0)):
+    reset(arm)
+    for b, rs in P.items():
+        if b not in arm.pose.bones: continue
+        for a, d in rs: rot(arm, b, a, d)
+    arm.pose.bones['hips'].location = arm.pose.bones['hips'].bone.matrix_local.to_3x3().inverted() @ Vector(root)
+    bpy.context.view_layer.update(); helpers(arm); follow(arm); hang(arm)
+
+def world_dir(arm, b):
+    pb = arm.pose.bones[b]; return (arm.matrix_world.to_3x3() @ (pb.tail - pb.head)).normalized()
+
+def rest_dir(arm, b):
+    bn = arm.data.bones[b]; return (bn.tail_local - bn.head_local).normalized()
+
+def follow(arm, margin=1.6, drape=.75):
+    """Skirt columns clear the knees and ankles: the upper bone of a column aims just outside any knee in its sector,
+    the lower bone hangs toward gravity (it drapes over the knee) unless an ankle is in the way. No knee ever pokes
+    through, and a column with no leg in it stays at rest."""
+    cols = sorted({b.name.split('.')[0] for b in arm.data.bones if b.name.startswith('skirt')})
+    if not cols: return
+    N = len(cols); M = arm.matrix_world; P = arm.pose.bones
+    pts = [(M @ P[sd + 'LowerLeg'].head, P[sd + 'LowerLeg'].bone.length * .22) for sd in ('left', 'right')]
+    pts += [(M @ P[sd + 'UpperLeg'].head).lerp(M @ P[sd + 'UpperLeg'].tail, t) for sd in ('left', 'right') for t in (.15, .35, .55, .75)]
+    pts = pts[:2] + [(p, arm.pose.bones['leftUpperLeg'].bone.length * .21) for p in pts[2:]]
+    shins = [((M @ P[sd + 'LowerLeg'].head).lerp(M @ P[sd + 'LowerLeg'].tail, t), P[sd + 'LowerLeg'].bone.length * r) for sd in ('left', 'right') for t, r in ((.35, .17), (.65, .15))]
+    feet = [(M @ P[sd + 'Foot'].head, P[sd + 'Foot'].bone.length * .3) for sd in ('left', 'right')]
+    cy = (M @ P['hips'].head).y; ctr = M @ P['hips'].head
+    def aim(b, targets, rest_w):
+        pb = P[b]; h = M @ pb.head; r = rest_dir(arm, b); cur = world_dir(arm, b); th = 2 * math.pi * int(b[5:].split('.')[0]) / N
+        out = Vector((math.sin(th), -math.cos(th), 0)); best = cur.slerp(Vector((0, 0, -1)), rest_w) if rest_w else cur; base = best
+        for K, rad in targets:                                     # never inside a knee, thigh or ankle in this column's sector
+            k = K - ctr; phi = math.atan2(k.x, -k.y); da = abs((phi - th + math.pi) % (2 * math.pi) - math.pi); w = max(0, 1 - da / (2 * math.pi / N))
+            want = (K + out * rad * margin) - h
+            if w <= 0 or want.length < 1e-6: continue
+            cand = base.slerp(want.normalized(), min(1, 4 * w))           # both columns either side clear it
+            if cand.dot(out) > best.dot(out): best = cand
+        set_world(arm, b, r.rotation_difference(best)); bpy.context.view_layer.update()
+    for c in cols:
+        aim(c + '.0', pts, 0); aim(c + '.1', feet + shins + pts[:2], drape)
+    smooth_ring(arm, cols)
+
+def smooth_ring(arm, cols, k=.3):
+    """Each column turns partly with its neighbours, so the cloth between two columns never tears open."""
+    for seg in ('.0', '.1'):
+        bpy.context.view_layer.update(); Q = [arm.pose.bones[c + seg].rotation_quaternion.copy() for c in cols]; N = len(Q)
+        for i, c in enumerate(cols):
+            avg = Q[(i - 1) % N].slerp(Q[(i + 1) % N], .5); arm.pose.bones[c + seg].rotation_quaternion = Q[i].slerp(avg, k)
+    bpy.context.view_layer.update()
+
+def set_world(arm, b, q):
+    """Give a bone the world rotation q (relative to its rest) whatever its parent does."""
+    pb = arm.pose.bones[b]; bn = pb.bone; par = pb.parent
+    Mp = (par.matrix @ par.bone.matrix_local.inverted()) if par else Matrix.Identity(4)
+    R = Mp.to_3x3().to_quaternion().inverted() @ q
+    rl = bn.matrix_local.to_3x3().to_quaternion(); pb.rotation_quaternion = rl.inverted() @ R @ rl
+
+def hang(arm, amount=.8, which=('hair', 'sleeve')):
+    """Chains turn toward gravity by `amount`, from the root down (a still pose's settle; anim.py adds the swing)."""
+    g = Vector((0, 0, -1)); chains = {}
+    for b in arm.data.bones:
+        if b.name.split('_')[0] in which and '.' in b.name: chains.setdefault(b.name.rsplit('.', 1)[0], []).append(b.name)
+    for c, bs in chains.items():
+        for b in sorted(bs):
+            bpy.context.view_layer.update(); d = world_dir(arm, b); r = rest_dir(arm, b)
+            # how far the bone has been carried away from its rest direction by its parents
+            q = d.rotation_difference(r); q = Quaternion().slerp(q, amount)
+            pb = arm.pose.bones[b]; cur = pb.matrix.to_3x3().to_quaternion() @ pb.bone.matrix_local.to_3x3().to_quaternion().inverted()
+            set_world(arm, b, q @ cur)
+    bpy.context.view_layer.update()
+
+
+def delta(arm, b):
+    pb = arm.pose.bones[b]; return (pb.matrix.to_3x3() @ pb.bone.matrix_local.to_3x3().inverted()).to_quaternion()
+
+SWELL = .22
+def helpers(arm):
+    """Drive rig.py's helper bones from the pose: a joint helper turns halfway between the upper and the lower limb, the
+    forearm twist bone takes half of the hand's twist about the forearm. Call after the limbs are posed."""
+    for sd in ('left', 'right'):
+        for up, lo, h in (('Shoulder', 'UpperArm', 'ShoulderHelper'), ('UpperArm', 'LowerArm', 'ElbowHelper'), ('UpperLeg', 'LowerLeg', 'KneeHelper')):
+            if sd + h in arm.pose.bones:
+                qa, qb = delta(arm, sd + up), delta(arm, sd + lo); set_world(arm, sd + h, qa.slerp(qb if qa.dot(qb) >= 0 else -qb, .5))
+                bend = qa.rotation_difference(qb).angle; k = 1 + SWELL * min(1, bend / math.pi * 1.4)   # and swells as the joint folds: keeps its volume
+                arm.pose.bones[sd + h].scale = (k, k, k)
+        t = sd + 'ForearmTwist'
+        if t in arm.pose.bones:
+            bpy.context.view_layer.update(); ql, qh = delta(arm, sd + 'LowerArm'), delta(arm, sd + 'Hand'); rel = ql.inverted() @ qh
+            ax = rest_dir(arm, sd + 'LowerArm'); v = Vector((rel.x, rel.y, rel.z)); p = ax * v.dot(ax); tw = Quaternion((rel.w, p.x, p.y, p.z))
+            if tw.magnitude < 1e-6: continue
+            tw.normalize(); set_world(arm, t, ql @ Quaternion().slerp(tw, .5))
+    bpy.context.view_layer.update()

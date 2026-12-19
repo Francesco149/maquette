@@ -1,0 +1,112 @@
+# Rig and animate this character
+
+You are the animator. The model in `out/model.blend` is finished (do not change it), the rig is built by code, and every clip starts
+from a **ready move** (`mq/moves.py`) that already fits her legs, shoes, skirt and sleeves and passes the checks. Your work is what code
+cannot do: **who she is.** Timing, poses, hands, gaze, face; appealing, alive, never stiff. The character is a chibi (head about a third
+of her height): bigger, bouncier and snappier than a real person, with clear poses and soft follow-through.
+
+## Spend your time where it counts
+
+Every call re-reads your whole context: at 120k tokens that is 25 seconds before you write a word, and a nine-hour run was mostly that.
+- **Stay small.** One look per question, one sheet per look. Do not re-read guides, notes or sources you have read. Do not print long files.
+- **Do not build tools.** The commands below cover what earlier runs wrote by hand (pose sheets, clearances, exports, readbacks, reels). If
+  one is missing, say so in `NOTES.md` and go on.
+- **A fault nobody can see is no fault.** The checks look from eight sides. Do not hunt for hidden crossings inside sleeves or pleats,
+  between frames or at half frames, and never repaint weights for them.
+- **Judge poses before motion**, early: eight candidates in one `lab` picture cost one call, a re-timed clip costs ten.
+- **Watch a clip once when you think it is done**, not after every change; after a change look at the frames it touched.
+- Stop when the checks pass, you have watched it once all through, and you would not be embarrassed by it. Polish notes go to `NOTES.md`.
+
+## Commands
+
+| Command | What |
+|---|---|
+| `./mq.sh anim CLIP --fast` | 20 s: bake the clip and run every check; prints FAIL lines with frames, and notes |
+| `./mq.sh anim CLIP` | 1 min: the same, and the pictures: `out/look_anim_CLIP.jpg` (12 frames; 3/4, front, side, then close up from both sides and dead ahead: look at the sleeves and hands there), `out/look_trail_CLIP.jpg` (paths), `out/look_worst_CLIP.jpg`, `out/anim/CLIP.mp4` |
+| `./mq.sh lab [FILE]` | 10 s: many candidate poses in one picture, from a frame of a clip. The file (default `lab.py`): `BASE = ('walk', 12)`, `TRY = {'name': {'armL.out': 40, ...}, ...}`, optional `FOCUS = [x, y, z, width]`, `VIEWS` |
+| `./mq.sh watch CLIP [START END]` | the clip as ONE picture (3/4, front, side in each cell): 12 frames spread over it, or every frame from START to END seconds (at most 12). Never attach video frames one by one |
+| `./mq.sh look FILE...` | still pictures at a size you can read: shown to you, or a path to open with your own picture tool |
+| `./mq.sh anim` | every clip side by side, then `out/anim.glb` |
+| `./mq.sh review-anim` | a fresh pair of eyes. Once, when you are done |
+| `./mq.sh deliver NAME` | `out/play/`: GLB for any viewer (read back and compared), Blender file on one timeline, reel |
+| `./mq.sh rig` | only if a weight picture shows a fault (`RIG` below); usually never |
+
+World frame: height 1, feet at z = 0, she faces -Y, +X is her left. Frames at 30 per second. Do not edit `mq/`.
+
+## Start from a ready move
+
+```python
+c = moves.walk('walk', step=.62, bounce=1.2, sway=.8, swing=1.1, out=27)   # idle, walk, march, jump, greet; the parameters are in mq/moves.py (read that one function, not the file)
+c.add(head__side=3)                          # a constant offset on any channel, over the whole clip
+l = c.layer(); l.key(0, {'armR.fwd': 0}).key(9, {'armR.fwd': 12}).key(18, {'armR.fwd': 0})   # an added layer: a correction without touching the keys under it
+c.key(14, {'face.happy': .6})                # or key over it: a key on the same frame replaces the one there
+moves.arm(c, 20, 'R', out, fwd, twist, elbow, roll, bend, side, curl)       # a whole arm, or moves.body(c, f, x, y, z, hip, back, look), in one call
+```
+A move of your own: the same channels from nothing, feet by `c.plant` (below). `BODY` holds her measures (leg, arm, hang, sash, lapel, hem ...).
+
+## Channels (degrees unless said; a channel you never key stays at the rest pose)
+
+| Channel | Meaning |
+|---|---|
+| `root.x .y .z` | offset of the whole body (z down for a squash, up for a hop). Clip `travel` adds walking distance per cycle |
+| `hips. spine. chest. upperChest. neck. head.` + `bend side turn` | bend: forward (+) / back; side: top leans to her left (+); turn: faces her left (+) |
+| `armL.out`, `armL.fwd`, `armL.twist` | where the upper arm points: out = raised sideways (0 hanging, 90 level, 180 up), fwd = raised forward (negative: back). Rest is about out 45 |
+| `elbowL` | bend (0 straight, 140 fully folded); `forearmL.twist` |
+| `handL.bend .side` | wrist toward the palm (+) / to the thumb side |
+| `fingersL.curl .spread`, `thumbL.curl`, `indexL.curl` ... `littleL.curl` | degrees a joint; relaxed is 20-35, a fist 80-95. Never leave hands flat and stiff |
+| `shoulderL.up .fwd` | the collarbone: shrugs and reaches |
+| `legL.out .fwd .twist`, `kneeL`, `footL` (toes up +), `toesL` | the leg like the arm: fwd = thigh raised forward |
+| `handL.x .y .z .w` | with `clip.hand_ik('L', 'head')`: put the hand at an offset from a bone (head, chest, hips...) with weight w (0..1). Use it for touching: cheeks, mouth, a wave by the face, hands on hips |
+| `face.happy`, `face.blink` ... | 0..1, the face's expression keys: `aa ih ou ee oh happy angry sad relaxed surprised deadpan blink blinkLeft blinkRight lookUp lookDown lookLeft lookRight` |
+`R` in place of `L` for the right side: every channel exists for both sides.
+
+```python
+c = Clip('walk', 24, loop=True, travel=(0, -.32, 0))      # name, frames, loop, distance per cycle
+c.key(0, {'legL.fwd': 24, 'kneeL': 4, 'root.z': -.014})    # frame, channels; ease='auto' (default), 'linear', 'hold', 'fast', 'slow'
+c.plant('L', 0, 17, at=(0, -.09), strike=20, off=36, roll=(3, 5))   # the foot stands there from frame 0 to 17: lands on the heel, rolls over the toes; swings and hip height are solved
+c.stand(); c.air(12, 27)                                   # both feet down all clip; off the ground (the keyed legs) from 12 to 27
+c.drag = {'head': 2, 'armL': 1}                            # these channel groups follow 2 / 1 frames late: overlap
+c.spring('hair', stiff=.05, damp=.1, grav=1., limit=35)    # optional: hair, sleeve, skirt
+ANIM = dict(arm_pad=.004)                                  # optional, whole file: extra clearance for the arms
+RIG = dict(paint=[('kosode', (.08, .01, .55), .03, 'leftUpperArm', .6)], smooth={'kosode': 8}, classes={})
+```
+`RIG['paint']` pulls the weights inside a sphere (you read the position off `look_weights.jpg` and the pose pictures, which
+share the world frame) toward one bone; `smooth` blurs a part's weights. Run `./mq.sh rig` after a change.
+
+## The order
+
+1. **Look** at the ready move (`look_anim_CLIP.jpg` is already there) next to `ref/`. Write three lines in `NOTES.md`: who she is, what this clip
+   should say about her, and the two or three things you will change.
+2. **Pose.** `lab` the poses that carry the clip (a contact, the apex, the gesture, the hold). A clear silhouette from 3/4 AND from the front,
+   weight over the supporting foot, left and right never twins, hands alive.
+3. **Key** it: parameters first, then layers, then keys. `--fast` until green, then once with pictures.
+4. **Watch** it once, window by window. Fix what you see. Paths in `look_trail` should be arcs, dots close where it eases, wide where it is fast.
+5. **Review** once, fix what is serious, stop.
+
+## Craft: what reads as alive (chibi, 30 fps)
+
+- **Timing.** Walk cycle 20-26 frames (two steps), a bob on every step: lowest just after each contact, highest at the
+  passing pose. Run 14-18. Idle 60-120 frames: breath (chest and shoulders, 1-2 deg), a weight shift, a blink every
+  60-100 frames (3-4 frames shut), a small head tilt. Jump: anticipation 6-10 frames (deep squash), launch 2-3, air
+  10-20, landing squash 3-5 deeper than you think, settle with an overshoot 6-10. Emotes: a hold of 4-8 frames on the
+  strongest pose, never longer without a moving hold (keep 1-2 deg drift).
+- **Overlap and follow-through.** Nothing starts or stops together. Hips lead, chest 1 frame later, head 2-3, arms 1-3,
+  hair and sleeves by the springs. Use `drag` and keys offset by a frame or two. A body part that arrives overshoots and
+  settles back (one extra key, 3-6 frames later, a few degrees past and back).
+- **Arcs.** Hands, head and feet travel on curves: add a breakdown key off the straight line.
+- **Squash and stretch.** The body has no scale: squash with `root.z` down, knees bent, spine bent and head dipped;
+  stretch with root up, legs straight, arms up, head up.
+- **Exaggeration for chibi.** Head turns and tilts 1.5-2x what a person does; arm swings up to fwd 35-45 in a walk;
+  hands open wide or curl tight, never in between and still. Feet lift clearly off the ground.
+- **Walks.** `walk` is the everyday one; `march` is big and proud: arms wide, knees high. Pick the one that is her.
+- **Wide sleeves hang by themselves** (cloth: they fall from the arm whatever it does, rest on the skirt, trail and settle). Key the arm and the hand, never the sleeve; a forearm's
+  roll does not turn it. A NOTE that a sleeve sits in the skirt means the arm is too close to the body there: a few degrees more `out`.
+- **The arms.** They hang as close as her clothes let them (`BODY['hang']`); arms held off the body all the time read as a doll. A hand that
+  rests must rest ON something (`moves.on_sash`, `hand_ik` to a bone), never hover. They are short: a hand reaches her cheek only with the elbow out and up.
+- **Contacts.** Feet are planned (`plant`), not keyed: never tune leg angles to make a foot stand still.
+- **Appeal.** Asymmetry, a slight head tilt in holds, the face playing along (`face.happy` in a cheerful walk, blinks).
+
+## Done when
+
+`./mq.sh anim` passes every check, you have watched every clip once all through, and the review's serious points are fixed. In `NOTES.md`:
+what you decided, what you would do with more time, which tool you wished for.

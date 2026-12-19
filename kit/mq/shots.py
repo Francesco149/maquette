@@ -1,0 +1,65 @@
+"""Orthographic renders of any .blend/.glb at fixed views. One scale for every model: height 1 = 80% of the frame.
+  blender -b --disable-autoexec -P shots.py -- IN OUTPREFIX '{"views":{"front":[0,0]},"res":768,"mode":"tex","focus":null}'
+view = [azimuth deg (0 front, 90 the character's left side, 180 back), elevation deg]; mode: tex | clay | wire | id | normal | cull (id without back faces)
+focus = [x, y, z, width] frames a part (a face) instead of the body.
+"""
+import bpy, sys, json, math, os, subprocess
+from mathutils import Vector
+
+ENG = 'BLENDER_WORKBENCH'
+
+def sheet(out, files, cols, size, bg='#8a9aab'):
+    """Pictures side by side (sheet.py, run by uv: Blender's own Python has no Pillow). files: paths or 'label=path'."""
+    subprocess.run(['uv', 'run', '-q', '--script', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sheet.py'), out, '--cols', str(cols), '--size', size, '--bg', bg, *files], check=False)
+
+def load(p):
+    if p.endswith('.blend'): bpy.ops.wm.open_mainfile(filepath=p)
+    else:
+        bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.import_scene.gltf(filepath=p)
+
+def camera(view, res, focus=None):
+    s = bpy.context.scene
+    cam = bpy.data.objects.get('mqcam')
+    if not cam:
+        d = bpy.data.cameras.new('mqcam'); d.type = 'ORTHO'; cam = bpy.data.objects.new('mqcam', d); s.collection.objects.link(cam)
+    c = Vector(focus[:3]) if focus else Vector((0, 0, .5)); cam.data.ortho_scale = focus[3] if focus else 1.25
+    a, e = math.radians(view[0]), math.radians(view[1])
+    d = Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)))
+    cam.location = c + d * 5; cam.rotation_euler = (math.pi / 2 - e, 0, a); cam.data.clip_end = 20
+    s.camera = cam; s.render.resolution_x = s.render.resolution_y = res; s.render.resolution_percentage = 100
+
+def mode(m):
+    s = bpy.context.scene; s.render.film_transparent = True; s.view_settings.view_transform = 'Standard'
+    s.render.image_settings.file_format = 'PNG'; s.render.image_settings.color_mode = 'RGBA'
+    s.render.engine = ENG; sh = s.display.shading
+    s.display.render_aa = '8'
+    sh.show_backface_culling = m == 'cull'; sh.show_cavity = False
+    if m == 'tex': sh.light = 'FLAT'; sh.color_type = 'TEXTURE'; s.display.render_aa = '16'
+    if m == 'cull': sh.light = 'FLAT'; sh.color_type = 'OBJECT'; s.display.render_aa = 'OFF'
+    if m == 'clay': sh.light = 'STUDIO'; sh.color_type = 'SINGLE'; sh.single_color = (.8, .78, .76); sh.show_cavity = True
+    if m == 'id': sh.light = 'FLAT'; sh.color_type = 'OBJECT'; s.display.render_aa = 'OFF'
+    if m == 'normal': sh.light = 'MATCAP'; sh.studio_light = 'check_normal+y.exr'; sh.color_type = 'SINGLE'; sh.single_color = (1, 1, 1)
+    if m == 'wire': sh.light = 'STUDIO'; sh.color_type = 'SINGLE'; sh.single_color = (.85, .85, .88)
+
+def wires():
+    for o in [o for o in bpy.data.objects if o.type == 'MESH' and not o.hide_render]:
+        w = o.copy(); w.data = o.data.copy(); bpy.context.scene.collection.objects.link(w)
+        w.data.materials.clear(); md = w.modifiers.new('w', 'WIREFRAME'); md.thickness = .0011; md.use_replace = True; md.offset = 1; md.use_boundary = True
+        w.color = (.05, .1, .35, 1); o.color = (.85, .85, .88, 1)
+    bpy.context.scene.display.shading.color_type = 'OBJECT'
+
+def run(inp, pre, cfg):
+    if inp: load(inp)
+    for o in bpy.data.objects:
+        if o.type == 'LIGHT': o.hide_render = True
+    m = cfg.get('mode', 'tex'); mode(m)
+    if m == 'wire': wires()
+    out = []
+    for n, v in cfg['views'].items():
+        camera(v, cfg.get('res', 768), cfg.get('focus'))
+        bpy.context.scene.render.filepath = f'{pre}_{n}.png'; bpy.ops.render.render(write_still=True); out.append(f'{pre}_{n}.png')
+    return out
+
+if __name__ == '__main__':
+    a = sys.argv[sys.argv.index('--') + 1:]
+    run(os.path.abspath(a[0]), os.path.abspath(a[1]), json.loads(a[2]))

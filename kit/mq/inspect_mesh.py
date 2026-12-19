@@ -1,0 +1,176 @@
+"""Everything ./mq check needs from the built model: renders, mesh faults, the face's depth profile, the bend test.
+  blender -b --disable-autoexec -P mq/inspect_mesh.py -- WORKSPACE [model.blend]   -> out/check/*.png, out/check/mesh.json"""
+import bpy, bmesh, sys, os, json, math
+import numpy as np
+from mathutils import Vector, Matrix
+from mathutils.bvhtree import BVHTree
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+import shots
+a = sys.argv[sys.argv.index('--') + 1:]; WS = os.path.abspath(a[0]); src = a[1] if len(a) > 1 else WS + '/out/model.blend'
+OUT = WS + '/out/check'; os.makedirs(OUT, exist_ok=True); task = json.load(open(WS + '/ref/task.json'))
+info = json.load(open(WS + '/out/build.json')) if os.path.exists(WS + '/out/build.json') else {'joints': {}, 'face': None, 'parts': {}}
+shots.load(src); ob = [o for o in bpy.data.objects if o.type == 'MESH']; rep = {'parts': {}, 'faults': []}
+fault = lambda p, t, n=1: rep['faults'].append([p, t, n])
+
+def mesh_faults():
+    tris = 0
+    for o in ob:
+        bm = bmesh.new(); bm.from_mesh(o.data); kind = o.get('kind', 'solid'); n = o.name; nf = len(bm.faces)
+        t = sum(len(f.verts) - 2 for f in bm.faces); tris += t * (o.get('face_mode') != 'swap'); q = sum(len(f.verts) == 4 for f in bm.faces); ng = sum(len(f.verts) > 4 for f in bm.faces)
+        if ng: fault(n, 'ngons (more than 4 sides)', ng)
+        if nf and q / nf < .9 and not task.get('tris_ok'): fault(n, f'only {q / nf:.0%} quads (need 90%)', nf - q)
+        x = sum(len(e.link_faces) > 2 for e in bm.edges);  x and fault(n, 'edges shared by 3+ faces', x)
+        x = sum(not v.link_faces for v in bm.verts); x and fault(n, 'loose vertices', x)
+        size = max(o.dimensions) or 1
+        x = sum(f.calc_area() < 1e-9 for f in bm.faces); x and fault(n, 'faces with no area', x)
+        b = bm.copy(); k = len(b.verts); bmesh.ops.remove_doubles(b, verts=b.verts, dist=2e-5); x = k - len(b.verts); x and fault(n, 'vertices on top of each other (weld them)', x); b.free()
+        x = sum(1 for e in bm.edges if len(e.link_faces) == 2 and not e.is_contiguous); x and fault(n, 'neighbouring faces wound opposite ways', x)
+        x = sum(1 for f in bm.faces if len(f.verts) == 4 and (f.verts[0].co - f.verts[2].co).length > 0 and max(e.calc_length() for e in f.edges) / max(min(e.calc_length() for e in f.edges), 1e-9) > 14); x > max(6, nf * .08) and fault(n, 'needle faces (sides over 14:1)', x)
+        fold = 0                                                        # a fold inside a smooth surface: crumpled geometry
+        for e in bm.edges:
+            if len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(115): fold += 1
+        if kind == 'solid' and not n.startswith('hair') and fold > max(4, len(bm.edges) * .04): fault(n, 'edges folded over 115 degrees', fold)
+        if not o.data.uv_layers: fault(n, 'no UVs')
+        hi = [v for v in bm.verts if len(v.link_edges) > 5]; len(hi) > max(2, nf * .03) and fault(n, 'poles with 6+ edges', len(hi))
+        rep['parts'][n] = dict(tris=t, quads=q, faces=nf, islands=0); bm.free()
+        if any(abs(s - 1) > 1e-4 for s in o.matrix_world.to_scale()) or any(abs(r) > 1e-4 for r in o.matrix_world.to_euler()): fault(n, 'transform not applied')
+    rep['tris'] = tris
+
+def symmetry():
+    for o in ob:
+        if o.get('sym', '') != o.name: continue
+        V = np.array([v.co for v in o.data.vertices]); key = {tuple(np.round(v, 4)) for v in V}
+        miss = sum(all((round(-v[0] + dx, 4), round(v[1], 4), round(v[2] , 4)) not in key for dx in (0, 1e-4, -1e-4)) for v in np.round(V, 4))
+        if miss > len(V) * .02: fault(o.name, 'vertices without a mirror twin (part is meant to be symmetric)', miss)
+
+def loops():
+    """Edge loops at each joint: rings crossing the limb within one joint radius either side."""
+    J = info['joints']; chain = {'elbow': ('shoulder', 'wrist'), 'knee': ('hip', 'ankle')}; rep['loops'] = {}
+    for j, d in J.items():
+        base = j.split('.')[0]
+        if base not in chain: continue
+        side = '.' + j.split('.')[1]; p, c = J.get(chain[base][0] + side), J.get(chain[base][1] + side)
+        if not (p and c) or d['part'] not in bpy.data.objects: continue
+        at = Vector(d['at']); ax = (Vector(c['at']) - Vector(p['at'])).normalized(); r = d['r']; s = []
+        for v in bpy.data.objects[d['part']].data.vertices:
+            q = v.co - at; t = q.dot(ax)
+            if abs(t) < r * 1.1 and (q - ax * t).length < r * 1.8: s.append(t)
+        s.sort(); k = 0; last = -9
+        for t in s:
+            if t - last > r * .18: k += 1; last = t
+        rep['loops'][j] = k
+        if k < 3: fault(d['part'], f'{j}: {k} edge loops at the joint (need 3 or more)')
+
+def folds():
+    """Folds that are geometry: sharp lines running down a part, counted over its height (a pleat has two or more)."""
+    rep['folds'] = {}
+    for pre, want in task.get('folds', {}).items():
+        E, zs = [], []
+        for o in ob:
+            if not o.name.startswith(pre): continue
+            bm = bmesh.new(); bm.from_mesh(o.data); c = sum((v.co for v in bm.verts), Vector()) / max(len(bm.verts), 1); zs += [v.co.z for v in bm.verts]
+            for e in bm.edges:
+                if len(e.link_faces) != 2: continue
+                p, q = e.verts[0].co, e.verts[1].co; m = (p + q) / 2 - c; m.z = 0; n = e.link_faces[0].normal + e.link_faces[1].normal
+                if abs(p.z - q.z) > .5 * (p - q).length and e.calc_face_angle(0) > math.radians(25) and n.dot(m) > -.2 * n.length * m.length: E.append(abs(p.z - q.z))
+            bm.free()
+        k = round(sum(E) / max(max(zs) - min(zs), 1e-6), 1) if zs else 0; rep['folds'][pre] = k
+        if k < want: fault(pre, f'only {k} fold lines are geometry (need {want}): painted folds vanish in clay and in motion')
+
+def details():
+    """Close-ups of what nobody looks at: hands and every small ornament, seen from outside; and ornaments that sink into what they sit on."""
+    small, big = [], []
+    for o in ob:
+        V = [v.co for v in o.data.vertices]; lo, hi = [min(v[i] for v in V) for i in range(3)], [max(v[i] for v in V) for i in range(3)]
+        if o.get('mat') in ('face', 'eye', 'mouth', 'eyecell', 'mouthcell') or o.name.startswith('hair'): continue
+        (small if max(b - a for a, b in zip(lo, hi)) < .16 else big).append((o, Vector([(a + b) / 2 for a, b in zip(lo, hi)]), max(b - a for a, b in zip(lo, hi))))
+    G = []
+    for o, c, s in sorted(small, key=lambda t: -t[2]):
+        g = next((g for g in G if (g[0] - c).length < .07), None)
+        if g: g[1] = max(g[1], s + 2 * (g[0] - c).length); g[2].append(o.name)
+        else: G.append([c, s, [o.name]])
+    rep['sunk'] = {}; T = [(o, BVHTree.FromPolygons([v.co for v in o.data.vertices], [list(f.vertices) for f in o.data.polygons])) for o, _, _ in big]
+    for o, c, s in small:
+        out = Vector((c.x, c.y, 0)).normalized() if Vector((c.x, c.y, 0)).length > .02 else Vector((0, -1, 0)); F = [f for f in o.data.polygons if f.normal.dot(out) > .4]
+        hid = [f for f in F if any((h := t.ray_cast(f.center + out * 1e-4, out, .03))[0] is not None for _, t in T)]
+        a = sum(f.area for f in F); k = sum(f.area for f in hid) / a if a else 0
+        if k > .12: rep['sunk'][o.name] = round(k, 2)
+    for i, (c, s, names) in enumerate(G[:14]):
+        az = math.degrees(math.atan2(c.x, -c.y)) if math.hypot(c.x, c.y) > .02 else 0; az = math.copysign(35, c.x) if any(n.startswith('hand') for n in names) else az; f = [c.x, c.y, c.z, max(s * 1.35, .07)]
+        for m in ('tex', 'clay'): shots.run(None, f'{OUT}/detail_{m}', dict(mode=m, res=420, focus=f, views={f'{i:02d}': [az, 8]}))
+    rep['details'] = [g[2] for g in G[:14]]
+    h = [0, .02, task['face_focus'][2] - .02, .62]; shots.run(None, OUT + '/hair', dict(mode='clay', res=560, focus=h, views={f'{i}': [i * 45, 12] for i in range(8)}))
+
+def face_numbers():
+    F = info.get('face'); rep['face'] = None
+    if not F or F['part'] not in bpy.data.objects: return
+    Ts = []                                                            # the face and the mouth's own parts (expr.py cuts them out of it)
+    for n in (F['part'], 'mouth_lips', 'mouth_in'):
+        if n in bpy.data.objects: bm = bmesh.new(); bm.from_mesh(bpy.data.objects[n].data); Ts.append(BVHTree.FromBMesh(bm))
+    W, H = F['W'], F['H']
+    def hit(x, z):
+        ys = [h[0].y for h in (T.ray_cast(Vector((x * W + 1e-5, -3, F['chin'] + z * H)), Vector((0, 1, 0))) for T in Ts) if h[0] is not None]; return min(ys) if ys else None
+    mid = {round(z * .1, 1): hit(0, z * .1 + .002) for z in range(1, 23)}; ok = {z: y for z, y in mid.items() if y is not None and z <= .9}
+    if not ok: return
+    nz = min(ok, key=ok.get); n0 = min(hit(0, nz + d) or 9 for d in (-.08, -.05, -.02, 0, .02, .05, .08)); g = lambda x, z: (lambda y: None if y is None else round((y - n0) / W, 3))(hit(x, z))
+    rep['face'] = dict(nose_z=nz, H_over_W=round(H / W, 3), profile={str(z): g(0, z) for z in (.1, .2, .3, .4, .7, .8, 1.0, 1.2, 1.4, 1.6, 1.8)},
+                       across={str(x): (lambda a, b: None if a is None or b is None else round(a - b, 3))(g(x, 1.45), g(0, 1.45)) for x in (.2, .4, .6, .8, .9)}, cheek={str(x): (lambda a, b: None if a is None or b is None else round(a - b, 3))(g(x, .3), g(0, .3)) for x in (.2, .4)})
+
+def bend():
+    """A throwaway skeleton from the marked joints, smoothed distance weights, four poses. Nothing here ships."""
+    J = {k: Vector(v['at']) for k, v in info['joints'].items()}; rad = {k: v['r'] for k, v in info['joints'].items()}; need = ['neck', 'shoulder.L', 'elbow.L', 'wrist.L', 'hip.L', 'knee.L', 'ankle.L']
+    if any(n not in J for n in need): rep['bend'] = None; fault('joints', 'missing: ' + ', '.join(n for n in need if n not in J)); return
+    B = [('spine', (J['hip.L'] + J['hip.R']) / 2, J['neck'], max(rad['shoulder.L'] * 2, .05), None)]
+    for s in '.L', '.R':
+        B += [('uarm' + s, J['shoulder' + s], J['elbow' + s], rad['elbow' + s], 'spine'), ('farm' + s, J['elbow' + s], J['wrist' + s] + (J['wrist' + s] - J['elbow' + s]) * .9, rad['elbow' + s], 'uarm' + s),
+              ('thigh' + s, J['hip' + s], J['knee' + s], rad['knee' + s] * 1.2, 'spine'), ('shin' + s, J['knee' + s], J['ankle' + s] + (J['ankle' + s] - J['knee' + s]) * .3, rad['knee' + s], 'thigh' + s)]
+    nz = J['neck'].z; arm = np.array([.25]); R = {}
+    def rot(p, ax, deg): return Matrix.Translation(p) @ Matrix.Rotation(math.radians(deg), 4, ax) @ Matrix.Translation(-p)
+    M = {'spine': Matrix.Identity(4)}
+    for s, sg in (('.L', 1), ('.R', -1)):
+        M['uarm' + s] = rot(J['shoulder' + s], 'Y', -55 * sg) if sg > 0 else rot(J['shoulder' + s], 'Y', 30)
+        d = (J['wrist' + s] - J['elbow' + s]).normalized(); ax = d.cross(Vector((0, -1, 0))).normalized(); M['farm' + s] = M['uarm' + s] @ rot(J['elbow' + s], ax, 95)
+        M['thigh' + s] = rot(J['hip' + s], 'X', -70 if sg > 0 else 20); M['shin' + s] = M['thigh' + s] @ rot(J['knee' + s], 'X', 95 if sg > 0 else 35)
+    worst = {}
+    for o in ob:
+        V = np.array([v.co for v in o.data.vertices]); n = len(V); W = np.zeros((n, len(B) + 1))
+        for k, (nm, p, q, r, par) in enumerate(B):
+            p_, q_ = np.array(p), np.array(q); d = q_ - p_; t = np.clip(((V - p_) @ d) / (d @ d), 0, 1); W[:, k] = 1 / (np.linalg.norm(V - p_ - t[:, None] * d, axis=1) / r + .05) ** 5
+        head = np.clip((V[:, 2] - nz) / (rad['neck'] * .6) + .5, 0, 1); grp = o.get('mat') in ('hair', 'face', 'eye', 'mouth', 'eyecell', 'mouthcell')
+        if grp: head[:] = 1
+        for s in ('.L', '.R'):                                         # a limb never pulls the other side
+            for k, b in enumerate(B):
+                if b[0].endswith(s): W[(V[:, 0] < -.004) if s == '.L' else (V[:, 0] > .004), k] = 0
+        W[:, :-1] /= W[:, :-1].sum(1)[:, None] + 1e-12; W[:, :-1] *= (1 - head)[:, None]; W[:, -1] = head; E = np.array([e.vertices for e in o.data.edges])
+        if len(E) == 0: continue
+        if not grp:
+            deg = np.bincount(E.ravel(), minlength=n)[:, None] + 1e-9
+            for _ in range(5): S = np.zeros_like(W); np.add.at(S, E[:, 0], W[E[:, 1]]); np.add.at(S, E[:, 1], W[E[:, 0]]); W = W * .5 + S / deg * .5
+        mats = np.array([np.array(M[b[0]]) for b in B] + [np.eye(4)]); H = np.c_[V, np.ones(n)]; P = np.einsum('nb,bij,nj->ni', W / W.sum(1)[:, None], mats, H)[:, :3]
+        l0 = np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1); l1 = np.linalg.norm(P[E[:, 0]] - P[E[:, 1]], axis=1); ok = l0 > 1e-4
+        if ok.sum() > 20 and not grp: worst[o.name] = round(float(np.percentile(l1[ok] / l0[ok], 99)), 2)
+        o.data.vertices.foreach_set('co', P.astype(np.float32).ravel()); o.data.update()
+    rep['bend'] = worst
+    for n, w in worst.items():
+        if w > 3.2: fault(n, f'bend test: worst 1% of edges stretch {w}x (limit 3.2)')
+    shots.run(None, OUT + '/bend_clay', dict(mode='clay', res=700, views={'front': [0, 0], 'q': [40, 10], 'side': [90, 0]})); shots.run(None, OUT + '/bend_tex', dict(mode='tex', res=700, views={'q': [40, 10]}))
+
+mesh_faults(); symmetry(); loops(); folds(); face_numbers(); details()
+V4 = {'front': [0, 0], 'side': [90, 0], 'back': [180, 0]}
+if 'q' in task['views']: V4['q'] = task['views']['q']
+fc = task['face_focus']
+shots.run(None, OUT + '/tex', dict(mode='tex', res=1024, views=V4)); shots.run(None, OUT + '/face', dict(mode='tex', res=768, focus=fc, views={'front': [0, 0], 'q': [40, 0], 'side': [90, 0]}))
+shots.run(None, OUT + '/clay', dict(mode='clay', res=700, views={'front': [0, 0], 'q': [40, 0], 'side': [90, 0], 'backq': [215, 10]}))
+shots.run(None, OUT + '/faceclay', dict(mode='clay', res=700, focus=fc, views={'front': [0, 0], 'q': [40, 0], 'side': [90, 0], 'low': [25, -25]}))
+TURN = {f'{i:02d}': [i * 30, 0] for i in range(12)}; TURN.update({'hi': [35, 35], 'lo': [-35, -20]})
+shots.run(None, OUT + '/turn', dict(mode='tex', res=420, views=TURN))
+for m in ('id', 'cull'):
+    for k, o in enumerate(ob): k += 1; o.color = ((k % 11) / 11 * .9 + .1, (k // 11 % 11) / 11 * .9 + .1, (k * 7 % 13) / 13 * .9 + .1, 1)
+    shots.run(None, OUT + '/' + m, dict(mode=m, res=700, views={'front': [0, 0], 'q': [40, 0], 'side': [90, 0], 'back': [180, 0], 'ql': [-40, 0]}))
+shots.mode('wire'); tmp = list(bpy.data.objects); shots.run(None, OUT + '/wire', dict(mode='wire', res=900, views={'q': [35, 0]})); bpy.context.scene.render.resolution_x = 900
+shots.run(None, OUT + '/facewire', dict(mode='id', res=10, views={}))
+shots.mode('wire'); bpy.context.scene.display.shading.color_type = 'OBJECT'
+for n, v in (('front', [0, 0]), ('q', [40, 0])): shots.camera(v, 900, fc); bpy.context.scene.render.filepath = f'{OUT}/facewire_{n}.png'; bpy.ops.render.render(write_still=True)
+for o in list(bpy.data.objects):
+    if o not in tmp or o.type != 'MESH': bpy.data.objects.remove(o) if o.type == 'MESH' else None
+ob = [o for o in bpy.data.objects if o.type == 'MESH']; bend(); json.dump(rep, open(OUT + '/mesh.json', 'w'), indent=1)

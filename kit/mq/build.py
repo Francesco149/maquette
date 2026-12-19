@@ -1,0 +1,108 @@
+"""Build: run the workspace's model.py, pack UVs, paint the textures, write out/model.blend and out/model.glb.
+Called by ./mq build:  blender -b --disable-autoexec -P mq/build.py -- WORKSPACE
+Texturing paints in reference coordinates: every texel knows its 3D position, so a polygon traced on the front
+picture lands exactly there on the model. Layers run in order: see paint.py."""
+import bpy, sys, os, json, math, time, traceback, glob, fnmatch
+import numpy as np
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
+from mq import geom, paint, expr
+WS = os.path.abspath(sys.argv[sys.argv.index('--') + 1])
+
+def islands(p):
+    """UV islands of a part as vertex sets (parts give one uv per vertex; a closed ring's last column is split)."""
+    return p
+
+def corners(p):
+    """Per-face-corner UVs; on a tube the face that closes the ring gets its own far edge, so nothing smears back."""
+    uv = p.uv; out = []
+    span = np.ptp(uv[:, 0]) if len(uv) else 0
+    for q in p.f:
+        c = uv[q].copy()
+        if hasattr(p, 'wrap'):
+            seg, per = p.wrap
+            if np.ptp(c[:, 0]) > per / 2 and np.ptp(c[:, 1]) > 1e-9: c[c[:, 0] < per / 2, 0] += per      # an end cap lies on one line of the texture: it stays there
+        out.append(c)
+    return out
+
+def pack(group, size):
+    """Shelf packing of one box per part; a mirrored part sits on its original's box (shared texture)."""
+    box = {}
+    for p in group:
+        if p.sym and p.sym != p.name and p.sym in geom.PARTS and not getattr(p, 'own_uv', False): continue
+        cs = p.corner; a = np.vstack(cs); lo, hi = a.min(0), a.max(0); box[p.name] = (lo, (hi - lo) * p.texel + 1e-5)
+    area = sum(b[1][0] * b[1][1] for b in box.values()); W = math.sqrt(area) * 1.02
+    W = max(W, max(min(b[1]) for b in box.values()))
+    while True:                                                        # grow the square until every box fits
+        x = y = h = 0; pos = {}; ok = True; gap = W * 4 / size
+        for n, (lo, wh) in sorted(box.items(), key=lambda kv: -min(kv[1][1])):
+            rot = wh[1] > wh[0]; w, hh = (wh[1], wh[0]) if rot else wh     # lying flat
+            if x + w + gap > W: x, y, h = 0, y + h, 0
+            if w + gap > W or y + hh + gap > W: ok = False; break
+            pos[n] = (x + gap / 2, y + gap / 2, rot); x += w + gap; h = max(h, hh + gap)
+        if ok: break
+        W *= 1.03
+    for p in group:
+        src = p.name if p.name in box else p.sym; lo, wh = box[src]; x, y, rot = pos[src]; t = geom.PARTS[src].texel; out = []
+        for c in p.corner:
+            d = (c - lo) * t; d = np.stack([d[:, 1], wh[0] - d[:, 0]], 1) if rot else d; out.append((d + [x, y]) / W)
+        p.corner = out
+    return size / W                                                    # pixels per world unit at texel 1
+
+def main():
+    t0 = time.time(); bpy.ops.wm.read_factory_settings(use_empty=True); geom.PARTS.clear(); os.makedirs(WS + '/out', exist_ok=True)
+    env = {k: getattr(geom, k) for k in dir(geom) if not k.startswith('__')}; env.update({k: getattr(paint, k) for k in paint.API}); env.update({k: getattr(expr, k) for k in expr.API}); env['WS'] = WS
+    paint.reset(WS); expr.reset()
+    def start_from(name, drop=()):
+        """Begin with a finished character: run base/NAME.py (her whole source) here, then take away the parts that will be new
+        (patterns: 'hair_*', 'hakama'). Body, hands, face, shoes, expressions and every helper she was made with stay to use and change."""
+        exec(compile(open(f'{WS}/base/{name}.py').read(), f'base/{name}.py', 'exec'), env)
+        gone = {n for n in geom.PARTS if any(fnmatch.fnmatch(n, d) for d in drop)}
+        for n in gone: del geom.PARTS[n]
+        nm = lambda q: getattr(q, 'name', q if isinstance(q, str) else None); paint.LAYERS[:] = [l for l in paint.LAYERS if nm(l[0]) not in gone]
+        print(f'STARTED from {name}: {len(geom.PARTS)} parts kept, {len(gone)} taken away')
+    env['start_from'] = start_from
+    try:
+        for f in [WS + '/model.py'] + sorted(glob.glob(WS + '/parts/*.py')): exec(compile(open(f).read(), os.path.relpath(f, WS), 'exec'), env)      # model.py, then parts/*.py in order, one namespace
+    except Exception:
+        tb = traceback.format_exc().splitlines(); print('BUILD FAILED\n' + '\n'.join(l for l in tb if 'exec(' not in l)); sys.exit(1)
+    try: ex = expr.finish()                                            # the face's shape keys and swap decals (expr.py)
+    except Exception:
+        tb = traceback.format_exc().splitlines(); print('BUILD FAILED in Expr (the expressions)\n' + '\n'.join(tb[-6:])); sys.exit(1)
+    parts = list(geom.PARTS.values()); conf = env.get('CONFIG', {}); tex = {}; CELLS = ('eyecell', 'mouthcell')
+    for p in parts: p.corner = corners(p)
+    info = {'parts': {}, 'joints': {}, 'texels': {}}
+    for mat in sorted({p.mat for p in parts} - set(CELLS)):
+        g = [p for p in parts if p.mat == mat]; size = conf.get('texture', {}).get(mat, 2048 if mat in ('body', 'cloth', 'face', 'hair') else 512 if mat == 'mouth' else 1024) // int(os.environ.get('MQ_DRAFT', 1))
+        info['texels'][mat] = round(pack(g, size)); img = paint.render(mat, g, size); tex[mat] = img
+    tex.update(expr.bake(tex)); col = bpy.context.scene.collection; mats = {}
+    for mat, a in tex.items():
+        im = bpy.data.images.new('tex_' + mat, a.shape[1], a.shape[0], alpha=True); im.pixels.foreach_set(a[::-1].astype(np.float32).ravel()); im.filepath_raw = f'{WS}/out/tex_{mat}.png'; im.file_format = 'PNG'; im.save(); im.pack()
+        m = bpy.data.materials.new(mat); nt = m.node_tree; nt.nodes.clear(); o = nt.nodes.new('ShaderNodeOutputMaterial'); e = nt.nodes.new('ShaderNodeEmission'); t = nt.nodes.new('ShaderNodeTexImage'); t.image = im
+        nt.links.new(t.outputs[0], e.inputs[0])
+        if a[..., 3].min() < .99:                                       # see-through cells: glTF reads alpha from a Principled BSDF
+            nt.nodes.remove(e); b = nt.nodes.new('ShaderNodeBsdfPrincipled'); b.inputs['Base Color'].default_value = (0, 0, 0, 1)
+            nt.links.new(t.outputs[0], b.inputs['Emission Color']); b.inputs['Emission Strength'].default_value = 1; nt.links.new(t.outputs[1], b.inputs['Alpha']); nt.links.new(b.outputs[0], o.inputs[0])
+        else: nt.links.new(e.outputs[0], o.inputs[0])
+        m.use_backface_culling = False; mats[mat] = m
+    tris = 0; pal = np.random.default_rng(3)
+    for p in parts:
+        me = bpy.data.meshes.new(p.name); me.from_pydata(p.v.tolist(), [], p.f); me.update(); uvl = me.uv_layers.new(name='UVMap')
+        uvl.data.foreach_set('uv', np.vstack(p.corner).astype(np.float32).ravel()); me.materials.append(mats[p.mat]); me.shade_smooth()
+        o = bpy.data.objects.new(p.name, me); col.objects.link(o); o.color = (*pal.random(3) * .8 + .15, 1); o['mat'] = p.mat; o['kind'] = p.kind; o['sym'] = p.sym or ''
+        if len(p.v) and me.validate(verbose=False): print('NOTE', p.name, 'had invalid faces, dropped')
+        if getattr(p, 'keys', None) and len(me.vertices) == len(p.v):    # expressions as shape keys (VRM 1.0 names)
+            o.shape_key_add(name='Basis', from_mix=False)
+            for k, d in p.keys.items(): kb = o.shape_key_add(name=k, from_mix=False); kb.data.foreach_set('co', (p.v + d).astype(np.float32).ravel()); kb.value = 0
+        if ex: o['face_mode'] = 'morph' if p.name in ex['morph'] else 'swap' if p.name in ex['swap'] else 'both'
+        if ex and o['face_mode'] == 'swap': o.hide_render = True; o.hide_set(True)
+        n = sum(len(q) - 2 for q in p.f); tris += n; info['parts'][p.name] = dict(tris=n, mat=p.mat, kind=p.kind, sym=p.sym)
+        for j, (c, r) in p.joints.items(): info['joints'][j] = dict(part=p.name, at=[round(float(x), 4) for x in c], r=r)
+    info['expr'] = ex; info['tris'] = tris; info['face'] = env.get('FACE') and dict(part=env['FACE'].part.name, W=env['FACE'].W, chin=env['FACE'].chin, H=env['FACE'].H, ny=env['FACE'].ny)
+    json.dump(info, open(WS + '/out/build.json', 'w'), indent=1)
+    bpy.ops.wm.save_as_mainfile(filepath=WS + '/out/model.blend')
+    for o in bpy.data.objects:
+        try: o.select_set(True)
+        except RuntimeError: pass
+    bpy.ops.export_scene.gltf(filepath=WS + '/out/model.glb', export_format='GLB', export_yup=True, export_extras=True, export_morph=True, export_morph_normal=False)
+    print(f'BUILT {len(parts)} parts, {tris} triangles, texture pixels per height {info["texels"]}, {time.time() - t0:.1f}s')
+main()

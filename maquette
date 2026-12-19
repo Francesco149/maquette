@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# maquette: an agent hand-models a 3D anime character from a drawing. Agents: read AGENTS.md first.
+#   ./maquette doctor                               what is installed, what is set, what is missing (no AI, a few seconds)
+#   ./maquette selftest                             builds, checks, rigs and animates the test doll (no AI, about 2 minutes)
+#   ./maquette refs prompts|draw|cut ...            a turnaround from one drawing (tools/draw_refs.py)
+#   ./maquette task NAME --front F --side S ...     pictures become a task, checked against each other (tools/sheet_to_task.py)
+#   ./maquette new TASK LABEL [--base RUN] [--go]   a workspace runs/LABEL for the modelling agent; --go starts one in the background
+#   ./maquette rig FROM LABEL                       work in progress: rig a finished model and give it the ready moves
+#   ./maquette animate LABEL 'who she is'           work in progress: one agent per clip, side by side
+#   ./maquette join LABEL [NAME]                    their clips together, checked, as files to hand over
+#   ./maquette motion FILE [CLIP]                   your own reference animation as a picture sheet and numbers an agent can key from
+#   ./maquette status [LABEL]                       what each run is doing
+set -euo pipefail
+H=$(cd "$(dirname "$0")" && pwd); [ -f "$H/config.env" ] && { set -a; . "$H/config.env"; set +a; }
+R=${MQ_RUNS:-$H/runs}; T=${MQ_TASKS:-$H/tasks}; BL=${BLENDER:-$(command -v blender || echo /Applications/Blender.app/Contents/MacOS/Blender)}
+die() { echo "$*" >&2; exit 1; }
+name() { case "$1" in ''|*[!a-zA-Z0-9_-]*) die "'$1': letters, digits, - and _ only";; esac; }
+kit() {                                                                # kit DIR GUIDE...: a workspace: its own copy of the kit, the guide as AGENTS.md, a git of its own
+  mkdir -p "$1/out"; cp -R "$H/kit/mq" "$1/mq"; rm -rf "$1/mq/__pycache__"; cp "$H/kit/mq.sh" "$1/mq.sh"; cp "$H/kit/$2" "$1/AGENTS.md"; echo '@AGENTS.md' > "$1/CLAUDE.md"; [ -n "${3:-}" ] && cp "$H/kit/$3" "$1/"
+  { for v in BLENDER MQ_AGENT MQ_LOOK MQ_THREADS MQ_JOBS; do [ -n "${!v:-}" ] && printf '%s=%q\n' "$v" "${!v}"; done; true; } > "$1/agent.env"; printf 'out/\nagent.env\n__pycache__/\n' > "$1/.gitignore"; }
+commit() { (cd "$1" && git init -q . && git add -A && git -c user.name=maquette -c user.email=maquette@localhost commit -qm 'start') || true; }      # the guide search of most agents stops here, and every model.py can be brought back
+go() {                                                                 # go DIR UNIT PROMPT: a headless agent in DIR, in the background
+  [ -n "${MQ_AGENT:-}" ] || die "No MQ_AGENT in config.env: work in $1 yourself (read its AGENTS.md), or set one (docs/models.md)"
+  date +%s > "$1/.start"
+  if command -v systemd-run >/dev/null && systemctl --user is-system-running >/dev/null 2>&1; then systemd-run --user --quiet --unit="$2" --collect -p MemoryMax="${MQ_MEMORY:-10G}" -p WorkingDirectory="$1" --setenv=PATH="$PATH" --setenv=MQ_AGENT="$MQ_AGENT" bash "$H/tools/run_agent.sh" "$3"
+  else (cd "$1" && nohup bash "$H/tools/run_agent.sh" "$3" >/dev/null 2>&1 &); fi
+  echo "started in $1: run.log grows while it works, result.md and .end appear when it is done"; }
+
+case "${1:-help}" in
+doctor)
+  ok=1; say() { printf '%-9s %-14s %s\n' "$1" "$2" "$3"; }
+  if command -v "$BL" >/dev/null; then v=$("$BL" --version 2>/dev/null | head -1); say ok Blender "$v ($BL)"; case "$v" in 'Blender 5.'[3-9]*|'Blender '[6-9]*) ;; *) say note Blender 'tested with 5.3; older ones may lack what the kit uses';; esac
+  else say MISSING Blender 'https://www.blender.org/download/ (5.3 or newer), then BLENDER=/path/to/blender in config.env if it is not on the PATH'; ok=0; fi
+  for p in "uv:https://docs.astral.sh/uv/" "ffmpeg:https://ffmpeg.org/download.html" "python3:any 3.9 or newer" "git:https://git-scm.com"; do n=${p%%:*}; if command -v "$n" >/dev/null; then say ok "$n" "$(command -v "$n")"; else say MISSING "$n" "${p#*:}"; ok=0; fi; done
+  if [ -f "$H/config.env" ]; then say ok config.env "$H/config.env"; else say unset config.env 'cp config.example.env config.env'; fi
+  if [ -n "${MQ_AGENT:-}" ]; then if command -v "${MQ_AGENT%% *}" >/dev/null; then say ok MQ_AGENT "$MQ_AGENT"; else say MISSING MQ_AGENT "${MQ_AGENT%% *} is not installed"; ok=0; fi
+  else f=; for a in freehand codex claude gemini opencode; do command -v $a >/dev/null && f="$f $a"; done; say unset MQ_AGENT "the modelling agent and the blind reviewer; found here:${f:- none} (docs/models.md)"; fi
+  if [ -n "${MQ_IMAGE:-}" ]; then say ok MQ_IMAGE "${MQ_IMAGE%% *} ..."; else say unset MQ_IMAGE 'only needed to draw a turnaround from a single picture (docs/models.md)'; fi
+  [ $ok = 1 ] && echo 'ready: ./maquette selftest proves the rest without any AI' || { echo 'install what is MISSING first'; exit 1; } ;;
+selftest)
+  W=$(mktemp -d)/doll; kit "$W" GUIDE.md; cp "$H"/examples/doll/*.py "$W/"; mkdir -p "$W/ref"; cp "$H/examples/doll/task.json" "$W/ref/"; cd "$W"; echo "workspace: $W"; fail() { echo "SELFTEST FAILED at: $1 (workspace $W)"; exit 1; }
+  ./mq.sh build || fail build; "$BL" -b --disable-autoexec -P "$H/tools/refs_from_model.py" -- "$W" | grep '^REFS' || fail references
+  ./mq.sh check || fail check; ./mq.sh rig || fail rig; ./mq.sh anim || fail animation; [ -s out/anim.glb ] && ! grep -q FAIL out/anim_report.md || fail 'animation checks'
+  echo "SELFTEST PASSED. Pictures: $W/out/look_turn.jpg, look_expr.jpg, look_rig.jpg, look_anim_walk.jpg" ;;
+refs) shift; exec uv run -q --script "$H/tools/draw_refs.py" "$@" ;;
+task) shift; name "${1:-}"; n=$1; shift; exec uv run -q --script "$H/tools/sheet_to_task.py" "$T/$n" "$@" ;;
+new)
+  shift; BASE=; GO=; A=(); while [ $# -gt 0 ]; do case "$1" in --base) BASE=$2; shift 2;; --go) GO=1; shift;; *) A+=("$1"); shift;; esac; done; [ ${#A[@]} = 2 ] || die 'maquette new TASK LABEL [--base RUN] [--go]'; name "${A[1]}"; W=$R/${A[1]}
+  [ -f "$T/${A[0]}/task.json" ] || die "no task '${A[0]}' in $T (./maquette task makes one)"; [ -e "$W" ] && die "$W exists: pick another label"
+  kit "$W" GUIDE.md CRAFT.md; cp -R "$T/${A[0]}" "$W/ref"
+  if [ -n "$BASE" ]; then [ -f "$R/$BASE/model.py" ] || die "no finished run '$BASE'"; mkdir -p "$W/base" "$W/parts"; cp "$R/$BASE/model.py" "$W/base/$BASE.py"; cp "$R/$BASE"/out/look_{views,turn,clay}.jpg "$W/base/" 2>/dev/null || true
+    printf "# everything of her that stays: body, hands, feet, face and its expressions. What is new goes into parts/*.py\nstart_from('%s', drop=['hair_*'])\n" "$BASE" > "$W/model.py"; fi
+  commit "$W"; echo "workspace: $W"
+  P='Read AGENTS.md and CRAFT.md in this folder first, then model the character in ref/ by them. Work until ./mq.sh check passes and what the blind review calls SERIOUS is fixed. Do not ask questions: decide and note it in NOTES.md.'
+  if [ -n "$GO" ]; then go "$W" "mq-${A[1]}" "$P"; else echo "the modelling agent works in that folder with this instruction:"; echo "  $P"; fi ;;
+rig)
+  [ $# = 3 ] || die 'maquette rig FROM LABEL'; name "$3"; F=$R/$2; W=$R/$3; [ -f "$F/out/model.blend" ] || die "$F has no built model"; [ -e "$W" ] && die "$W exists: pick another label"
+  kit "$W" ANIM.md; cp "$F/model.py" "$W/"; [ -d "$F/ref" ] && cp -R "$F/ref" "$W/ref"; cp "$F/out/model.blend" "$F/out/build.json" "$W/out/"; mkdir -p "$W/clips"; cp "$H/kit/clips.py" "$W/clips.py"
+  for c in idle walk jump greet; do printf "c = moves.%s('%s')\n" $c $c > "$W/clips/$c.py"; done; (cd "$W" && ./mq.sh rig && ./mq.sh anim) || true; commit "$W"; echo "workspace: $W (look at out/look_rig.jpg and out/look_anim_*.jpg)" ;;
+animate)
+  [ $# -ge 3 ] || die "maquette animate LABEL 'who she is'"; W=$R/$2; [ -f "$W/out/rig.blend" ] || die "$W is not rigged (./maquette rig)"
+  for f in "$W"/clips/*.py; do c=$(basename "$f" .py); X=$W-$c; [ -e "$X" ] && { echo "$X exists, skipped"; continue; }
+    kit "$X" ANIM.md; mkdir -p "$X/out/anim" "$X/clips"; cp "$W/clips.py" "$X/"; cp "$f" "$X/clips/"; [ -d "$W/ref" ] && cp -R "$W/ref" "$X/ref"; [ -d "$W/motion" ] && cp -R "$W/motion" "$X/motion"
+    cp "$W/out/rig.blend" "$W/out/rig.json" "$W/out/build.json" "$X/out/"; cp "$W"/out/look_*_"$c".jpg "$X/out/" 2>/dev/null || true; cp "$W/out/anim/$c".* "$X/out/anim/" 2>/dev/null || true; commit "$X"
+    go "$X" "mq-$2-$c" "Read AGENTS.md once. Your one clip is '$c', in clips/$c.py: a ready move. Make it hers and finish it. Who she is: $3. If there is a motion/ folder, it holds reference motion: use it. Only this clip, in this folder; leave clips.py and the rig alone. Finish when ./mq.sh anim $c passes every check, you have watched it once all through and one ./mq.sh review-anim is dealt with. Do not ask questions."; done ;;
+join)
+  [ $# -ge 2 ] || die 'maquette join LABEL [NAME]'; W=$R/$2
+  for X in "$W"-*; do c=${X##*-}; [ -f "$X/clips/$c.py" ] || continue; cp "$X/clips/$c.py" "$W/clips/"; [ -f "$X/NOTES.md" ] && cp "$X/NOTES.md" "$W/NOTES-$c.md"; [ -f "$X/.end" ] || echo "note: $c is still running"; done
+  cd "$W"; ./mq.sh anim; ./mq.sh deliver "${3:-$2}" ;;
+motion) shift; [ $# -ge 1 ] || die 'maquette motion FILE [CLIP] [--out DIR]'; exec bash "$H/tools/motion.sh" "$@" ;;
+status)
+  for W in "$R"/${2:-*}; do [ -d "$W/mq" ] || continue; s=$([ -f "$W/.end" ] && echo done || { [ -f "$W/.start" ] && echo running || echo 'by hand'; }); l=$(tail -1 "$W/out/history.tsv" 2>/dev/null | cut -f2 || true)
+    a=$(ls -t "$W"/*.py "$W"/parts/*.py "$W"/clips/*.py "$W"/run.log 2>/dev/null | head -1); m=$([ -n "$a" ] && echo $(( ($(date +%s) - $(python3 -c "import os,sys; print(int(os.path.getmtime(sys.argv[1])))" "$a")) / 60 )) || echo '?')
+    printf '%-24s %-8s gates %-7s last change %s min ago (%s)\n' "$(basename "$W")" "$s" "${l:--}" "$m" "${a##*/}"; done ;;
+*) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
+esac

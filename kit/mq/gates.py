@@ -1,0 +1,145 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy", "pillow", "scipy"]
+# ///
+"""The gates: out/check/* against ref/*. Writes out/report.json, out/report.md and the pictures to look at
+(out/look_*.jpg). Exit 0 only when every gate passes. Thresholds: gates.json (calibrated on professional models)."""
+import json, sys, os
+import numpy as np
+from PIL import Image, ImageDraw
+from scipy import ndimage as nd
+HERE = os.path.dirname(os.path.abspath(__file__)); FR = 1.25; BG = (136, 153, 170)
+
+def rgba(p, res=None):
+    im = Image.open(p).convert('RGBA')
+    if res and im.size[0] != res:                                      # resize premultiplied: no dark fringes
+        a = np.asarray(im, float); a[..., :3] *= a[..., 3:] / 255; im = Image.fromarray(a.astype('uint8'), 'RGBA').resize((res, res), Image.LANCZOS); a = np.asarray(im, float); a[..., :3] = np.clip(a[..., :3] / np.maximum(a[..., 3:], 1) * 255, 0, 255); return a
+    return np.asarray(im, float)
+def lab(rgb):
+    c = rgb[..., :3] / 255; c = np.where(c > .04045, ((c + .055) / 1.055) ** 2.4, c / 12.92); M = np.array([[.4124, .3576, .1805], [.2126, .7152, .0722], [.0193, .1192, .9505]]); x = c @ M.T / [.9505, 1, 1.089]
+    f = np.where(x > .008856, np.cbrt(x), 7.787 * x + 16 / 116); return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])], -1)
+def edge(m): return m & ~nd.binary_erosion(m)
+
+def silhouette(R, M, px):
+    r, m = R[..., 3] > 127, M[..., 3] > 127; iou = (r & m).sum() / max((r | m).sum(), 1); er, em = edge(r), edge(m)
+    dr, dm = nd.distance_transform_edt(~er), nd.distance_transform_edt(~em); d = np.r_[dm[er], dr[em]] * px; return float(iou), float(np.percentile(d, 95)), dm * er * px, dr * em * px
+def paint(R, M, px, tol=.005):
+    """Share of shared pixels whose colour is right, allowing a shift of tol (a line two pixels off is not an error)."""
+    s = 2; a, b = lab(R)[::s, ::s], lab(M)[::s, ::s]; k = (R[::s, ::s, 3] > 200) & (M[::s, ::s, 3] > 200); n = max(1, round(tol / px / s)); best = np.full(k.shape, 999.)
+    ys, xs = np.where(k.any(1))[0], np.where(k.any(0))[0]
+    if not len(ys): return 0., best * 0
+    w = (slice(max(ys[0] - 9, 0), ys[-1] + 9), slice(max(xs[0] - 9, 0), xs[-1] + 9)); A = a[w].astype('f4'); B = b[w].astype('f4'); bw = best[w].astype('f4')
+    for dy in range(-n, n + 1):
+        for dx in range(-n, n + 1): d = A - np.roll(B, (dy, dx), (0, 1)); bw = np.minimum(bw, np.einsum('ijk,ijk->ij', d, d))
+    best[w] = np.sqrt(bw)
+    return float((best[k] < 14).mean()) if k.any() else 0., best * k
+def lines(R, M, w):
+    """F-score of the drawn lines and colour borders in a face close-up, matched within w pixels."""
+    def e(I):
+        L = lab(I); L[I[..., 3] < 128] = (60, 0, 0); g = sum(np.hypot(nd.gaussian_filter(L[..., i], 1.5, (0, 1)), nd.gaussian_filter(L[..., i], 1.5, (1, 0))) ** 2 for i in range(3)) ** .5; return g > 4
+    a, b = e(R), e(M); da, db = nd.distance_transform_edt(~a), nd.distance_transform_edt(~b); p = (da[b] <= w).mean() if b.any() else 0; r = (db[a] <= w).mean() if a.any() else 0; return float(2 * p * r / (p + r + 1e-9)), a, b
+
+def on(I): a = I[..., 3:] / 255; return I[..., :3] * a + np.array(BG) * (1 - a)
+def sheet(rows, path, w=None):
+    ims = [np.hstack(r) for r in rows]; m = max(i.shape[1] for i in ims); ims = [np.pad(i, ((0, 4), (0, m - i.shape[1]), (0, 0)), constant_values=40) for i in ims]; im = Image.fromarray(np.vstack(ims).clip(0, 255).astype('uint8'))
+    if w and im.size[0] > w: im = im.resize((w, round(im.size[1] * w / im.size[0])), Image.LANCZOS)
+    im.save(path, quality=90)
+def tag(I, t): im = Image.fromarray(I.clip(0, 255).astype('uint8')); ImageDraw.Draw(im).text((8, 6), t, fill=(255, 255, 80), font_size=22); return np.asarray(im, float)
+
+def main(ws):
+    G = json.load(open(HERE + '/gates.json')); T = json.load(open(ws + '/ref/task.json')); C = ws + '/out/check/'; me = json.load(open(C + 'mesh.json')); out = []
+    G = {**G, **T.get('gates', {})}
+    def gate(stage, name, val, lim, ok, hint=''): out.append(dict(stage=stage, name=name, value=val if isinstance(val, (str, int)) else round(val, 4), limit=lim, ok=bool(ok), hint=hint))
+    rows = []
+    for v in T['views']:
+        if not os.path.exists(f'{ws}/ref/{v}.png'): continue
+        R, M = rgba(f'{ws}/ref/{v}.png', 1024), rgba(f'{C}tex_{v}.png'); px = FR / 1024; soft = T.get('soft_views', {}).get(v, 1.0)
+        iou, p95, miss, extra = silhouette(R, M, px); pm, dE = paint(R, M, px)
+        gate('shape', f'{v}: silhouette overlap', iou, f">= {1 - (1 - G['iou']) * soft:.3f}", iou >= 1 - (1 - G['iou']) * soft, where(R, M, v)); gate('shape', f'{v}: outline distance (95th pct, body heights)', p95, f"<= {G['p95'] * soft:.4f}", p95 <= G['p95'] * soft)
+        gate('paint', f'{v}: colours in the right place', pm, f">= {1 - (1 - G['paint']) * soft:.2f}", pm >= 1 - (1 - G['paint']) * soft)
+        r, m = R[..., 3] > 127, M[..., 3] > 127; O = on(M) * .35 + 90; O[r & ~m] = (255, 40, 40); O[m & ~r] = (40, 90, 255); O[edge(r)] = (255, 255, 255); H = np.stack([np.clip(dE * 6, 0, 255)] * 3, -1).repeat(2, 0).repeat(2, 1)
+        c = slice(90, 934); rows.append([tag(on(R)[c, c], f'{v}: reference'), tag(on(M)[c, c], 'model'), tag(O[c, c], 'red = missing, blue = too much'), tag(H[c, c], 'wrong colour')])
+    sheet(rows, ws + '/out/look_views.jpg', 1900); rows = []; px = T['face_focus'][3] / 768
+    for v in ('front', 'q', 'side'):
+        f = f'{ws}/ref/face_{v}.png'
+        if not os.path.exists(f): continue
+        R, M = rgba(f, 768), rgba(f'{C}face_{v}.png'); F, a, b = lines(R, M, G['line_tol'] / px); soft = T.get('soft_views', {}).get('face_' + v, 1.0)
+        gate('face', f'face {v}: lines and borders match', F, f">= {1 - (1 - G['lines']) * soft:.2f}", F >= 1 - (1 - G['lines']) * soft)
+        O = np.zeros((768, 768, 3)) + 25; O[a] = (255, 80, 80); O[b] = (80, 160, 255); O[a & b] = (255, 255, 255); rows.append([tag(on(R), f'face {v}: reference'), tag(on(M), 'model'), tag(O, 'red = reference lines, blue = model')])
+    if rows: sheet(rows, ws + '/out/look_face.jpg', 1700)
+    K = G['face'][T.get('kind', 'chibi')]; f = me.get('face')
+    if f is None: gate('face', 'face shell found', 'no', 'FACE = Face(...)', False, 'set FACE in model.py to the Face object')
+    else:
+        lo, hi = K['nose_z']; gate('face', 'nose tip height (0 chin, 1 eye)', f['nose_z'], f'{lo}..{hi}', lo <= f['nose_z'] <= hi)
+        for key, lab_ in (('profile', 'middle profile depth at height'), ('across', 'forehead curve at'), ('cheek', 'cheek curve at')):
+            for k, (lo, hi) in K[key].items():
+                v = f[key].get(k)
+                if v is not None and not lo <= v <= hi: gate('face', f'{lab_} {k}', v, f'{lo}..{hi}', False, 'half face widths behind the nose tip' if key == 'profile' else 'half face widths behind the middle')
+    if me['faults']:
+        for p, t, n in me['faults']: gate('mesh', f'{p}: {t}', n, '0', False)
+    else: gate('mesh', 'mesh hygiene, joints, bend test', 'clean', 'clean', True)
+    t = me['tris']; lim = T.get('tris', G['tris']) + (G.get('expr', {}).get('tris', 900) if os.path.exists(C + 'expr.json') and json.load(open(C + 'expr.json')).get('keys') else 0)
+    gate('mesh', 'triangles (the expressions get their own 900)', t, f"<= {lim}", t <= lim)
+    bad = []
+    for v in ('front', 'q', 'side', 'back', 'ql'):                     # pixels where the first thing seen is the back of a face
+        a, b = rgba(f'{C}id_{v}.png'), rgba(f'{C}cull_{v}.png'); bad.append((np.abs(a - b).max(-1) > 6).sum() / max((a[..., 3] > 127).sum(), 1))
+    gate('mesh', 'inside-out surface in sight', float(max(bad)), f"<= {G['backface']}", max(bad) <= G['backface'], 'flip() the part, or close the hole it shows')
+    parts = me['parts']; big = max(p['tris'] for p in parts.values()) / max(t, 1); gate('mesh', 'separate parts', len(parts), f">= {T.get('min_parts', 12)}", len(parts) >= T.get('min_parts', 12))
+    if not T.get('raw'):
+        for need in T.get('parts', []): 
+            if not any(n == need or n.startswith(need) for n in parts): gate('mesh', f'part "{need}"', 'missing', 'present', False)
+    I = lambda n: on(rgba(C + n + '.png')); turn = [I(f'turn_{i:02d}') for i in range(12)] + [I('turn_hi'), I('turn_lo')]
+    sheet([turn[:7], turn[7:]], ws + '/out/look_turn.jpg', 1900); sheet([[I(f'clay_{v}') for v in ('front', 'q', 'side', 'backq')], [I(f'faceclay_{v}') for v in ('front', 'q', 'side', 'low')]], ws + '/out/look_clay.jpg', 1900)
+    sheet([[I('wire_q'), I('facewire_front'), I('facewire_q')]], ws + '/out/look_wire.jpg', 1900)
+    n = len(me.get('details', [])); D = [[tag(I(f'detail_{m}_{i:02d}'), me['details'][i][0] if m == 'tex' else '') for i in range(n)] for m in ('tex', 'clay')]
+    if n: pad = [np.zeros_like(D[0][0])] * (-n % 7); D = [r + pad for r in D]; sheet([r[k:k + 7] for k in range(0, len(D[0]), 7) for r in D], ws + '/out/look_detail.jpg', 2400)
+    sheet([[I(f'hair_{i}') for i in range(4)], [I(f'hair_{i}') for i in range(4, 8)]], ws + '/out/look_hair.jpg', 2000)
+    if os.path.exists(C + 'bend_tex_q.png') and me.get('bend') is not None: sheet([[I('bend_clay_front'), I('bend_clay_q'), I('bend_clay_side'), I('bend_tex_q')]], ws + '/out/look_bend.jpg', 1900)
+    expr(ws, C, G, gate, I)
+    ok = all(g['ok'] for g in out); json.dump(dict(ok=ok, gates=out), open(ws + '/out/report.json', 'w'), indent=1)
+    L = [f"{'PASS' if ok else 'FAIL'}: {sum(g['ok'] for g in out)}/{len(out)} gates"]
+    for st in ('shape', 'face', 'paint', 'mesh', 'expr'):
+        for g in [g for g in out if g['stage'] == st]: L.append(f"  {'ok  ' if g['ok'] else 'FAIL'} [{st}] {g['name']}: {g['value']} (want {g['limit']})" + (f"  -> {g['hint']}" if g['hint'] and not g['ok'] else ''))
+    if me.get('sunk'): L.append('  look [detail] part of the outer side lies under cloth, lift it or say why in NOTES.md: ' + ', '.join(f'{k} {v:.0%}' for k, v in me['sunk'].items()))
+    open(ws + '/out/report.md', 'w').write('\n'.join(L)); print('\n'.join(L)); n = len([1 for _ in open(ws + '/out/history.tsv')]) if os.path.exists(ws + '/out/history.tsv') else 0
+    open(ws + '/out/history.tsv', 'a').write(f"{n + 1}\t{sum(g['ok'] for g in out)}/{len(out)}\t" + '\t'.join(f"{g['name'].split(':')[0]}={g['value']}" for g in out if g['stage'] in ('shape', 'paint') and 'distance' not in g['name']) + '\n')
+    sys.exit(0 if ok else 2)
+
+def expr(ws, C, G, gate, I):
+    """The expressions (expr.py, expr_check.py): the face can move both ways, the lids shut, no skin folds."""
+    if not os.path.exists(C + 'expr.json'): return
+    E = json.load(open(C + 'expr.json')); g = G.get('expr', {})
+    if not E.get('keys'): gate('expr', 'expressions declared', 'no', 'EXPR = Expr(FACE, mouth=...)', False, 'model.py declares EXPR (CRAFT.md "Expressions")'); return
+    for k, v in E['cover'].items():
+        lim = g.get('cover', .005); gate('expr', f'eye still showing with the lids shut ({k}), share of the open eye', v, f'<= {lim}', v <= lim, 'the lid line (FACE.rim or eye=) must be the lip of the opening; lashes ride on it')
+    n = max(E['folds'].values()) if E['folds'] else 0; worst = max(E['folds'], key=E['folds'].get) if E['folds'] else ''
+    gate('expr', f'skin folded over in a key (worst: {worst})', n, f"<= {g.get('folds', 3)}", n <= g.get('folds', 3), 'a dense face round the eye and mouth, or a smaller close / open')
+    sk = E.get('sunk', {}); n = sum(sk.values()); gate('expr', 'lash, crease and lower lines behind the skin in a key' + (f" ({', '.join(f'{k} {v}' for k, v in sk.items())})" if sk else ''), n, '0', n == 0, 'a line that sinks at rest sinks in every key: lift it off the skin')
+    for k, v in E.get('clip', {}).items():
+        lim = g.get('clip', .002); gate('expr', f'{k}: share hidden by what should be behind it' + (' (in a key, beyond rest)' if k != 'iris' else ''), v['worst'], f'<= {lim}', v['worst'] <= lim,
+                                       f"worst in {v['where']}: see look_expr_clip.jpg (red); lift the line off the skin, or the iris off the plate")
+    T = lambda f, t: tag(I(f), t)
+    rows = [[T(f'expr_m_{k}_front', k) for k in E['morph'][i:i + 7]] for i in range(0, len(E['morph']), 7)]
+    rows += [[T(f'expr_m_{k}_q', k) for k in E['morph'][i:i + 7]] for i in range(0, len(E['morph']), 7)]
+    rows += [[T(f'expr_m_blink_side_side', 'blink'), T(f'expr_m_aa_side_side', 'aa')]]
+    rows += [[T(f'expr_s_{i}_front', 'swap ' + n) for i, n in enumerate(E['swap'])], [T(f'expr_s_{i}_q', 'swap ' + n) for i, n in enumerate(E['swap'])]]
+    w = max(len(r) for r in rows); rows = [r + [np.zeros_like(r[0])] * (w - len(r)) for r in rows]; sheet(rows, ws + '/out/look_expr.jpg', 2400)
+    cl = []                                                            # where something pokes through: red on the textured close-up
+    for k, v in E.get('clip', {}).items():
+        for key, view in v.get('show', []):
+            g_ = v['group']; a, b, t = rgba(f'{C}expr_oc_{g_}_{key}_A_{view}.png'), rgba(f'{C}expr_oc_{g_}_{key}_B_{view}.png'), on(rgba(f'{C}expr_oc_{g_}_{key}_T_{view}.png'))
+            lost = (b[..., 0] > 127) & (b[..., 3] > 127) & ~((a[..., 0] > 127) & (a[..., 3] > 127)); t = t * .7; t[lost] = (255, 30, 30); cl.append(tag(t, f'{k} {key} {view}'))
+    if cl: sheet([cl[i:i + 6] + [np.zeros_like(cl[0])] * (-len(cl[i:i + 6]) % 6 if len(cl) > 6 else 0) for i in range(0, len(cl), 6)], ws + '/out/look_expr_clip.jpg', 2400)
+
+def where(R, M, v):
+    """Say where the silhouette is worst, in world coordinates, so the fix has an address."""
+    r, m = R[..., 3] > 127, M[..., 3] > 127; px = FR / 1024; out = []
+    for nm, d in (('missing', r & ~m), ('too much', m & ~r)):
+        d = nd.binary_opening(d, iterations=2); l, n = nd.label(d)
+        if not n: continue
+        A = nd.sum(d, l, range(1, n + 1))
+        for i in np.argsort(A)[::-1][:3]:
+            if A[i] * px * px < 2e-4: continue
+            y, x = np.where(l == i + 1); h = -1 if v == 'back' else 1; xs = sorted(((x.min() - 512) * px * h, (x.max() - 512) * px * h)); out.append(f"{nm} at {'y' if v == 'side' else 'x'} {xs[0]:.3f}..{xs[1]:.3f}, z {.5 - (y.max() - 512) * px:.3f}..{.5 - (y.min() - 512) * px:.3f}")
+    return '; '.join(out)
+if __name__ == '__main__': main(os.path.abspath(sys.argv[1]))

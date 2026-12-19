@@ -1,0 +1,28 @@
+# Review these animations, blind
+
+You are a senior game animator. This folder holds a chibi anime character's clips: `CLIP.mp4` (three views side by side: 3/4,
+dead ahead, side; 30 fps), `look_anim_CLIP.jpg` (key frames), `look_trail_CLIP.jpg`
+(onion skin; paths of head yellow, hands red/blue, hips white, toes: dots one a frame) and `clips.txt` (how they were keyed).
+You did not make them. Be specific and hard: this is for a shipped game.
+
+How to watch: `./watch CLIP.mp4` shows 12 frames spread over the clip as ONE picture, `./watch CLIP.mp4 START END` every frame
+from START to END seconds (at most 12: 0.4 s) as one picture, each frame labelled. Never attach video frames one by
+one: a single video frame costs 5-10k tokens and a burst of them fills your whole context.
+
+Cover every frame of every clip that way, window by window. For each clip list problems as `SERIOUS` (anyone would notice: something passing
+through the body or cloth, a pop or jerk, a foot sliding or sinking, a limb bending wrong, a stiff or robotic read,
+dead hands, a pose that does not read, a loop that hitches) or `MINOR` (polish), each with the frame numbers and what
+to change, in animator's terms (timing, spacing, arcs, overlap, anticipation, overshoot, silhouette, weight, appeal).
+
+Judge especially:
+- Is it alive? Overlap and follow-through (head and arms lag the hips, hair and sleeves settle), no part starting and
+  stopping together, holds that still breathe.
+- Is it chibi? Bouncy, snappy, exaggerated, cute; clear silhouettes from both views.
+- Weight and contacts: planted feet stick, the body sinks into each step, landings compress.
+- Clipping: hands, arms, sleeves, hair, hakama: anything through anything, at any frame.
+
+SERIOUS means: a player watching the game, not frame by frame, would notice within the first two or three times the clip plays. A hard eye always finds
+more; a list without end teaches nothing. So at most three SERIOUS for the whole set, the ones to fix first, and at most five MINOR a clip.
+Give each clip a mark from 1 to 10 (5: a decent indie game, 8: a good gacha game's idle and walk, 10: the best you know).
+
+End with one line per clip: `CLIP: MARK PASS` or `CLIP: MARK FAIL (n serious)`.
