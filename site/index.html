@@ -27,7 +27,7 @@
       <source src="vid/film-540p.mp4" type="video/mp4" media="(max-width: 640px)">
       <source src="vid/film-1080p.mp4" type="video/mp4">
     </video>
-    <p class="cap">Fifteen hours in 74 seconds, no sound. Nothing is staged: the session's 1,430 commands were replayed from its log, and the replay ends in the delivered file, byte for byte.</p>
+    <p class="cap">Fifteen hours in 74 seconds, no sound. Nothing is staged: the session's 1,430 commands were replayed from its log, and the replay ends in the delivered file, byte for byte. Only the closing turn shows something newer: her sleeves, <a href="#sleeves">cut again</a> so that they can hang.</p>
   </div>
 </header>
 
@@ -74,7 +74,7 @@ FACE = Face(.126, .6245, .719, -.129, EYE,
             profile=PROFILE, outline=OUTLINE, …)
 EXPR = Expr(FACE, mouth=(.6542, .0085))</code></pre>
       <img src="img/turn.webp" width="1305" height="678" loading="lazy" alt="The finished model as clay with its wire, from three-quarter, side and back">
-      <p class="cap">73 parts, 7,988 quads, no triangles, six textures.</p>
+      <p class="cap">73 parts, 7,780 quads, no triangles, six textures.</p>
     </div>
   </div>
 </section>
@@ -129,18 +129,31 @@ EXPR = Expr(FACE, mouth=(.6542, .0085))</code></pre>
 
 <section class="dark" id="motion">
   <div class="wrap">
-    <h2>Rig and animation are work in progress</h2>
+    <h2>She moves, and her sleeves know it</h2>
+    <div class="loops">
+      <figure><video src="vid/walk.mp4" muted loop playsinline preload="none" width="720" height="720"></video><figcaption>walk</figcaption></figure>
+      <figure><video src="vid/jump.mp4" muted loop playsinline preload="none" width="720" height="720"></video><figcaption>jump</figcaption></figure>
+      <figure><video src="vid/greet.mp4" muted loop playsinline preload="none" width="720" height="720"></video><figcaption>greet</figcaption></figure>
+      <figure class="half"><video src="vid/idle.mp4" muted loop playsinline preload="none" width="720" height="720"></video><figcaption>idle</figcaption></figure>
+      <figure class="half"><video src="vid/march.mp4" muted loop playsinline preload="none" width="720" height="720"></video><figcaption>march</figcaption></figure>
+    </div>
+    <p class="cap">As they come out of the kit, untouched: five ready moves, the cloth simulated beforehand and stored in ordinary bones. The GLB plays in any viewer.</p>
+    <div class="cols" id="sleeves">
+      <div>
+        <h3>First, cut them like sleeves</h3>
+        <p>The drawing contradicted itself. From the front, her sleeves were open along their whole edge. From the side, they closed into a small round cuff with a sealed bag below. The agent modelled both, and a sleeve like that cannot hang.</p>
+        <p>Now the front view is the sewing pattern: flat cloth folded over the arm, closed underneath, open at the edge, lined.</p>
+      </div>
+      <div>
+        <h3>Then let them fall</h3>
+        <p>Each sleeve is cloth with weight. It feels the air, the arm inside it and the skirt beside it. Before the first clip the rig rehearses: the arms swing, reach and fold until 24 bones have learnt to carry the cloth.</p>
+        <p>Cloth is chance, so the checks judge every take. A sleeve with a fault is taken again, up to five times, and the best one stays.</p>
+      </div>
+    </div>
     <div class="cols">
-      <p>The kit rigs her and gives her five moves by itself: idle, walk, march, jump, greet. They pass their checks, and they still need a person's hand. The walk is stiff, the knees never quite straighten, and wide sleeves float where they should hang from the wrist.</p>
+      <p>The body is still work in progress. The walk is stiff, the knees never quite straighten, and a clip wants a person's hand at the end.</p>
       <p>Until that is better, give your agent good motion to learn from. It reads a clip from your own animation library (FBX, GLB, VRM, BVH or Blender) as poses and timing, and fits them to her body. If you know how to do this well, <a href="https://github.com/Francesco149/maquette/issues">tell us</a>.</p>
     </div>
-    <div class="loops">
-      <figure><video src="vid/idle.mp4" muted loop playsinline preload="none" width="520" height="520"></video><figcaption>idle</figcaption></figure>
-      <figure><video src="vid/walk.mp4" muted loop playsinline preload="none" width="520" height="520"></video><figcaption>walk</figcaption></figure>
-      <figure><video src="vid/march.mp4" muted loop playsinline preload="none" width="520" height="520"></video><figcaption>march</figcaption></figure>
-      <figure><video src="vid/greet.mp4" muted loop playsinline preload="none" width="520" height="520"></video><figcaption>greet</figcaption></figure>
-    </div>
-    <p class="cap">As they come out of the kit today, untouched.</p>
   </div>
 </section>
 

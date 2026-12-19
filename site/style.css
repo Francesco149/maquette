@@ -9,7 +9,7 @@ html { scroll-behavior: smooth; -webkit-text-size-adjust: 100% }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 400 1.125rem/1.6 Figtree, system-ui, sans-serif }
 .wrap { width: min(1180px, 100% - 2.5rem); margin-inline: auto }
 h1, h2, h3 { font-family: Sofia, "Arial Narrow", system-ui, sans-serif; font-weight: 800; line-height: 1.02; text-wrap: balance; margin: 0 }
-h1 { font-size: clamp(2.5rem, 5.9vw, 4.6rem); font-weight: 900; font-style: italic; line-height: .98; max-width: 24ch; margin-bottom: 1.6rem }
+h1 { font-size: clamp(2.5rem, 5.9vw, 4.6rem); font-weight: 900; font-style: italic; line-height: .98; max-width: 46ch; margin-bottom: 1.6rem }
 h2 { font-size: clamp(2.2rem, 4.4vw, 3.4rem); margin-bottom: 1.1rem }
 h3 { font-size: 1.8rem; margin-bottom: .7rem }
 p { margin: 0 0 1.1rem; max-width: 62ch; text-wrap: pretty }
@@ -43,7 +43,7 @@ header.stage { padding-bottom: clamp(2rem, 5vw, 3.5rem) }
 #ruler { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none }
 .tag { position: absolute; bottom: .4rem; font: 500 .8rem JBMono, monospace; background: var(--paper); padding: .1rem .4rem; z-index: 1 } .tag.l { left: 0 } .tag.r { right: 0 }
 
-.dark { background: var(--dark); color: #e6ebe0 }
+.dark { background: var(--dark); color: #e6ebe0 } .dark .cols + .cols { margin-top: 2.2rem; padding-top: 2.2rem; border-top: 1px solid #2b3d34 } .loops + .cap { margin-bottom: 2.6rem }
 pre { margin: 0; overflow-x: auto; font: 500 .86rem/1.65 JBMono, monospace; padding: 1.2rem 1.3rem; background: #16251d; border-radius: 6px; color: #d4e2d8 }
 pre i { color: #8fa598; font-style: normal } pre.paper { background: #f7f6ec; color: var(--ink) } pre.paper b { color: var(--red); font-weight: 500 }
 .pair img { margin-top: 1.6rem }
@@ -57,13 +57,13 @@ button:hover { background: #ffffff50 } button[aria-pressed=true] { background: v
 
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem clamp(2rem, 5vw, 4.5rem) }
 .time { display: flex; gap: 4px; margin: .4rem 0 2.2rem } .time div { background: var(--sage); min-height: 4.2rem; padding: .7rem .9rem; display: flex; align-items: flex-end; font-weight: 600; line-height: 1.25 } .time .late { background: var(--green); color: #f2f5ea }
-.loops { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin-top: 1.8rem } .loops figure { margin: 0 } .loops video { width: 100%; border-radius: 6px; background: #8b97a4 } .loops figcaption { font: 500 .9rem JBMono, monospace; padding-top: .5rem; color: #b4c3b8 }
+.loops { display: grid; grid-template-columns: repeat(6, 1fr); gap: 1rem; margin-top: 1.8rem } .loops figure { margin: 0; grid-column: span 2 } .loops .half { grid-column: span 3 } .loops .half video { aspect-ratio: 3 / 2; object-fit: cover; object-position: 50% 13% } .loops video { width: 100%; border-radius: 6px; background: #9cb2a6 } .loops figcaption { font: 500 .9rem JBMono, monospace; padding-top: .5rem; color: #b4c3b8 }
 .say { display: flex; gap: 1.2rem; align-items: center; background: var(--green); color: #f2f5ea; border-radius: 6px; padding: 1.3rem 1.5rem; margin: 0 0 2.8rem } .say p { font: 500 1.05rem/1.55 JBMono, monospace; margin: 0; max-width: none; flex: 1; overflow-wrap: anywhere } .say button:focus-visible { outline-color: #fff }
 .btn { display: inline-block; background: var(--ink); color: var(--paper); font: 800 1.45rem/1.15 Sofia, sans-serif; padding: .8rem 1.4rem; border-radius: 4px; text-decoration: none } .btn:hover { background: var(--green); color: #fff } .go { margin-top: 1.6rem }
 footer { border-top: 1px solid var(--line); padding-block: 2rem 3rem; color: var(--soft); font-size: .95rem }
 
 @media (max-width: 860px) {
   .two, .two.rev, .cols { grid-template-columns: minmax(0, 1fr) } .two.rev > .text { order: 0 } .board { max-width: 420px } .profile text { font-size: 21px }
-  .loops { grid-template-columns: 1fr 1fr } .say { flex-direction: column; align-items: stretch } .probe { min-height: 24em; font-size: .78rem }
+  .loops { grid-template-columns: 1fr 1fr } .loops figure, .loops .half { grid-column: auto } .loops .half video { aspect-ratio: 1 } .say { flex-direction: column; align-items: stretch } .probe { min-height: 24em; font-size: .78rem }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } }

@@ -11,6 +11,7 @@ Judge it as the art lead of an anime game who has to put it in a cutscene. Look 
 2. In clay, is every form deliberate, or are there dents, lumps, pinches, accidental steps?
 3. Is the hair strands with direction and rhythm (big, medium, small), or a helmet, or evenly spaced spikes?
 4. Do clothes sit on the body with thickness and an edge, or look painted on or floating? Anything poking through?
+   A wide sleeve: is it open along its whole edge in every view, with a lining inside, or a bag with a small hole?
 5. Turntable: any angle where it falls apart, shows a hole, or an inside surface?
 6. `look_detail.jpg`, also from behind: is each hand (above all the thumb), bow, knot and ornament whole and well shaped, sitting
    on the cloth? Sunk in, crushed or a stray speck is serious.

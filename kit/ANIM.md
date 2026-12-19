@@ -21,7 +21,7 @@ Every call re-reads your whole context: at 120k tokens that is 25 seconds before
 
 | Command | What |
 |---|---|
-| `./mq.sh anim CLIP --fast` | 20 s: bake the clip and run every check; prints FAIL lines with frames, and notes |
+| `./mq.sh anim CLIP --fast` | 20 s (a minute or two with wide sleeves): bake the clip and run every check; prints FAIL lines with frames, and notes |
 | `./mq.sh anim CLIP` | 1 min: the same, and the pictures: `out/look_anim_CLIP.jpg` (12 frames; 3/4, front, side, then close up from both sides and dead ahead: look at the sleeves and hands there), `out/look_trail_CLIP.jpg` (paths), `out/look_worst_CLIP.jpg`, `out/anim/CLIP.mp4` |
 | `./mq.sh lab [FILE]` | 10 s: many candidate poses in one picture, from a frame of a clip. The file (default `lab.py`): `BASE = ('walk', 12)`, `TRY = {'name': {'armL.out': 40, ...}, ...}`, optional `FOCUS = [x, y, z, width]`, `VIEWS` |
 | `./mq.sh watch CLIP [START END]` | the clip as ONE picture (3/4, front, side in each cell): 12 frames spread over it, or every frame from START to END seconds (at most 12). Never attach video frames one by one |
@@ -66,7 +66,7 @@ c.key(0, {'legL.fwd': 24, 'kneeL': 4, 'root.z': -.014})    # frame, channels; ea
 c.plant('L', 0, 17, at=(0, -.09), strike=20, off=36, roll=(3, 5))   # the foot stands there from frame 0 to 17: lands on the heel, rolls over the toes; swings and hip height are solved
 c.stand(); c.air(12, 27)                                   # both feet down all clip; off the ground (the keyed legs) from 12 to 27
 c.drag = {'head': 2, 'armL': 1}                            # these channel groups follow 2 / 1 frames late: overlap
-c.spring('hair', stiff=.05, damp=.1, grav=1., limit=35)    # optional: hair, sleeve, skirt
+c.spring('hair', stiff=.05, damp=.1, grav=1., limit=35)    # optional: hair, skirt (wide sleeves are cloth, below)
 ANIM = dict(arm_pad=.004)                                  # optional, whole file: extra clearance for the arms
 RIG = dict(paint=[('kosode', (.08, .01, .55), .03, 'leftUpperArm', .6)], smooth={'kosode': 8}, classes={})
 ```
@@ -99,8 +99,9 @@ share the world frame) toward one bone; `smooth` blurs a part's weights. Run `./
 - **Exaggeration for chibi.** Head turns and tilts 1.5-2x what a person does; arm swings up to fwd 35-45 in a walk;
   hands open wide or curl tight, never in between and still. Feet lift clearly off the ground.
 - **Walks.** `walk` is the everyday one; `march` is big and proud: arms wide, knees high. Pick the one that is her.
-- **Wide sleeves hang by themselves** (cloth: they fall from the arm whatever it does, rest on the skirt, trail and settle). Key the arm and the hand, never the sleeve; a forearm's
-  roll does not turn it. A NOTE that a sleeve sits in the skirt means the arm is too close to the body there: a few degrees more `out`.
+- **Wide sleeves are cloth** (simulated when a clip is baked: weight, air, the arm inside, her clothes beside them) and baked onto bones. Key the arm and the hand, never the sleeve. A sleeve a check finds
+  fault with is taken again by itself, up to five times (`out/anim/CLIP.takes.json`). If it still fails, the arm asks too much of it: give it room (a few degrees more `out`), or a frame or two more for
+  the move. Heavier, lighter, stiller cloth: `RIG = dict(cloth=dict(grav=9.8, air=14, drag=1.6))`, then `./mq.sh rig`.
 - **The arms.** They hang as close as her clothes let them (`BODY['hang']`); arms held off the body all the time read as a doll. A hand that
   rests must rest ON something (`moves.on_sash`, `hand_ik` to a bone), never hover. They are short: a hand reaches her cheek only with the elbow out and up.
 - **Contacts.** Feet are planned (`plant`), not keyed: never tune leg angles to make a foot stand still.

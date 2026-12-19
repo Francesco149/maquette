@@ -19,6 +19,7 @@ Judge especially:
   stopping together, holds that still breathe.
 - Is it chibi? Bouncy, snappy, exaggerated, cute; clear silhouettes from both views.
 - Weight and contacts: planted feet stick, the body sinks into each step, landings compress.
+- Cloth: do wide sleeves have weight? They hang from the wrist, lag behind the arm, fill in a jump, come to rest; they never float, stand off, jerk, show a hole or their lining outside.
 - Clipping: hands, arms, sleeves, hair, hakama: anything through anything, at any frame.
 
 SERIOUS means: a player watching the game, not frame by frame, would notice within the first two or three times the clip plays. A hard eye always finds

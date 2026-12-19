@@ -75,7 +75,10 @@ Split where things **move apart, swap or have another material**; keep whole wha
   tie, emblem; hair cap; back hair; **every lock that should swing by itself**; each accessory.
 - Cloth is a surface of its own with thickness at its hem and a gap to the body (0.004-0.01); the body under it is a
   little thinner so it never pokes through. Tight cloth repeats the loops below it (`shell`); loose cloth has its own.
-- Sleeves are wider than the arm and end in a visible opening. Skirts are a level tube with 24-40 columns, an even number
+- Sleeves are wider than the arm and end in a visible opening. **A wide sleeve (kimono, robe, bell) is `sleeve(...)`**: flat cloth folded over the arm, sewn underneath, open along its whole
+  outer edge, lined. The front picture is its pattern: trace the upper outline, the lower one and the open edge. If the side picture closes it into a small round cuff, the pictures disagree:
+  believe the long edge in front (unless the design is a pouch), say so in `NOTES.md`. Only such a sleeve hangs and swings right later.
+- Skirts are a level tube with 24-40 columns, an even number
   so pleats and later bones fall on edges.
 - A pleat is a fold with two sharp edges and a hidden return, deep enough to cast its own shade in clay: 0.006-0.015 at the hem,
   closing to nothing at the waistband. Put an edge on each crest and each valley; a ring of 24 columns cannot carry ten pleats.

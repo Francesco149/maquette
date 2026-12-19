@@ -37,7 +37,8 @@ The modeller measures front, side and back, so these must be flat, level, and ag
 
 1. They have one: go to 3. Else `./maquette refs draw sheet DRAWING work/NAME --note "..."`. With an image tool of your own instead:
    `./maquette refs prompts sheet --note "..."` prints the prompt, what to attach and the shape. Make three.
-2. Look at all three beside the drawing: same face and clothes, arms away from the body, same heights in every view, no ink rim, nothing invented. **Show the best
+2. Look at all three beside the drawing: same face and clothes, arms away from the body, same heights in every view, no ink rim, nothing invented. **Sleeves have one cut**: a wide sleeve whose outer edge is long in front is open just as tall from the side (image
+   models like to close it into a round cuff with a sealed bag; that is another garment, it cannot hang, and the model copies it). **Show the best
    one to the person and get a yes**: everything after it copies it. Then the extra views, only to look at: `refs draw extra SHEET DRAWING work/NAME` (or `prompts q a65 bald`).
 3. `./maquette refs cut SHEET work/NAME front side back side_r`
 4. `./maquette task NAME --front work/NAME/front.png --side work/NAME/side.png --back work/NAME/back.png --eye Z --look original=DRAWING bald=... --folds '{"skirt": 12}' --brief "..."`
@@ -61,7 +62,7 @@ every `out/look_*.jpg` yourself**. Then show the person `look_turn.jpg`, `look_f
 
 ## 5. Rig and animation: work in progress
 
-Say this before you start: **rig and animation work, but need a person's hand afterwards.** Motion still reads stiff, wide sleeves can float, weights may want painting.
+Say this before you start: **rig and animation work, but need a person's hand afterwards.** Motion still reads stiff, weights may want painting. Wide sleeves are the part that works: simulated as cloth and baked.
 
 1. `./maquette rig FROM LABEL`: skeleton (VRM names), weights, four ready moves, checks. A few minutes, no AI.
 2. Ask whether they have an animation library they may use (Mixamo, mocap, a pack they bought: glb, fbx, bvh, vrm, blend). **Recommended.** `./maquette motion FILE [CLIP] --out runs/LABEL/motion` turns a
@@ -82,7 +83,7 @@ What is known to be weak and what would help: [docs/animation.md](docs/animation
 |---|---|
 | `maquette` | the commands (`./maquette help`) |
 | `kit/` | what every workspace gets a copy of: `GUIDE.md` and `CRAFT.md` (modelling), `ANIM.md` (animation), `mq.sh`, `mq/` (the code) |
-| `kit/mq/` | `geom` building blocks, `paint` textures, `expr` expressions, `build`, `gates` + `inspect_mesh` the checks, `rig`, `sleeve` cloth, `moves` ready moves, `clip` the solver, `anim_check`, `dress` mix finished characters |
+| `kit/mq/` | `geom` building blocks, `paint` textures, `expr` expressions, `build`, `gates` + `inspect_mesh` the checks, `rig`, `sleeve` cloth and `takes`, `moves` ready moves, `clip` the solver, `anim_check`, `dress` mix finished characters |
 | `tools/` | pictures into tasks, reference motion, background runs |
 | `examples/doll/` | the test doll: the building blocks in 80 lines |
 | `docs/` | [models](docs/models.md), [animation](docs/animation.md), [how it works](docs/how-it-works.md) |

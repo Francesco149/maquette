@@ -8,7 +8,7 @@ compare like with like. Any image model that takes pictures as input can draw it
   draw_refs.py draw sheet SRC OUT [--note ...] [--n 3]   front, left side, back, right side in one row, n tries, with $MQ_IMAGE (config.env)
   draw_refs.py draw extra SHEET SRC OUT [--note ...]     three-quarter, 65 degrees, bald head: to look at, not measured
   draw_refs.py cut PICTURE OUT name [name ...]           the figures left to right become OUT/name.png with a see-through background
---note: the design in words, above all what the drawing leaves open (empty hands, the length of every sleeve and skirt)."""
+--note: the design in words, above all what the drawing leaves open (empty hands, the length of every sleeve and skirt, how a wide sleeve opens)."""
 import argparse, json, os, shlex, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
@@ -24,7 +24,8 @@ R = 'Picture 1 is the approved turnaround of this character, picture 2 the origi
 P = {'sheet': (SAME + 'Draw a modelling turnaround: four full-body views in ONE row, same size, same ground line, same head height, wide empty gaps between them. Left to right: (1) exact FRONT; (2) exact 90 degree side '
         'profile, nose to the LEFT edge of the picture; (3) exact BACK; (4) exact 90 degree side profile, nose to the RIGHT edge. Orthographic camera at chest height, no perspective, level. The same stiff A-pose in every view: both arms held '
         'straight, 40 degrees away from the body, so there is clear background between each arm and the body in the front and back views; fingers slightly apart, thumb forward; legs straight, feet a little apart. In the side views '
-        'the near arm hangs in front of the body. Every length, hem and knot is at the same height in all four views. ' + LOOK, '21:9', 'the drawing'),
+        'the near arm hangs in front of the body. Every length, hem and knot is at the same height in all four views. Every sleeve has the same cut in all four views: a wide kimono or robe sleeve is open along '
+          'its WHOLE outer edge, so from the side one looks into a long opening as tall as that edge is in the front view, down to the lowest corner, the lining visible inside: never a small round cuff with a closed bag below it, unless the drawing shows one. ' + LOOK, '21:9', 'the drawing'),
      'q': (R + SAME + 'One full-body view of the model turned 40 degrees, so that her LEFT side comes towards us and her nose points towards the lower left of the picture. Same A-pose, same proportions, orthographic, level camera. ' + LOOK, '3:4', 'the chosen sheet, the drawing'),
      'a65': (R + SAME + 'Two full-body views side by side with a wide gap, same size and ground line, orthographic, level camera, same A-pose: (1) the model turned 65 degrees, almost a side view, nose to the left, the far eye only just visible; (2) the model seen from behind at three-quarter (145 degrees), her back towards us. ' + LOOK, '4:3', 'the chosen sheet, the drawing'),
      'bald': (R + SAME + 'Only the HEAD of this character as a modelling reference for the face under the hair: completely bald, no hair, smooth skull, ears visible, same eyes, brows, mouth and expression, neck cut off cleanly. Two views side by side, same size, same height: (1) exact front; (2) exact 90 degree side profile, nose to the LEFT edge. ' + LOOK, '16:9', 'the chosen sheet, the drawing')}

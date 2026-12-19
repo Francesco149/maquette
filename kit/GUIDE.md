@@ -24,7 +24,7 @@ World frame: height 1, feet at z = 0, she faces -Y, +X is her left (the right si
 The pictures and the world share one frame: what you read is what you type.
 
 The building blocks are in `mq/geom.py` (read its docstrings) and the paint in `mq/paint.py`: `Face body tube hand lock
-Skull shell curve Part`, `fill poly line ellipse grad stamp cell`. They give you quads with the loops in the right places;
+Skull shell sleeve curve Part`, `fill poly line ellipse grad stamp cell`. They give you quads with the loops in the right places;
 the shape is yours. Anything they cannot do, make yourself: `Part(name, verts, quads, uvs, mat)`, `.bend(fn)`,
 `.nudge(at, move, radius)`. Do not edit `mq/`: the score runs on an untouched copy.
 

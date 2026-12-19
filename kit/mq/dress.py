@@ -35,7 +35,7 @@ class Source:
         s.bones = {x.name: (A(x.head_local), A(x.tail_local)) for x in arm.data.bones}; s.W = {}; kds = {}
         for o in b.objects:
             if not o or o.type != 'MESH': continue
-            gi = {g.index: fold(g.name) for g in o.vertex_groups}; n = o.name if o.name in s.info['parts'] else o.name.rsplit('.', 1)[0]
+            gi = {g.index: fold(arm.data.bones[g.name].parent.name if g.name.startswith('sleeve_') and g.name in arm.data.bones and arm.data.bones[g.name].parent else g.name) for g in o.vertex_groups}; n = o.name if o.name in s.info['parts'] else o.name.rsplit('.', 1)[0]
             kd = KDTree(len(o.data.vertices)); [kd.insert(v.co, v.index) for v in o.data.vertices]; kd.balance()
             kds[n] = (kd, [[(gi[g.group], g.weight) for g in v.groups] for v in o.data.vertices])
         for o in list(b.objects):
