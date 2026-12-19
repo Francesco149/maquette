@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>maquette: an AI agent models a 3D character from one drawing</title>
+<meta name="description" content="Fifteen hours of an AI agent modelling an anime character in Blender, in 74 seconds. How it works, and how to have your own agent do it.">
+<meta property="og:title" content="maquette: an AI agent models a 3D character from one drawing">
+<meta property="og:description" content="Fifteen hours of modelling in 74 seconds, how it works, and how to have your own agent do it. Open source.">
+<meta property="og:image" content="https://francesco149.github.io/maquette/img/card.jpg">
+<meta property="og:url" content="https://francesco149.github.io/maquette/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/bricolage-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="stage">
+  <nav class="wrap bar">
+    <strong>maquette</strong>
+    <a href="#yours">Use it</a>
+    <a href="https://github.com/Francesco149/maquette">GitHub</a>
+  </nav>
+  <div class="wrap">
+    <h1>One drawing in, a 3D character out. An AI agent did the modelling.</h1>
+    <video class="film" controls playsinline preload="metadata" poster="img/poster.jpg" width="1920" height="1080" aria-label="Timelapse of the agent modelling Kaede, 74 seconds, silent">
+      <source src="vid/film-540p.mp4" type="video/mp4" media="(max-width: 640px)">
+      <source src="vid/film-1080p.mp4" type="video/mp4">
+    </video>
+    <p class="cap">Fifteen hours in 74 seconds, no sound. Nothing is staged: the session's 1,430 commands were replayed from its log, and the replay ends in the delivered file, byte for byte.</p>
+  </div>
+</header>
+
+<main>
+<section class="wrap two" id="measure">
+  <div class="text">
+    <h2>It measures the drawing</h2>
+    <p>Language models draw well, but when they guess where a point goes, they guess badly. So this one does not guess. The drawing and the 3D scene share one frame: she is 1 tall, and her feet stand at 0. The agent asks for a line across the drawing and gets every colour edge on it. Then it types those numbers into the model.</p>
+    <p class="hint">Move over the drawing. The numbers are read live, from the same picture the agent had.</p>
+    <output class="probe" id="probe" aria-live="off"></output>
+  </div>
+  <div class="board">
+  <figure class="sheet" id="sheet">
+    <img src="img/drawing.webp" width="922" height="1357" alt="The drawing: Kaede, a shrine maiden with long dark green hair, from the front" id="drawing">
+    <img src="img/tex.webp" width="922" height="1357" alt="" id="over">
+    <svg id="ruler" viewBox="0 0 922 1357" aria-hidden="true"></svg>
+    <span class="tag l">drawing</span><span class="tag r" id="tagr">model</span>
+  </figure>
+  <fieldset class="layers">
+    <legend class="sr">Wipe from the drawing to the model</legend>
+    <input type="range" id="wipe" min="0" max="100" value="62" aria-label="Where the drawing ends and the model begins">
+    <span>to the right of the line:</span>
+    <label><input type="radio" name="layer" value="tex" checked> painted</label>
+    <label><input type="radio" name="layer" value="clay"> clay</label>
+    <label><input type="radio" name="layer" value="wire"> wire</label>
+  </fieldset>
+  </div>
+</section>
+
+<section class="dark">
+  <div class="wrap two rev">
+    <div class="text">
+      <h2>It writes shapes, the kit keeps the edges</h2>
+      <p>The whole character is one source file. Every build starts from nothing and runs it, so a change is an edit, never a patch on a patch.</p>
+      <p>The agent decides where the lid runs and how the sleeve falls. The kit turns that into quads whose loops already go where a rig needs them: round the eyes, across each elbow and knee, along every finger. Where its building blocks end, the agent writes its own. Most of this hair, the hakama and the hands are its own.</p>
+      <p>Paint works the same way. Every point of the texture knows its place in space, so a shape traced on the drawing lands where it was traced.</p>
+    </div>
+    <div class="pair">
+<pre><code><i># one line at the middle of the ink, read off the drawing</i>
+EYE = [(.032,.722), (.035,.730), (.048,.735),
+       (.064,.738), (.083,.742), (.096,.741), …]
+
+FACE = Face(.126, .6245, .719, -.129, EYE,
+            profile=PROFILE, outline=OUTLINE, …)
+EXPR = Expr(FACE, mouth=(.6542, .0085))</code></pre>
+      <img src="img/turn.webp" width="1305" height="678" loading="lazy" alt="The finished model as clay with its wire, from three-quarter, side and back">
+      <p class="cap">73 parts, 7,988 quads, no triangles, six textures.</p>
+    </div>
+  </div>
+</section>
+
+<section class="wrap" id="checks">
+  <div class="two">
+    <div class="text">
+      <h2>Checks that say where</h2>
+      <p>“Looks a bit off” cannot be fixed. So after each step the model is laid over the drawing, and every fault comes with an address in the frame the agent already works in.</p>
+      <p>This report is from minute 25. Sleeves, hakama and bow do not exist yet.</p>
+    </div>
+<pre class="paper"><code>FAIL: 3/21 gates
+<b>FAIL</b> [shape] front: silhouette overlap: 0.4856 (want &gt;= 0.950)
+     -&gt; missing at x -0.253..0.251, z 0.369..0.998
+        missing at x 0.051..0.234, z 0.056..0.450
+<b>FAIL</b> [mesh] hakama: only 0 fold lines are geometry (need 14):
+     painted folds vanish in clay and in motion
+<b>FAIL</b> [mesh] part "bow": missing
+…</code></pre>
+  </div>
+  <div class="two rev depth">
+    <div class="text">
+      <h3>The front view cannot see a bad face</h3>
+      <p>We flattened a finished face on purpose. The comparison with the front drawing did not notice: 0.4155 before, 0.4158 after. The real error of the face had tripled.</p>
+      <p>So the depth is measured too. Professional anime faces agree closely with each other in profile: the band is the range of four of them, with a little room. The line is Kaede.</p>
+    </div>
+    <svg class="profile" viewBox="0 0 520 400" role="img" aria-label="Kaede's face profile inside the range measured on professional models, from chin to forehead" id="profile"></svg>
+  </div>
+  <p class="wide">At the end a second agent, which knows nothing of the work, looks at the pictures as an art director would. It names at most three serious faults, and those get fixed.</p>
+</section>
+
+<section class="studio" id="face">
+  <div class="wrap">
+    <h2>One face, every expression</h2>
+    <p class="lede">The lids are skin that closes. The mouth is a slit with a pocket and a tongue. The kit cuts and shapes all of it from one line of the agent's code, with the names VRM avatars use.</p>
+    <img id="faceimg" src="img/face_neutral.webp" width="1280" height="640" alt="Kaede's face from the front and at three-quarter">
+    <div class="keys" id="keys" role="group" aria-label="Expressions"></div>
+  </div>
+</section>
+
+<section class="wrap" id="took">
+  <h2>What it took</h2>
+  <div class="time">
+    <div style="flex: 280"><span>4 h 40 until every check passed</span></div>
+    <div class="late" style="flex: 627"><span>10 h 27 of polishing</span></div>
+  </div>
+  <div class="cols">
+    <p>GPT-6.3 Astra worked for 15 hours without a person touching the mesh: 1,438 calls, and it looked at 1,837 pictures. It read 154 million tokens, 94% of them from cache, and wrote 0.8 million. At list prices that is 160 to 190 US dollars; we ran it on a ChatGPT plan.</p>
+    <p>Two thirds of that came after every check was green. Four blind reviews in a row still said FAIL, with seven, five, five and three serious faults. The agent worked on the last three by itself, and no fifth reviewer looked. The kit now asks for one review and then stops, and a second character can start from the body and face of the first. How much faster that is, we have not measured yet.</p>
+  </div>
+</section>
+
+<section class="dark" id="motion">
+  <div class="wrap">
+    <h2>Rig and animation are work in progress</h2>
+    <div class="cols">
+      <p>The kit rigs her and gives her five moves by itself: idle, walk, march, jump, greet. They pass their checks, and they still need a person's hand. The walk is stiff, the knees never quite straighten, and wide sleeves float where they should hang from the wrist.</p>
+      <p>Until that is better, give your agent good motion to learn from. It reads a clip from your own animation library (FBX, GLB, VRM, BVH or Blender) as poses and timing, and fits them to her body. If you know how to do this well, <a href="https://github.com/Francesco149/maquette/issues">tell us</a>.</p>
+    </div>
+    <div class="loops">
+      <figure><video src="vid/idle.mp4" muted loop playsinline preload="none" width="520" height="520"></video><figcaption>idle</figcaption></figure>
+      <figure><video src="vid/walk.mp4" muted loop playsinline preload="none" width="520" height="520"></video><figcaption>walk</figcaption></figure>
+      <figure><video src="vid/march.mp4" muted loop playsinline preload="none" width="520" height="520"></video><figcaption>march</figcaption></figure>
+      <figure><video src="vid/greet.mp4" muted loop playsinline preload="none" width="520" height="520"></video><figcaption>greet</figcaption></figure>
+    </div>
+    <p class="cap">As they come out of the kit today, untouched.</p>
+  </div>
+</section>
+
+<section class="wrap" id="yours">
+  <h2>Have your own agent do it</h2>
+  <p class="wide">Open the agent you use, in an empty folder, and say:</p>
+  <div class="say"><p id="say">Read AGENTS.md in https://github.com/Francesco149/maquette and turn my drawing into a 3D model: my-character.png</p><button type="button" id="copy">Copy</button></div>
+  <div class="cols">
+    <div>
+      <h3>It asks, then works</h3>
+      <p>The repo tells your agent what to do. It checks what is installed, asks you once for what is missing, has the front, side and back drawn if you have only one picture, and shows you those before anything is modelled. Then it works in the background for hours.</p>
+      <p>You get a GLB for any engine or viewer, the Blender file, and a list of everything it had to guess.</p>
+    </div>
+    <div>
+      <h3>You bring the models</h3>
+      <p>An agent that can look at pictures. We recommend <strong>GPT-6.3 Astra</strong>, in Freehand or Codex, because it sees finer detail than any other model we tried. We have no affiliation with OpenAI. Others can be plugged in; only Astra has finished a character so far.</p>
+      <p>An image generator, if you have only one drawing. We used Nano Banana 3.</p>
+      <p>Blender 5.3, uv and ffmpeg, on macOS or Linux.</p>
+    </div>
+  </div>
+  <p class="go"><a class="btn" href="https://github.com/Francesco149/maquette">maquette on GitHub</a></p>
+</section>
+</main>
+
+<footer class="wrap">
+  <p>The code is MIT licensed. Kaede, her drawing, model and film are not part of that licence. Not affiliated with OpenAI, Google, Microsoft or the Blender Foundation. This page sets no cookies and counts nobody.</p>
+</footer>
+<script src="page.js"></script>
+</body>
+</html>

@@ -12,3 +12,9 @@ out/
 *.mp4
 __pycache__/
 .DS_Store
+work/
+motion/
+!site/vid/walk.mp4
+!site/vid/greet.mp4
+!site/vid/idle.mp4
+!site/vid/march.mp4
