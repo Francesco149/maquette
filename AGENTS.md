@@ -21,7 +21,7 @@ in their own environment or signs in with the program's own login.
 |---|---|---|
 | No drawing named | Which picture? Is it their design, or may they use it? | one clear full-body picture, nothing cropped |
 | The design leaves something open | Only what changes the model: empty hands? what is under the cape? who is she (two sentences help the animation later) | your best guess, stated |
-| You are not GPT-6.3 Astra, and `MQ_AGENT` is not set | Which model shall do the modelling? How can they reach it: a ChatGPT plan, an API key, a gateway? | **GPT-6.3 Astra**, at high effort |
+| You are not GPT-6.3 Astra (`doctor` says what you are, if it can tell), and `MQ_AGENT` is not set | Which model shall do the modelling? How can they reach it: a ChatGPT plan, an API key, a gateway? | **GPT-6.3 Astra**, at high effort |
 | They cannot or will not use Astra | Which of the models they have? You yourself are an answer | the strongest one that sees fine detail in pictures. Say plainly that only Astra has finished a character so far |
 | No turnaround (front, side, back) and no image tool of your own, `MQ_IMAGE` not set | Can they draw or supply one? Else which image generator can they use? | **Nano Banana 3**; any generator that takes a picture as input will do |
 | Always, before a long run | Time and cost: the first character took 15 hours and 154 million input tokens (94% cached), 0.8 million output. On a plan that is usage; with an API key it is real money | a run in the background, with a look at it after the face and the body |
