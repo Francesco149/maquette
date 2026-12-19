@@ -3,7 +3,7 @@
 An AI agent models a 3D anime character from one drawing: clean quads, textures, a face with every expression, in Blender.
 You bring the drawing, the agent and the models.
 
-@@VIDEO@@
+https://github.com/user-attachments/assets/36e073d0-f475-47c2-9e77-d25a300347e6
 
 *Fifteen hours of work in 74 seconds. Every state is the agent's own. [Full size, and how it works](https://francesco149.github.io/maquette/).*
 
