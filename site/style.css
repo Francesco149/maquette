@@ -64,6 +64,6 @@ footer { border-top: 1px solid var(--line); padding-block: 2rem 3rem; color: var
 
 @media (max-width: 860px) {
   .two, .two.rev, .cols { grid-template-columns: minmax(0, 1fr) } .two.rev > .text { order: 0 } .board { max-width: 420px } .profile text { font-size: 21px }
-  .loops { grid-template-columns: 1fr 1fr } .loops figure, .loops .half { grid-column: auto } .loops .half video { aspect-ratio: 1 } .say { flex-direction: column; align-items: stretch } .probe { min-height: 24em; font-size: .78rem }
+  .loops { grid-template-columns: 1fr 1fr } .loops figure, .loops .half { grid-column: auto } .loops .half video { aspect-ratio: 1 } .loops figure:first-child { grid-column: span 2 } .loops figure:first-child video { aspect-ratio: 3 / 2; object-fit: cover; object-position: 50% 40% } .say { flex-direction: column; align-items: stretch } .probe { min-height: 24em; font-size: .78rem }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } }
