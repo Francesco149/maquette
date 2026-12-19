@@ -257,10 +257,11 @@ def deep_in(rest=False):
         if bad: out[o.name] = (len(bad) / len(k), max(bad.values()), V[seen])
     return out
 
+TUBES = {n: sh for n, sh in (info.get('sheets') or {}).items() if sh['tube']}                  # sleeves round the arm; cloth without an armhole (a shawl over the arms) has no inside to look into, and lies as it was laid
 def hanging():
     """Degrees between straight down and the line from the open edge's top (on the arm) to its lowest corner, for each wide sleeve."""
     out = {}
-    for n, sh in (info.get('sheets') or {}).items(): V = posed(bpy.data.objects[n])[0]; d = V[sh['corner']] - V[sh['cuff']]; out[n] = math.degrees(math.acos(max(-1., min(1., -d[2] / max(np.linalg.norm(d), 1e-6)))))
+    for n, sh in TUBES.items(): V = posed(bpy.data.objects[n])[0]; d = V[sh['corner']] - V[sh['cuff']]; out[n] = math.degrees(math.acos(max(-1., min(1., -d[2] / max(np.linalg.norm(d), 1e-6)))))
     return out
 SLV = {}
 def B_(b): return arm.data.bones[b]
@@ -296,7 +297,7 @@ def round_arm(T, p, sd):
 HEM = {}
 def at_hem(g, v, r=.025):
     """Skin this near a wide sleeve's open edge may show."""
-    if g not in HEM: m = info['sheets'][g]['cloth']; Q = info['sheets'][g]['quads']; HEM[g] = sorted({i for L in C.sleeve.loops_of(Q) if set(L) != set(info['sheets'][g]['pins']) for i in L})
+    if g not in HEM: m = info['sheets'][g]['cloth']; Q = info['sheets'][g]['quads']; HEM[g] = sorted({i for L in C.sleeve.loops_of(Q) if not set(L) & set(info['sheets'][g]['pins']) for i in L}) or [info['sheets'][g]['corner']]
     return np.linalg.norm(posed(bpy.data.objects[g])[0][HEM[g]] - np.array(v), axis=1).min() < r
 
 def out_of_sleeve():
@@ -458,7 +459,7 @@ def drawn(p, d, part, skip=8):
         h = T.ray_cast(q, -d, 6.)
         if h[0] is None: return None
         o, f = own[h[2]]
-        if o not in (info.get('sheets') or {}) or h[1].dot(d) > 0: return o, f
+        if o not in TUBES or h[1].dot(d) > 0: return o, f
         q = h[0] - d * 1e-5
     return None
 
@@ -466,7 +467,7 @@ def see_through():
     """Where one can look through a wide sleeve (its material is one-sided: the back of cloth or lining is not drawn). From each camera, at places where the cloth shows its back: there must be lining, or
     more of the sleeve, or the arm in it; never her clothes, her hair or the air behind. And the cloth seen from outside must be cloth: no lining out on the wrong side of a wall."""
     out = {}; dirs = [Vector((math.sin(math.radians(a)) * math.cos(math.radians(e)), -math.cos(math.radians(a)) * math.cos(math.radians(e)), math.sin(math.radians(e)))) for a, e in CAMS]; visible([])
-    for n, sh in (info.get('sheets') or {}).items():
+    for n, sh in TUBES.items():
         o = bpy.data.objects[n]; m = sh['cloth']; V = np.array(posed(o)[0])[:m]
         if n not in CLOTH: CLOTH[n] = C.sleeve.Cloth(np.array([v.co for v in o.data.vertices])[:m], [list(f) for f in sh['quads']], np.array(sh['pins'], int))
         K = CLOTH[n]; fc = V[K.F].mean(1); fn = C.sleeve.nrm(np.cross(V[K.F[:, 2]] - V[K.F[:, 0]], V[K.F[:, 3]] - V[K.F[:, 1]])); deep = K.along[K.F].min(1); bad = []

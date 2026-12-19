@@ -33,6 +33,15 @@ def loops_of(F):
         out.append(L)
     return out
 
+def held(X, F, hole, top):
+    """The points the robe holds: the armhole; and for every piece of cloth without one (a closed sleeve, a second layer, a shawl) its part nearest the shoulder."""
+    from scipy.sparse.csgraph import connected_components
+    k, lab = connected_components(graph(X, F)[2], directed=False); out = list(hole); d = np.linalg.norm(X - top, axis=1)
+    for c in range(k):
+        q = np.flatnonzero(lab == c)
+        if not set(q.tolist()) & set(hole): out += [int(i) for i in q[d[q] < d[q].min() + .016]]
+    return out
+
 def finer(V, F, UV, N, hold):
     """Every face in four, new points on the cloth's own curve (along the normals at their edge's ends); on a held edge (the armhole) on the straight line, as the robe's is."""
     V = list(V); mid = {}; nF, nU = [], []
@@ -55,7 +64,7 @@ def wide(V, a0, el, wr, rad):
     d = np.linalg.norm(V[:, None] - AX[None], axis=2); j = d.argmin(1); below = V[:, 2] < AX[j, 2]; depth = np.percentile(d.min(1)[below], 95) if below.sum() > 8 else 0.; return bool(depth >= max(2.6 * rad, .05))
 
 def prepare(V, F, UV, inner, top, shell=0):
-    """(V, F, UV, n, armhole loop): the sleeve made ready to move. inner[i]: face i is lining; UV: per face, per corner; top: where the shoulder is; shell: geom.sleeve's count, 0 for a
+    """(V, F, UV, n, the points held, is it a tube with an armhole): the sleeve made ready to move. inner[i]: face i is lining; UV: per face, per corner; top: where the shoulder is; shell: geom.sleeve's count, 0 for a
     sleeve modelled some other way. Out: vertices 0..n-1 the cloth, n..2n-1 its lining."""
     oF = [list(f) for f, i in zip(F, inner) if not i and (not shell or max(f) < shell)]; oU = [[np.array(x, float) for x in u] for f, u, i in zip(F, UV, inner) if not i and (not shell or max(f) < shell)]
     if not shell:                                                      # a hem modelled as faces of its own is no cloth: strips far narrower than the rest, at an open edge
@@ -76,7 +85,7 @@ def prepare(V, F, UV, inner, top, shell=0):
         N = normals(X, oF); h = set(hold())
         if lU is not None: _, _, lU = finer(X, oF, lU, N, h)
         X, oF, oU = finer(X, oF, oU, N, h)
-    n = len(X); N = normals(X, oF); arm = hold()
+    n = len(X); N = normals(X, oF); arm = held(X, oF, hold(), top)
     if lU is None and old:                                             # painted from the old lining beside it
         from scipy.spatial import cKDTree
         kd = cKDTree(np.array([p.mean(0) for p, _ in old])); lU = []
@@ -92,9 +101,9 @@ def prepare(V, F, UV, inner, top, shell=0):
     for f, u, lu in zip(oF, oU, lU):
         for i in range(len(f)): at[(f[i], f[(i + 1) % len(f)])] = (u[i], u[(i + 1) % len(f)], lu[i], lu[(i + 1) % len(f)])
     for L in loops_of(oF):
-        if set(L) == set(arm): continue
+        if set(L) & set(arm): continue
         for a, b in zip(L, L[1:] + L[:1]): ua, ub, la, lb = at[(a, b)]; Fn.append([b, a, a + n, b + n]); Un.append([ub, ua, la, lb])      # the hem
-    return np.vstack([X, X - N * THICK]), Fn, Un, n, arm
+    return np.vstack([X, X - N * THICK]), Fn, Un, n, arm, len(hold()) > 5 and len(loops_of(oF)) > 1
 
 def split(X, F, UV, n):
     """The same triangles for the cloth and its lining (n quads each, in the same order, then the hem): bent, a quad folds along one of its diagonals, and two layers that chose differently cross."""
@@ -113,7 +122,7 @@ def bones(X, F, arm, K=K_BONES):
     """Where the bones sit: points of the cloth as far from each other as they can be, along the cloth; the armhole is the robe's. -> (points' indices, distances points x K)"""
     from scipy.sparse.csgraph import dijkstra
     _, _, G = graph(X, F); d = dijkstra(G, directed=False, indices=arm).min(0); d[~np.isfinite(d)] = 9; c = []
-    edge = [i for L in loops_of(F) if set(L) != set(arm) for i in L]; far = X[edge] if edge else X; first = edge[int(far[:, 2].argmin())] if edge else int(d.argmax())
+    edge = [i for L in loops_of(F) if not set(L) & set(arm) for i in L]; far = X[edge] if edge else X; first = edge[int(far[:, 2].argmin())] if edge else int(d.argmax())
     D = [dijkstra(G, directed=False, indices=first)]; c = [first]; near = np.minimum(d * 1.3, D[0])
     while len(c) < K: i = int(np.where(np.isfinite(near), near, -1).argmax()); c.append(i); D.append(dijkstra(G, directed=False, indices=i)); near = np.minimum(near, D[-1])
     for _ in range(6):                                                   # each to the middle of its own patch: even spacing

@@ -211,10 +211,10 @@ class Rig:
         """A wide sleeve's cloth made ready to move (on rig.blend; the model keeps its own): one layer fine enough to fold, its lining the same points a hair further in, a hem (sleeve.py)."""
         o = s.ob[n]; me = o.data; V = s.V(n); P_ = me.polygons; F = [list(p.vertices) for p in P_]; uv = me.uv_layers.active; UV = [[tuple(uv.data[i].uv) if uv else (0., 0.) for i in p.loop_indices] for p in P_]; k = int(o.get('shell', 0))
         inner = [min(f) >= k for f in F] if k else s.inner_faces(n, [(p.center.copy(), p.normal.copy(), list(p.vertices)) for p in P_], BVHTree.FromPolygons([tuple(v) for v in V], F))
-        X, F, UV, m, hole = SL.prepare(V, F, UV, inner, np.array(top), k); Q = [f for f in F if max(f) < m]; F, UV = SL.split(X, F, UV, m); nw = bpy.data.meshes.new(n); nw.from_pydata(X.tolist(), [], F); nw.update(); l = nw.uv_layers.new(name='UVMap'); l.data.foreach_set('uv', np.vstack([np.array(u) for u in UV]).astype(np.float32).ravel())
+        X, F, UV, m, hole, tube = SL.prepare(V, F, UV, inner, np.array(top), k); Q = [f for f in F if max(f) < m]; F, UV = SL.split(X, F, UV, m); nw = bpy.data.meshes.new(n); nw.from_pydata(X.tolist(), [], F); nw.update(); l = nw.uv_layers.new(name='UVMap'); l.data.foreach_set('uv', np.vstack([np.array(u) for u in UV]).astype(np.float32).ravel())
         for mt in me.materials:                                          # one-sided: where a tight fold pushes the lining out through the cloth (or the other way round) its back is not drawn, and one sees what belongs there
-            one = bpy.data.materials.get(mt.name + '_sleeve') or mt.copy(); one.name = mt.name + '_sleeve'; one.use_backface_culling = True; nw.materials.append(one)
-        nw.shade_smooth(); o.data = nw; o['shell'] = m; return X[:m], Q, hole
+            one = bpy.data.materials.get(mt.name + '_sleeve') or mt.copy(); one.name = mt.name + '_sleeve'; one.use_backface_culling = tube; nw.materials.append(one)
+        nw.shade_smooth(); o.data = nw; o['shell'] = m; return X[:m], Q, hole, tube
 
     def sleeve_chains(s):
         """A wide sleeve is cloth with bones of its own, spread over it (sleeve.py); a tight one follows its arm."""
@@ -223,9 +223,9 @@ class Rig:
             if c != 'sleeve': continue
             V = s.V(n); sx = '.L' if V[:, 0].mean() > 0 else '.R'; sd = side(sx); a0, el, wr = s.bones[sd + 'UpperArm'][0], s.bones[sd + 'LowerArm'][0], s.bones[sd + 'LowerArm'][1]; wide = bool(s.ob[n].get('shell', 0)) or SL.wide(V, a0, el, wr, s.R['elbow' + sx]); s.sleeve[n] = dict(side=sx, chain=None, sheet=wide)
             if not wide: continue
-            X, F, hole = s.sew(n, a0); at, D = SL.bones(X, F, hole, int(s.conf.get('cloth', {}).get('bones', SL.K_BONES))); nm = f'sleeve_{sd}' + ('' if not any(v['side'] == sd for v in s.sheets.values()) else 'b'); y, z = SL.frame(X, F, at); names = [f'{nm}{k + 1:02d}' for k in range(len(at))]
+            X, F, hole, tube = s.sew(n, a0); at, D = SL.bones(X, F, hole, int(s.conf.get('cloth', {}).get('bones', SL.K_BONES))); nm = f'sleeve_{sd}' + ('' if not any(v['side'] == sd for v in s.sheets.values()) else 'b'); y, z = SL.frame(X, F, at); names = [f'{nm}{k + 1:02d}' for k in range(len(at))]
             for k, i in enumerate(at): p = Vector(X[i]); near = lambda q, r: (p - q - (r - q) * max(0., min(1., (p - q).dot(r - q) / (r - q).length_squared))).length; s.add(names[k], p, p + Vector(y[k]) * .025, sd + ('UpperArm' if near(a0, el) < near(el, wr) else 'LowerArm'), Vector(z[k]))
-            edge = [i for L in SL.loops_of(F) if set(L) != set(hole) for i in L] or list(range(len(X))); s.chains[nm] = names; s.sheet_w[n] = SL.weights(D); s.sheet_D[n] = D; s.sheets[n] = dict(side=sd, name=nm, bones=names, cloth=len(X), quads=F, pins=list(hole), corner=int(min(edge, key=lambda i: X[i][2])), cuff=int(max(edge, key=lambda i: X[i][2])), watch=[int(i) for i in sorted(edge)[::max(1, len(edge) // 12)]] + [int(i) for i in at[::3]],
+            edge = [i for L in SL.loops_of(F) if not set(L) & set(hole) for i in L] or list(range(len(X))); s.chains[nm] = names; s.sheet_w[n] = SL.weights(D); s.sheet_D[n] = D; s.sheets[n] = dict(side=sd, name=nm, tube=tube, bones=names, cloth=len(X), quads=F, pins=list(hole), corner=int(min(edge, key=lambda i: X[i][2])), cuff=int(max(edge, key=lambda i: X[i][2])), watch=[int(i) for i in sorted(edge)[::max(1, len(edge) // 12)]] + [int(i) for i in at[::3]],
                 arm=[s.R['shoulder' + sx] * 1.08, s.R['elbow' + sx] * .78, s.R['wrist' + sx] * 1.15])
 
     def skirt_chains(s, N=8):
