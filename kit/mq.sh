@@ -2,9 +2,10 @@
 # ./mq.sh build | check | zoom ... | probe ... | column ... | outline ... | look FILE... | review | rig | poses [names] [json] | lab [clip:frame] | anim [clips] [--fast] | merge | deliver [NAME] | dress | watch CLIP [START END] | review-anim | help
 set -uo pipefail
 W=$(cd "$(dirname "$0")" && pwd); cd "$W"; mkdir -p out; [ -f agent.env ] && . ./agent.env
-# Blender: $BLENDER, else on the PATH, else the Mac app. Two threads each, low priority: a run lasts hours and the machine is yours
+# Blender: $BLENDER, else on the PATH, else the Mac app. No sound (an agent's sandbox may block it, and Blender waits for ever); two threads
+# and low priority: a run lasts hours and the machine is yours
 BB=${BLENDER:-$(command -v blender || echo /Applications/Blender.app/Contents/MacOS/Blender)}; command -v "$BB" >/dev/null || { echo "Blender not found: put it on the PATH or set BLENDER=/path/to/blender (in agent.env)"; exit 1; }
-B=mqb; mqb() { "$BB" -t "${MQ_THREADS:-2}" "$@"; }; renice -n 8 -p $$ >/dev/null 2>&1
+B=mqb; mqb() { "$BB" -setaudio None -t "${MQ_THREADS:-2}" "$@"; }; renice -n 8 -p $$ >/dev/null 2>&1
 bl() { "$B" -b --disable-autoexec -P "$@" 2>&1 | grep -vE '^(ERROR MeshOptimizer|Blender |$|Info|[0-9:. |]+(render|bke|gltf|glTF|INFO)|Saved|Fra:|.*Saved:|.*INFO|.*Finished glTF|.*Starting glTF)'; return "${PIPESTATUS[0]}"; }
 sheet() { uv run -q --script mq/sheet.py "$@"; }
 fresh() {                                                              # fresh OUTFILE: a new agent, who knows nothing of this run, judges the folder $R
@@ -16,7 +17,7 @@ case "${1:-help}" in
   check) rm -f out/build.json; bl mq/build.py -- "$W" | tee out/build.log; grep -q '^BUILT' out/build.log || exit 1
          bl mq/inspect_mesh.py -- "$W" | grep -E 'Error|Traceback|File' ; bl mq/expr_check.py -- "$W" | grep -E 'Error|Traceback|File|^EXPR'
          uv run -q --script mq/gates.py "$W" ;;
-  review) R=$(mktemp -d); cp out/look_*.jpg "$R"/; cp ref/*.png "$R"/; cp mq/look.sh "$R/look"; cp mq/REVIEW.md "$R/AGENTS.md"; echo '@AGENTS.md' > "$R/CLAUDE.md"; fresh out/review.md ;;
+  review) R=$(mktemp -d); cp out/look_*.jpg "$R"/; cp ref/*.png "$R"/; cp mq/look.sh "$R/look"; cp mq/fh_look.py "$R/"; cp mq/REVIEW.md "$R/AGENTS.md"; echo '@AGENTS.md' > "$R/CLAUDE.md"; fresh out/review.md ;;
   rig) "$B" -b --disable-autoexec out/model.blend -P mq/rig.py -- "$W" 2>&1 | grep -E '^(RIGGED|FAULTS)|Error|Traceback|File "' | tee out/rig.log
        grep -q '^RIGGED' out/rig.log || exit 1
        "$B" -b --disable-autoexec out/rig.blend -P mq/weights.py -- "$W" "${2:-}" 2>&1 | grep -E '^WEIGHTS|Error|Traceback'; "$0" poses ;;
@@ -52,7 +53,7 @@ case "${1:-help}" in
        sheet out/look_lab.jpg --rows "$(ls out/lab | sed 's/.*_//' | sort -u | wc -l | tr -d ' ')" --size 330x330 --bg '#454f5c' "${L[@]}" ;;
   watch) shift; bash mq/watch.sh "out/anim/$1.mp4" "${@:2}" ;;
   review-anim) R=$(mktemp -d); cp out/look_anim_*.jpg out/look_trail_*.jpg out/anim/*.mp4 "$R"/ 2>/dev/null; rm -f "$R"/*_[qfs].mp4
-         cp mq/REVIEW_ANIM.md "$R/AGENTS.md"; echo '@AGENTS.md' > "$R/CLAUDE.md"; cat clips.py clips/*.py > "$R/clips.txt" 2>/dev/null; cp mq/look.sh mq/sheet.py "$R/"; cp mq/watch.sh "$R/watch"; chmod +x "$R/watch"; fresh out/review_anim.md ;;
+         cp mq/REVIEW_ANIM.md "$R/AGENTS.md"; echo '@AGENTS.md' > "$R/CLAUDE.md"; cat clips.py clips/*.py > "$R/clips.txt" 2>/dev/null; cp mq/look.sh mq/fh_look.py mq/sheet.py "$R/"; cp mq/watch.sh "$R/watch"; chmod +x "$R/watch"; fresh out/review_anim.md ;;
   look) shift; bash mq/look.sh "$@" ;;
   zoom|probe|column|outline) uv run -q --script mq/ref.py "$@" ;;
   *) sed -n '2p' "$0"; sed -n '6,10p' mq/ref.py ;;

@@ -1,0 +1,91 @@
+# maquette: guide for the agent
+
+**If the folder you are in has an `mq.sh`, you are in a workspace: stop reading here and follow that folder's own AGENTS.md.**
+
+You turn one drawing of an anime character into a clean, textured, rig-ready 3D model in Blender, by writing code and looking at
+pictures. The person who asked may know nothing about 3D or about models. You run everything; they decide taste, money and time.
+
+## 1. See what is there
+
+`./maquette doctor` says what is installed, set and missing. `./maquette selftest` then proves the whole chain on a test doll in a few
+minutes, without any AI. Offer to install what is missing (Blender 5.3 or newer, [uv](https://docs.astral.sh/uv/), ffmpeg); do not install
+system software without a yes. In Codex, its sandbox blocks the graphics card and `uv`: `./maquette` and `./mq.sh` must run outside it. macOS and Linux are tested; on Windows use WSL2 (not tested yet, say so).
+
+## 2. Ask once, only what you cannot find out
+
+Look first: `doctor`, `config.env`, which agent program you are, which model you run on, whether you have an image tool. Then send **one** message
+with only the open questions, each with your recommended answer, and wait. Never ask for an API key in the chat: the person sets it
+in their own environment or signs in with the program's own login.
+
+| Open | Ask | Recommend |
+|---|---|---|
+| No drawing named | Which picture? Is it their design, or may they use it? | one clear full-body picture, nothing cropped |
+| The design leaves something open | Only what changes the model: empty hands? what is under the cape? who is she (two sentences help the animation later) | your best guess, stated |
+| You are not GPT-6.3 Astra, and `MQ_AGENT` is not set | Which model shall do the modelling? How can they reach it: a ChatGPT plan, an API key, a gateway? | **GPT-6.3 Astra**, at high effort |
+| They cannot or will not use Astra | Which of the models they have? You yourself are an answer | the strongest one that sees fine detail in pictures. Say plainly that only Astra has finished a character so far |
+| No turnaround (front, side, back) and no image tool of your own, `MQ_IMAGE` not set | Can they draw or supply one? Else which image generator can they use? | **Nano Banana 3**; any generator that takes a picture as input will do |
+| Always, before a long run | Time and cost: the first character took 15 hours and 154 million input tokens (94% cached), 0.8 million output. On a plan that is usage; with an API key it is real money | a run in the background, with a look at it after the face and the body |
+
+How to reach each model, and the exact `config.env` line for each program: [docs/models.md](docs/models.md). Why Astra: it sees finer detail in
+pictures than any other model we tried, and this work is looking. The project has no affiliation with OpenAI, Google, Microsoft or anyone else named here.
+
+Write the answers into `config.env` (copy `config.example.env`), so that nobody is asked twice.
+
+## 3. The turnaround
+
+The modeller measures front, side and back, so these must be flat, level, and agree with each other.
+
+1. They have one: go to 3. Else `./maquette refs draw sheet DRAWING work/NAME --note "..."`. With an image tool of your own instead:
+   `./maquette refs prompts sheet --note "..."` prints the prompt, what to attach and the shape. Make three.
+2. Look at all three beside the drawing: same face and clothes, arms away from the body, same heights in every view, no ink rim, nothing invented. **Show the best
+   one to the person and get a yes**: everything after it copies it. Then the extra views, only to look at: `refs draw extra SHEET DRAWING work/NAME` (or `prompts q a65 bald`).
+3. `./maquette refs cut SHEET work/NAME front side back side_r`
+4. `./maquette task NAME --front work/NAME/front.png --side work/NAME/side.png --back work/NAME/back.png --eye Z --look original=DRAWING bald=... --folds '{"skirt": 12}' --brief "..."`
+   `--eye`: height of the eye line, 0 at the feet, 1 at the top of the hair. `--folds`: parts whose pleats must be real geometry. It checks the views against each other and
+   names the one to draw again. `side` is her left side: nose to the LEFT edge of the picture.
+
+## 4. The model
+
+`./maquette new TASK LABEL` makes the workspace `runs/LABEL`. Then one of:
+
+- **You model**, if you run on a model fit for it: go into the workspace and follow its AGENTS.md from there on.
+- **A separate agent models**: `./maquette new TASK LABEL --go` starts `MQ_AGENT` in the background. `./maquette status LABEL` every few minutes: gates passed, last change. If nothing has changed for
+  half an hour, read the end of `run.log`.
+
+Headless agents run shell commands without asking. Tell the person that before the first `--go`; the workspace is a folder of its own, not a sandbox.
+
+`--base OTHER` starts from a finished character: her body, hands, face and expressions stay, only what is new is modelled. Much less work for a second one.
+
+Done means: `./mq.sh check` passes, the blind review (a fresh agent that knows nothing of the run) has been held once and what it calls SERIOUS is fixed, and **you have looked at
+every `out/look_*.jpg` yourself**. Then show the person `look_turn.jpg`, `look_face.jpg`, `look_expr.jpg`, read them the "Guessed" list from `NOTES.md`, and give them `out/model.glb` and `out/model.blend`.
+
+## 5. Rig and animation: work in progress
+
+Say this before you start: **rig and animation work, but need a person's hand afterwards.** Motion still reads stiff, wide sleeves can float, weights may want painting.
+
+1. `./maquette rig FROM LABEL`: skeleton (VRM names), weights, four ready moves, checks. A few minutes, no AI.
+2. Ask whether they have an animation library they may use (Mixamo, mocap, a pack they bought: glb, fbx, bvh, vrm, blend). **Recommended.** `./maquette motion FILE [CLIP] --out runs/LABEL/motion` turns a
+   clip into a picture sheet and the kit's own channels. Take timing, spacing and poses from it; do not copy keys. Their files stay out of git.
+3. `./maquette animate LABEL 'who she is, in two sentences'`: one agent a clip; or do a clip yourself by `runs/LABEL/AGENTS.md`. Then `./maquette join LABEL NAME`.
+
+What is known to be weak and what would help: [docs/animation.md](docs/animation.md).
+
+## Rules
+
+- `runs/`, `tasks/`, `work/`, `config.env` and every model file are ignored by git: people's characters and settings never enter the repo. Check `git status` before any commit.
+- Do not edit the kit inside a workspace. A fault in it: fix `kit/` here, run `./maquette selftest`, offer the person a pull request.
+- Report what is so: gates that fail, what the review said, what you guessed. A green report does not replace looking.
+
+## The repo
+
+| Path | What |
+|---|---|
+| `maquette` | the commands (`./maquette help`) |
+| `kit/` | what every workspace gets a copy of: `GUIDE.md` and `CRAFT.md` (modelling), `ANIM.md` (animation), `mq.sh`, `mq/` (the code) |
+| `kit/mq/` | `geom` building blocks, `paint` textures, `expr` expressions, `build`, `gates` + `inspect_mesh` the checks, `rig`, `sleeve` cloth, `moves` ready moves, `clip` the solver, `anim_check`, `dress` mix finished characters |
+| `tools/` | pictures into tasks, reference motion, background runs |
+| `examples/doll/` | the test doll: the building blocks in 80 lines |
+| `docs/` | [models](docs/models.md), [animation](docs/animation.md), [how it works](docs/how-it-works.md) |
+| `site/` | the project page |
+
+Style: small files, dense code, comments say why. `kit/*.md` is written for the modelling agent: every line there costs context in every call of a run, so add a line only for something a run got wrong.

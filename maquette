@@ -36,10 +36,11 @@ doctor)
   if [ -n "${MQ_AGENT:-}" ]; then if command -v "${MQ_AGENT%% *}" >/dev/null; then say ok MQ_AGENT "$MQ_AGENT"; else say MISSING MQ_AGENT "${MQ_AGENT%% *} is not installed"; ok=0; fi
   else f=; for a in freehand codex claude gemini opencode; do command -v $a >/dev/null && f="$f $a"; done; say unset MQ_AGENT "the modelling agent and the blind reviewer; found here:${f:- none} (docs/models.md)"; fi
   if [ -n "${MQ_IMAGE:-}" ]; then say ok MQ_IMAGE "${MQ_IMAGE%% *} ..."; else say unset MQ_IMAGE 'only needed to draw a turnaround from a single picture (docs/models.md)'; fi
+  [ -n "${CODEX_SANDBOX:-}${CODEX_SANDBOX_NETWORK_DISABLED:-}" ] && say note sandbox "Codex's sandbox blocks the graphics card and uv: run ./maquette and ./mq.sh outside it (approve them, or start Codex with full access)"
   [ $ok = 1 ] && echo 'ready: ./maquette selftest proves the rest without any AI' || { echo 'install what is MISSING first'; exit 1; } ;;
 selftest)
   W=$(mktemp -d)/doll; kit "$W" GUIDE.md; cp "$H"/examples/doll/*.py "$W/"; mkdir -p "$W/ref"; cp "$H/examples/doll/task.json" "$W/ref/"; cd "$W"; echo "workspace: $W"; fail() { echo "SELFTEST FAILED at: $1 (workspace $W)"; exit 1; }
-  ./mq.sh build || fail build; "$BL" -b --disable-autoexec -P "$H/tools/refs_from_model.py" -- "$W" | grep '^REFS' || fail references
+  ./mq.sh build || fail build; "$BL" -setaudio None -b --disable-autoexec -P "$H/tools/refs_from_model.py" -- "$W" | grep '^REFS' || fail references
   ./mq.sh check || fail check; ./mq.sh rig || fail rig; ./mq.sh anim || fail animation; [ -s out/anim.glb ] && ! grep -q FAIL out/anim_report.md || fail 'animation checks'
   echo "SELFTEST PASSED. Pictures: $W/out/look_turn.jpg, look_expr.jpg, look_rig.jpg, look_anim_walk.jpg" ;;
 refs) shift; exec uv run -q --script "$H/tools/draw_refs.py" "$@" ;;
@@ -70,7 +71,7 @@ join)
 motion) shift; [ $# -ge 1 ] || die 'maquette motion FILE [CLIP] [--out DIR]'; exec bash "$H/tools/motion.sh" "$@" ;;
 status)
   for W in "$R"/${2:-*}; do [ -d "$W/mq" ] || continue; s=$([ -f "$W/.end" ] && echo done || { [ -f "$W/.start" ] && echo running || echo 'by hand'; }); l=$(tail -1 "$W/out/history.tsv" 2>/dev/null | cut -f2 || true)
-    a=$(ls -t "$W"/*.py "$W"/parts/*.py "$W"/clips/*.py "$W"/run.log 2>/dev/null | head -1); m=$([ -n "$a" ] && echo $(( ($(date +%s) - $(python3 -c "import os,sys; print(int(os.path.getmtime(sys.argv[1])))" "$a")) / 60 )) || echo '?')
+    a=$(ls -t "$W"/*.py "$W"/parts/*.py "$W"/clips/*.py "$W"/run.log 2>/dev/null | head -1 || true); m=$([ -n "$a" ] && echo $(( ($(date +%s) - $(python3 -c "import os,sys; print(int(os.path.getmtime(sys.argv[1])))" "$a")) / 60 )) || echo '?')
     printf '%-24s %-8s gates %-7s last change %s min ago (%s)\n' "$(basename "$W")" "$s" "${l:--}" "$m" "${a##*/}"; done ;;
 *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac
