@@ -226,7 +226,7 @@ class Rig:
             X, F, hole, tube = s.sew(n, a0); at, D = SL.bones(X, F, hole, int(s.conf.get('cloth', {}).get('bones', SL.K_BONES))); nm = f'sleeve_{sd}' + ('' if not any(v['side'] == sd for v in s.sheets.values()) else 'b'); y, z = SL.frame(X, F, at); names = [f'{nm}{k + 1:02d}' for k in range(len(at))]
             for k, i in enumerate(at): p = Vector(X[i]); near = lambda q, r: (p - q - (r - q) * max(0., min(1., (p - q).dot(r - q) / (r - q).length_squared))).length; s.add(names[k], p, p + Vector(y[k]) * .025, sd + ('UpperArm' if near(a0, el) < near(el, wr) else 'LowerArm'), Vector(z[k]))
             edge = [i for L in SL.loops_of(F) if not set(L) & set(hole) for i in L] or list(range(len(X))); s.chains[nm] = names; s.sheet_w[n] = SL.weights(D); s.sheet_D[n] = D; s.sheets[n] = dict(side=sd, name=nm, tube=tube, bones=names, cloth=len(X), quads=F, pins=list(hole), corner=int(min(edge, key=lambda i: X[i][2])), cuff=int(max(edge, key=lambda i: X[i][2])), watch=[int(i) for i in sorted(edge)[::max(1, len(edge) // 12)]] + [int(i) for i in at[::3]],
-                arm=[s.R['shoulder' + sx] * 1.08, s.R['elbow' + sx] * .78, s.R['wrist' + sx] * 1.15])
+                arm=[s.R['shoulder' + sx] * 1.08, s.R['elbow' + sx] * .96, s.R['wrist' + sx] * 1.15])
 
     def skirt_chains(s, N=8):
         s.skirt = {}
@@ -680,7 +680,7 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
             cuff = np.percentile((V - a0) @ ax, 97); neck = np.percentile((V - a0) @ ax, 3)
             for b in (sd + 'UpperArm', sd + 'LowerArm'):
                 m = np.array([names[d] == b for d in dom]); p, q = np.array(s.bones[b][0]), np.array(s.bones[b][1]); d = q - p; t = np.clip((X[m] - p) @ d / (d @ d), 0, 1); C = p + t[:, None] * d; u = (X[m] - a0) @ ax
-                g = np.clip((cuff - .045 - u) / fade, 0, 1) * np.clip((u - max(neck, 0) - .01) / .025, 0, 1); g = g * g * (3 - 2 * g); Y[m] = C + (X[m] - C) * (1 - (1 - keep + .04) * g)[:, None]
+                g = np.clip((cuff - .045 - u) / fade, 0, 1) * np.clip((u - max(neck, 0) - .01) / .025, 0, 1); g = g * g * (3 - 2 * g); sm_ = lambda x: np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1)); k_ = keep - .04 if not getattr(s, 'sheets', None) else .84 - .16 * sm_((t - .55) / .4) if b.endswith('UpperArm') else .68 + .32 * sm_(t / .5); Y[m] = C + (X[m] - C) * (1 - (1 - k_) * g)[:, None]      # a simulated sleeve slides back when the arm goes up: from the middle of the forearm on she is as she was modelled; slimmer only round the elbow, where bones cannot fold cloth as sharply as it bends
         for sd in ('left', 'right') if getattr(s, 'skirt', None) else ():
             for b, full in ((sd + 'UpperLeg', 1.), (sd + 'LowerLeg', 1.)):
                 m = np.array([names[d] == b for d in dom]); p, q = np.array(s.bones[b][0]), np.array(s.bones[b][1]); d = q - p

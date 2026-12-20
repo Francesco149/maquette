@@ -11,7 +11,7 @@ def sm(x): x = np.clip(x, 0, 1); return x * x * (3 - 2 * x)
 def nrm(v): return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
 dot = lambda a, b: np.einsum('...i,...i->...', a, b)
 
-PACE = .006; LOOSE = .12; SWEEPS = 70; TIE = .9; REACH = .022; MOST = .007; PITS = .06; FLIP = 50.                 # how much a point may change its pace from frame to frame as seen from its arm (body heights), and the share of the arm's own change it may have on top; sweeps;
+PACE = .006; LOOSE = .12; SWEEPS = 70; TIE = .9; REACH = .022; MOST = .007; PITS = .06; FLIP = 50.; CROOKED = .045                 # how much a point may change its pace from frame to frame as seen from its arm (body heights), and the share of the arm's own change it may have on top; sweeps;
 # a bone's tie to itself in the frames beside (against its cloth); the size of a bone for that; the furthest the fit is pushed off the cloth to clear a contact; how far from the armhole the
 # cloth is kept fair; degrees a bone may turn in a frame before it counts as having changed its mind
 
@@ -106,7 +106,7 @@ def fit(L, X, lean, sweeps, film=None, thick=0., rounds=8, tie=TIE):
     frames beside. The open edge counts more, it is what one sees. Each point counts twice, the second a little way in along the normal: so the bones carry the cloth's direction too, and its
     lining stays on its own side. Then what the bones made of it is put right where it touches and fitted again. -> (frames x bones x 3 x 4, the cloth as they carry it)"""
     C = L['C']; w, free, n, V = L['w'], L['free'], len(X), L['V']; K = w.shape[1]; m = len(free); R = np.zeros((n, K, 3, 3)); T = np.zeros((n, K, 3)); P = X.transpose(1, 0, 2); both = lambda P, N: np.concatenate([P[free], P[free] - N[free] * lean])
-    V_, w_ = both(V, C.normal(V)), np.vstack([w[free]] * 2); imp = np.r_[L['imp'][free], .6 * L['imp'][free]]; idx = [np.flatnonzero(w_[:, k] > 1e-4) for k in range(K)]
+    V_, w_ = both(V, C.normal(V)), np.vstack([w[free]] * 2); crook = np.exp(-(np.linalg.norm(V[free] - L['el'], axis=1) / CROOKED) ** 2) if film and 'el' in L else np.zeros(m); im = L['imp'][free] * (1 + 4 * crook); imp = np.r_[im, .6 * im]; most = (MOST + .02 * crook)[:, None, None]; idx = [np.flatnonzero(w_[:, k] > 1e-4) for k in range(K)]      # over a sharply bent elbow bones cut the corner, and the elbow comes out: those points count more, and are pushed further
     if film: H = np.array([w_[i, k] @ V_[i] / w_[i, k].sum() + REACH * e for k, i in enumerate(idx) for e in np.vstack([np.eye(3), -np.eye(3)])]).reshape(K, 6, 3); at = np.array([film.at[free][i[i < m]].mean(0) for i in idx])      # each bone as six points round its middle, seen from its arm
     def solve(k, Y, ww, p, tie):                                         # Y: points x frames x 3
         if tie and film: g = np.einsum('fij,hj->hfi', R[:, k], H[k]) + T[:, k] - at[k]; Y = np.concatenate([Y, .5 * (g[:, film.pv] + g[:, film.nx]) + at[k]]); p = np.vstack([p, H[k]]); ww = np.r_[ww, np.full(6, tie * ww.sum() / 6)]
@@ -133,7 +133,7 @@ def fit(L, X, lean, sweeps, film=None, thick=0., rounds=8, tie=TIE):
     for _ in range(rounds if film else 0):
         Y[free] = A[:m]; Z = Y.copy(); film.curtain(Z, 2 * thick + .0025); film.clear(Z); d = film.even(Z - Y)[free]
         if np.abs(d).max() < 5e-4: break
-        more += d * 1.3; l = np.linalg.norm(more, axis=2, keepdims=True); more *= np.minimum(1, MOST / np.maximum(l, 1e-9)); A = sweep(Q + np.concatenate([more, more]), A, 3)      # never more than so much in all: pushed on and on by what it cannot obey, a bone turns over
+        more += d * 1.3; l = np.linalg.norm(more, axis=2, keepdims=True); more *= np.minimum(1, most / np.maximum(l, 1e-9)); A = sweep(Q + np.concatenate([more, more]), A, 3)      # never more than so much in all: pushed on and on by what it cannot obey, a bone turns over
     Y[free] = A[:m]; e = np.linalg.norm(A[:m] - P[free], axis=2); L['err'] = (float(np.sqrt((e ** 2).mean())), float(np.percentile(e, 99)), float(e.max())); return np.concatenate([R, T[..., None]], 3), Y.transpose(1, 0, 2)
 
 def ease(D, out, loop, pace=.045, sweeps=60):
