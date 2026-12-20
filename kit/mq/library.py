@@ -28,13 +28,21 @@ def place(C, p, part):
     b, which = PART[part]; l = C.P[b].matrix.inverted() @ (C.arm.matrix_world.inverted() @ p); pen, _ = C.hull_pen(p, which); r = math.hypot(l.x, l.z); z0, L = span(C, part)
     return None if pen <= -.9 or r < 1e-5 else ((l.y - z0) / L, l.x / r, l.z / r, -pen)
 def spot(C, u, c, s_, clear, part):
-    b, which = PART[part]; M = C.arm.matrix_world @ C.P[b].matrix; z0, L = span(C, part); k = max(math.hypot(c, s_), 1e-6); a = M @ Vector((0, z0 + u * L, 0)); d = M.to_3x3() @ Vector((c / k, 0, s_ / k)); f = lambda r: C.hull_pen(a + d * r, which)[0] + clear
-    hi = .36; lo = next((r for r in np.linspace(hi - .02, .02, 18) if f(r) >= 0), None)      # from outside in
-    if lo is None: return None
-    hi = lo + .02
-    for _ in range(8): m = (lo + hi) / 2; lo, hi = (m, hi) if f(m) >= 0 else (lo, m)
-    return a + d * lo
-def aims(C, S):
+    b, which = PART[part]; M = C.arm.matrix_world @ C.P[b].matrix; z0, L = span(C, part); k = max(math.hypot(c, s_), 1e-6); d = M.to_3x3() @ Vector((c / k, 0, s_ / k))
+    def far(u):                                                          # how far out from the bone the surface is there, clearance and all; from outside in
+        a = M @ Vector((0, z0 + u * L, 0)); f = lambda r: C.hull_pen(a + d * r, which)[0] + clear; lo = next((r for r in np.linspace(.34, .02, 18) if f(r) >= 0), None)
+        if lo is None: return None
+        hi = lo + .02
+        for _ in range(8): m = (lo + hi) / 2; lo, hi = (m, hi) if f(m) >= 0 else (lo, m)
+        return lo
+    r = far(u)
+    if r is None:                                                        # above or below what was measured of her: as far out as at its edge
+        lo, hi = u, .5 if part == 'head' else .45
+        if far(hi) is None: return None
+        for _ in range(9): m = (lo + hi) / 2; lo, hi = (lo, m) if far(m) is not None else (m, hi)
+        r = far(hi)
+    return M @ Vector((0, z0 + u * L, 0)) + d * r
+def aims(C, S, K=None):
     """Where the clip's touches want her wrists: side -> (how much, the wrist's place). Two hands that lie together keep lying together, each giving half."""
     A = {}; hand = hand_of(C); m = {sd: palm(C, sd) for sd in 'LR'}
     for sd in 'LR':
@@ -48,7 +56,17 @@ def aims(C, S):
     if w > .01:
         a, b = (m[sd].lerp(A[sd][1], A[sd][0]) for sd in 'LR'); e = a + C.delta('chest') @ Vector(S['pair'][:3]) * hand - b
         for sd, x, g in (('L', a, -.5), ('R', b, .5)): A[sd] = [max(A[sd][0], w), x + e * g * w]
-    return {sd: (w_, x + C.wpos(C.SIDES[sd][0] + 'Hand') - m[sd]) for sd, (w_, x) in A.items() if w_ > .01}
+    R = {sd: (w_, x + C.wpos(C.SIDES[sd][0] + 'Hand') - m[sd]) for sd, (w_, x) in A.items() if w_ > .01}
+    if K is not None and K.own and C.BODY.get('fold'):                     # at rest her hands lie where hers lie (moves.fold), not where the other one's did: the difference at the clip's start, as far as the hand is still near that place
+        e = C.delta('chest'); o = C.wpos('chest'); here = {sd: e.inverted() @ (R[sd][1] - o) for sd in R}
+        if not hasattr(K, 'restfix'):
+            K.restfix = {}; _, y, z = C.BODY.get('sash', (.035, -.08, -.02)); h = C.BODY.get('hand', .08); fy, fz, _ = C.BODY['fold']; y = min(y, C.BODY.get('lap', y)) + fy; z += fz; K.home = {}
+            for sd, x, fw, up in (('L', .45, -.30, -.80), ('R', -.62, -.02, -.90)):
+                if sd in here: K.home[sd] = here[sd].copy(); K.restfix[sd] = Vector((x * h, y + h * fw, z + h * up)) - here[sd]
+        K.near = dict(L=0., R=0.)
+        for sd in R:
+            if sd in K.home: near = max(0., min(1., 1.12 - (here[sd] - K.home[sd]).length / (2.3 * hand))); near = near * near * (3 - 2 * near); K.near[sd] = near; R[sd] = (max(R[sd][0], near), R[sd][1] + e @ K.restfix[sd] * near)
+    return R
 class Take:
     """A library clip on a time of its own: at(t) is its pose at frame t of the clip it plays in."""
     def __init__(s, path, frames=None, speed=1., amount=1., mirror=False, start=0., end=None):
@@ -68,6 +86,7 @@ class Take:
             if v is None or v.ndim < 2: continue
             v = s.blur(v, 2.2 if k.startswith('fing') else 1.6 if k.startswith('foot') else 1.1)
             for a_, b_ in {4: ((0, 4),), 6: ((0, 3), (3, 6)), 7: ((0, 3), (3, 6)), 10: ((3, 7), (7, 10))}.get(v.shape[1], ()) if not k.startswith('touch') else ((1, 3), (6, 8)): v[:, a_:b_] /= np.maximum(np.linalg.norm(v[:, a_:b_], axis=1, keepdims=True), 1e-9)
+            for a_ in (4, 9) if k.startswith('touch') else (3,) if k == 'pair' else (): v[:, a_] = s.blur(T[k][:, a_:a_ + 1], 3.2)[:, 0]      # how much it touches comes and goes slowly; where, as keyed
             T[k] = v
         if mirror: T = s.mirrored(T); s.down = {sd: s.down[MIRROR[sd]] for sd in 'LR'}; s.ankle = {sd: None if s.ankle[MIRROR[sd]] is None else -s.ankle[MIRROR[sd]] for sd in 'LR'}
         s.T = T; s.ground = None; s.frames = int(round(frames or (s.n if s.loop else s.n - 1) / speed)); s.rate = (s.n if s.loop else s.n - 1) / s.frames; s.walk()
@@ -156,6 +175,19 @@ class Body:
                     x = float(sm(np.float64((i - a) / (b - a)))); E[i] = E[a % n] * (1 - x) + E[b % n] * x
             K.ground[sd] = W + E - go
 
+def touches(C, c, K, t, v, pad):
+    """Where the hands want to be, worked out over the whole clip before anything is posed for good, as curves: no frame decides for itself here either."""
+    n = K.frames + (0 if K.loop else 1)
+    if not hasattr(K, 'table'):
+        K.looking = True; tb = {sd: np.zeros((n, 5)) for sd in 'LR'}; kv = lambda f: (lambda nm, d=0.: C.chan(c, nm, f - c.drag.get(nm.split('.')[0], 0), d) + sum(C.chan(l, nm, f, 0.) for l in c.layers))
+        for f in range(n):
+            C.reset(C.arm); pose(C, c, f, kv(f), pad, False, {'fix': {}}); e = C.delta('chest').inverted(); o = C.wpos('chest')
+            for sd in 'LR': w, T = K.seen.get(sd, (0., C.wpos(C.SIDES[sd][0] + 'Hand'))); tb[sd][f] = (w, *(e @ (T - o)), getattr(K, 'near', {}).get(sd, 0.))
+        K.table = {sd: K.blur(x, 1.2) for sd, x in tb.items()}; K.looking = False; C.reset(C.arm); pose(C, c, t, v, pad, False, {'fix': {}})      # and back to this frame
+    x = t % n if K.loop else max(0., min(n - 1., t)); i = int(x); f = x - i; j = (i + 1) % n if K.loop else min(i + 1, n - 1); R = {}; e = C.delta('chest'); o = C.wpos('chest')
+    for sd, T in K.table.items(): q = T[i] * (1 - f) + T[j] * f; R[sd] = (float(q[0]), o + e @ Vector(q[1:4])); K.now = getattr(K, 'now', {}); K.now[sd] = float(q[4])
+    return {sd: r for sd, r in R.items() if r[0] > .01}
+
 def pose(C, c, t, v, pad, ask, info):
     """clip.pose_frame for a clip that plays a library clip: her pose at frame t. v(channel): what is keyed on top."""
     K = c.take; me = K.me = getattr(K, 'me', None) or Body(C)
@@ -190,11 +222,17 @@ def pose(C, c, t, v, pad, ask, info):
         k = ('turn', sd); e = C.curve(c, k, t); e = Vector(e) if e is not None else Vector()
         if ask: C.NEED.setdefault(k, {})[int(round(t))] = tuple(lacks(C, sd, base + e, U.inverted() @ d, g, pad, put))
         put(base + e); info['fix'][sd] = e.length
-    aim = aims(C, S)                                                       # both arms as the clip turns them; now what they touch
+    if getattr(K, 'looking', False): K.seen = aims(C, S, K); return info      # only asked where the hands want to be
+    aim = touches(C, c, K, t, v, pad) if K.own else {}                     # both arms as the clip turns them; now what they touch
     for sd, (nm, g) in C.SIDES.items():
         if sd in aim:
-            q = C.delta(nm + 'Hand').copy(); w, T = aim[sd]; push = Vector()
-            def to(ask=False): C.hand_to(c, sd, t, v, pad, ask, (w, T + push)); C.set_world(arm, nm + 'Hand', q); upd()
+            q = C.delta(nm + 'Hand').copy(); w, T = aim[sd]; push = Vector(); own = K.now.get(sd, 0.)
+            if own > .01:                                                  # and her arm as it hangs when she folds her hands, not as it hung on the other one
+                a0 = [C.delta(nm + b).copy() for b in ('UpperArm', 'LowerArm')]; C.set_limb('arm', sd, C.delta('upperChest') @ C.dir_of(43. + C.BODY['fold'][2], 24., g), 60., 40. * g); a1 = [C.delta(nm + b).copy() for b in ('UpperArm', 'LowerArm')]
+                for b, u0, u1 in zip(('UpperArm', 'LowerArm'), a0, a1): C.set_world(arm, nm + b, u0.slerp(u1 if u0.dot(u1) >= 0 else -u1, own)); upd()
+            f0 = C.delta(nm + 'LowerArm').copy(); T = C.wpos(nm + 'LowerArm', 'tail').lerp(T, w)      # on the way to a touch: the hand somewhere between, and an arm for that; two arms blended turn by turn may flip
+            def to(ask=False):                                             # the hand stays turned as it was in the room, but goes a third of the way with a forearm that now comes from elsewhere
+                C.hand_to(c, sd, t, v, pad, ask, (1., T + push)); r = C.delta(nm + 'LowerArm') @ f0.inverted() @ q; C.set_world(arm, nm + 'Hand', q.slerp(r if q.dot(r) >= 0 else -r, .35)); upd()
             to()
             if ask and w > .3:                                             # fingers held as the clip holds them may meet a rounder chin: the skin of the hand says how far off it stays
                 for _ in range(3):

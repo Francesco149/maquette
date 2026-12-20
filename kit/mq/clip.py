@@ -531,6 +531,7 @@ def face(c, t, objs):
         for kb in o.data.shape_keys.key_blocks[1:]:
             v = chan(c, 'face.' + kb.name, t, 0.)
             if kb.name.startswith('blink'): v = min(v, 1. - max(0., min(1., chan(c, 'face.happy', t, 0.))))      # a smile shuts the lids too: shut twice they fold out past the eye
+            elif kb.name in ('angry', 'sad', 'deadpan', 'relaxed', 'surprised'): v *= 1. - max(0., min(1., max(chan(c, 'face.blink', t, 0.), chan(c, 'face.happy', t, 0.) ** 2)))      # nor with a face that narrows or widens them
             kb.value = v
 
 # ------------------------------------------------------------ springs

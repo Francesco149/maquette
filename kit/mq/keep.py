@@ -28,9 +28,9 @@ for i in range(n):
         for kb in o.data.shape_keys.key_blocks[1:]: F.setdefault(kb.name, np.zeros(n))[i] = max(F[kb.name][i] if kb.name in F else 0., kb.value)
 for sd in 'LR':
     T = np.array(X[sd], float)
-    for a in (0, 5):                                                     # where it touches nothing: the place it will touch or touched last, with no weight
-        ok = np.flatnonzero(~np.isnan(T[:, a]) & (T[:, a + 4] > 0)); T[:, a + 4] = np.where(np.isnan(T[:, a]), 0, T[:, a + 4])
-        if len(ok): near = ok[np.abs(np.arange(n)[:, None] - ok[None]).argmin(1)]; m_ = T[:, a + 4] <= 0; T[m_, a:a + 4] = T[near[m_], a:a + 4]
+    for a in (0, 5):                                                     # its place over that surface goes on where it touches nothing (with no weight); beyond what was measured of her: the nearest it had
+        ok = np.flatnonzero(~np.isnan(T[:, a]))
+        if len(ok): near = ok[np.abs(np.arange(n)[:, None] - ok[None]).argmin(1)]; m_ = np.isnan(T[:, a]); T[m_, a:a + 4] = T[near[m_], a:a + 4]; T[m_, a + 4] = 0.
         else: T[:, a:a + 5] = (0, 1, 0, 1, 0)
     J['tracks']['touch' + sd] = T.round(4).tolist()
 J['tracks']['pair'] = np.array(D).round(4).tolist(); J['face'] = {k: v.round(3).tolist() for k, v in F.items() if v.max() - v.min() > .02 or v.max() > .05}; J['own'] = True; J['name'] = os.path.basename(path)[:-8]
