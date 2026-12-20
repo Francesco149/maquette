@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# ./mq.sh build | check | zoom ... | probe ... | column ... | outline ... | look FILE... | review | rig | poses [names] [json] | lab [clip:frame] | anim [clips] [--fast] | merge | deliver [NAME] | dress | watch CLIP [close] [START END] | review-anim | help
+# ./mq.sh build | check | zoom ... | probe ... | column ... | outline ... | look FILE... | review | rig | poses [names] [json] | lab [clip:frame] | anim [clips] [--fast] | merge | deliver [NAME] | dress | study [CLIP ...] | film-make NAME "what she does" | film-start [CLIP] | film VIDEO [NAME] | film-beside CLIP NAME | watch CLIP [close] [START END] | review-anim | help
 set -uo pipefail
-W=$(cd "$(dirname "$0")" && pwd); cd "$W"; mkdir -p out; [ -f agent.env ] && . ./agent.env
+{                                                                      # read whole before it runs: editing this file does not break a run under way
+W=$(cd "$(dirname "$0")" && pwd); cd "$W"; mkdir -p out; [ -f agent.env ] && . ./agent.env; MQ_VIDEO=${MQ_VIDEO:-}
 # Blender: $BLENDER, else on the PATH, else the Mac app. No sound (an agent's sandbox may block it, and Blender waits for ever); two threads
 # and low priority: a run lasts hours and the machine is yours
 BB=${BLENDER:-$(command -v blender || echo /Applications/Blender.app/Contents/MacOS/Blender)}; command -v "$BB" >/dev/null || { echo "Blender not found: put it on the PATH or set BLENDER=/path/to/blender (in agent.env)"; exit 1; }
@@ -26,7 +27,7 @@ case "${1:-help}" in
          if [ $# -lt 2 ]; then sheet out/look_rig.jpg --rows 3 out/rig/pose_*_front.png out/rig/pose_*_q.png out/rig/pose_*_side.png
            sheet out/look_bones.jpg --rows 1 --size 700x700 out/rig/bones_front.png out/rig/bones_side.png out/rig/bones_handL.png
          else sheet out/look_rig_zoom.jpg --rows 2 --size 600x600 out/rig/zoom_*.png && rm -f out/rig/zoom_*.png; fi ;;
-  anim) shift; C=; FAST=; for a in "$@"; do [ "$a" = --fast ] && FAST=--fast || C=$a; done
+  anim) shift; C=; FAST=; for a in "$@"; do [ "$a" = --fast ] && FAST=--fast || C=${C:+$C,}$a; done
         ALL=$(cat clips.py clips/*.py 2>/dev/null | "$0" names); [ -z "$C" ] && C=$(echo $ALL | tr ' ' ,); mkdir -p out/anim
         for n in ${C//,/ }; do while [ "$(jobs -rp | wc -l)" -ge "${MQ_JOBS:-3}" ]; do sleep .2; done; "$0" anim1 "$n" $FAST & done; wait
         { echo '# Animation check'; for n in $ALL; do cat "out/anim/$n.md" 2>/dev/null; done; } > out/anim_report.md
@@ -58,7 +59,14 @@ case "${1:-help}" in
   watch) shift; V=$1; shift; [ "${1:-}" = close ] && { V=${V}_close; shift; }; bash mq/watch.sh "out/anim/$V.mp4" "$@" ;;
   review-anim) R=$(mktemp -d); cp out/look_anim_*.jpg out/look_trail_*.jpg out/look_flicker_*.jpg out/look_time_*.jpg out/anim/*.mp4 "$R"/ 2>/dev/null; rm -f "$R"/*_[qfs].mp4
          cp mq/REVIEW_ANIM.md "$R/AGENTS.md"; echo '@AGENTS.md' > "$R/CLAUDE.md"; cat clips.py clips/*.py > "$R/clips.txt" 2>/dev/null; cp mq/look.sh mq/fh_look.py mq/sheet.py "$R/"; cp mq/watch.sh "$R/watch"; chmod +x "$R/watch"; fresh out/review_anim.md ;;
+  film-start) c=${2:-idle}; [ -f "out/anim/$c.blend" ] || { echo "no baked clip $c: ./mq.sh anim $c --fast"; exit 1; }; "$B" -b --disable-autoexec "out/anim/$c.blend" -P mq/still.py -- "$W" "$c" 2>&1 | grep -E '^STILL|Error|line [0-9]' ;;
+  film-make) shift; [ $# = 2 ] || { echo './mq.sh film-make NAME "what she does"'; exit 1; }; [ -s out/film/start.png ] || ./mq.sh film-start || exit 1; export MQ_VIDEO; uv run -q --script mq/film.py make "$@" ;;
+  film-beside) [ $# = 3 ] && [ -f "out/anim/$2.blend" ] || { echo './mq.sh film-beside CLIP NAME (a baked clip, a film read by ./mq.sh film)'; exit 1; }; "$B" -b --disable-autoexec "out/anim/$2.blend" -P mq/still.py -- "$W" "$2" "$3" 2>&1 | grep -E 'Error|line [0-9]'; uv run -q --script mq/film.py beside "$2" "$3" ;;
+  film) shift; uv run -q --script mq/film.py "$@" ;;
+  study) shift; uv run -q --script mq/study.py "$@" ;;
   look) shift; bash mq/look.sh "$@" ;;
   zoom|probe|column|outline) uv run -q --script mq/ref.py "$@" ;;
   *) sed -n '2p' "$0"; sed -n '6,10p' mq/ref.py ;;
 esac
+exit
+}
