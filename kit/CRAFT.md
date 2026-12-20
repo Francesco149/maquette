@@ -54,14 +54,15 @@ there and paints its inside. No mouth patch and no mouth line painted on the ski
 `EXPR = Expr(FACE, mouth=(z, half width))` once the face, lids, brows and irises exist (`mq/expr.py` says what it needs).
 The kit then makes:
 - **the blend-shape face** (close-ups, cutscenes): the skin round each eye closes over it, the lash, pen and crease strips
-  ride the lid, brows lift and knit, the mouth opens on the slit, the iris slides. Shape keys with VRM 1.0 names: `blink`
+  ride the lid, brows lift and knit, the mouth takes shapes traced from drawn anime (ink, teeth and tongue are parts of their own), the iris slides. Shape keys with VRM 1.0 names: `blink`
   `blinkLeft` `blinkRight` `happy` `angry` `sad` `relaxed` `surprised` `aa` `ih` `ou` `ee` `oh` `lookUp/Down/Left/Right`, plus
-  `deadpan` (half-shut, unimpressed) and `swapOpen` (used only by the swap face).
+  `deadpan` (half-shut, unimpressed), `swapOpen` (used only by the swap face), and the pieces to mix: mouths (`smile smileopen laugh grin smirk
+  frown upset wavy growl shout gasp sob cry`), lids (`eyeJoy eyeHalf eyeAngry eyeSad eyeFlat eyeWide eyeShock`), `irisSmall`, brows (`browUpLeft` ... `browAngry browSad`).
 - **the swap face** (everything else on a phone): a decal over each eye and the mouth whose cells are front views of the
   blend-shape face at each expression, baked by the kit; the game moves the decal's UVs to a cell. The lash strips hide in
   this mode, the iris still slides behind the open cell's see-through hole.
 So the lid line matters most: `FACE.rim` (or `eye=`) must be the lip of the opening, since the lids close from it; a blunt
-outer corner is fine. Tune a character with `close`, `arch` (the happy ^^), `jaw`, `grin` and `clear` (how far lash lines
+outer corner is fine. Tune a character with `close`, `arch` (the happy ^^), `jaw` (how large the mouth opens), `line_w` (its ink), `shapes` (mouths of her own) and `clear` (how far lash lines
 stay off the moving skin). The kit keeps shut lids in front of the eye and lash lines in front of the skin; the `expr` gates
 say where it still fails: red in `look_expr_clip.jpg` is a line or iris covered by what should be behind it. Judge
 `look_expr.jpg` like the neutral face.

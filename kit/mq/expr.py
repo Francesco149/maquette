@@ -27,23 +27,24 @@ STATE = {}
 EYE_CELLS = [('neutral', None, 0), ('blink', 'blink', 1), ('half', 'blink', .5), ('happy', 'happy', 1),
              ('surprised', 'surprised', 1), ('angry', 'angry', 1), ('sad', 'sad', 1), ('relaxed', 'relaxed', 1), ('deadpan', 'deadpan', 1)]
 MOUTH_CELLS = [('neutral', None, 0), ('aa', 'aa', 1), ('ih', 'ih', 1), ('ou', 'ou', 1), ('ee', 'ee', 1), ('oh', 'oh', 1),
-               ('smile', 'happy', 1), ('frown', 'sad', 1)]
+               ('smile', 'smile', 1), ('frown', 'frown', 1), ('laugh', 'laugh', 1), ('shout', 'shout', 1), ('wavy', 'wavy', 1), ('gasp', 'gasp', 1)]
 GRID = (4, 3)                                                          # cells across, down; cell 0 at the top left
 
-# VRM 1.0 preset names. eye: what the lids do; brow; mouth: open (in half widths), wide / round, smile (corners); look
+# VRM 1.0 preset names. eye: what the lids do; brow: (what, side); mouth: a traced shape and how much of it; look
 PRESETS = {
     'blink': dict(eye='close'), 'blinkLeft': dict(eye='close', side=1), 'blinkRight': dict(eye='close', side=-1),
-    'happy': dict(eye='joy', brow='joy', mouth=dict(smile=.55, open=.22)),
-    'angry': dict(eye='angry', brow='angry', mouth=dict(smile=-.35)),
-    'sad': dict(eye='sad', brow='sad', mouth=dict(smile=-.5)),
-    'deadpan': dict(eye='flat', brow='flat', mouth=dict(smile=-.5)),   # not VRM: half-shut, unimpressed
-    'relaxed': dict(eye='relax', mouth=dict(smile=.3)),
-    'surprised': dict(eye='wide', brow='up', mouth=dict(open=.55, round=.25)),
-    'aa': dict(mouth=dict(open=1.0, wide=.05)), 'ih': dict(mouth=dict(open=.3, wide=.22)),
-    'ou': dict(mouth=dict(open=.45, round=.4)), 'ee': dict(mouth=dict(open=.45, wide=.28)),
-    'oh': dict(mouth=dict(open=.8, round=.22)),
+    'happy': dict(eye='joy', brow='joy', mouth=('smile', 1.)),
+    'angry': dict(eye='angry', brow='angry', mouth=('frown', .8)),
+    'sad': dict(eye='sad', brow='sad', mouth=('frown', .7)),
+    'deadpan': dict(eye='flat', brow='flat', mouth=('frown', .5)),         # not VRM: half-shut, unimpressed
+    'relaxed': dict(eye='relax', mouth=('smile', .45)),
+    'surprised': dict(eye='wide', brow='up', mouth=('gasp', .55)),
+    'irisSmall': dict(shrink=.42), 'eyeShock': dict(eye='shock'),
     'lookUp': dict(look=(0, 1)), 'lookDown': dict(look=(0, -1)), 'lookLeft': dict(look=(1, 0)), 'lookRight': dict(look=(-1, 0)),
-}
+    # the parts of a face each on its own, to mix: what acting on film needs (mq/faceread.py), and ready moves and hand-made clips too
+    'eyeJoy': dict(eye='joy'), 'eyeWide': dict(eye='wide'), 'eyeHalf': dict(eye='relax'), 'eyeAngry': dict(eye='angry'), 'eyeSad': dict(eye='sad'), 'eyeFlat': dict(eye='flat'),
+    'browUpLeft': dict(brow='raise', side=1), 'browUpRight': dict(brow='raise', side=-1), 'browDownLeft': dict(brow='lower', side=1), 'browDownRight': dict(brow='lower', side=-1), 'browAngry': dict(brow='knit'), 'browSad': dict(brow='plead'),
+}                                                                          # and every mouth shape of mouths.json under its own name: aa ih ou ee oh (VRM), smile laugh frown shout ...
 
 def ss(t): t = np.clip(t, 0, 1); return t * t * (3 - 2 * t)
 def fall(d, band): return 1 - ss(np.abs(d) / band)
@@ -127,12 +128,13 @@ def iris(name, plate, at, r, lift=.0005, n=11, mat='eye', texel=3.0):
 class Expr:
     """Declare once in model.py: EXPR = Expr(FACE, mouth=(z, half_width)). See the module's docstring.
     Character knobs: close (where shut lids meet, 0 lower lid .. 1 upper), arch (how high the happy ^^ bows, in eye
-    heights), jaw (how far the mouth opens), grin (how far the corners lift), slit (the closed mouth's line, half widths)."""
+    heights), jaw (how large her mouth opens: 1 as traced), line_w (how thick the mouth's ink is), shapes (her own mouth shapes, a file mq/mouthtrace.py wrote, over
+    the kit's mouths.json), unit (half the distance between her eyes, what the shapes are measured in)."""
     def __init__(s, face, mouth=None, eye=None, upper=('lash*',), lower=('lowlash*', 'lash_low*'), crease=('crease*',),
-                 brows=('brow*',), irises=('iris*',), drop=('mouth',), close=.22, slit=.035, line_w=.08, line='#4a2121',
-                 inside='#5c1f29', tongue='#c96a72', lift=.0007, arch=.3, jaw=1.0, grin=1.0, clear=.0006):
+                 brows=('brow*',), irises=('iris*',), drop=('mouth',), close=.22, line_w=1., line='#2a1014',
+                 inside='#5a1424', tongue='#e8707c', teeth='#fffaf4', lift=.0007, arch=.3, jaw=1.0, shapes=None, unit=None, clear=.0006):
         s.face = face; s.mouth = mouth; s.eye = eye; s.pat = dict(upper=upper, lower=lower, crease=crease, brows=brows, irises=irises)
-        s.dropn = drop; s.clear = clear; s.line_w = line_w; s.close = close; s.arch, s.jaw, s.grin = arch, jaw, grin; s.slit = slit; s.col = dict(line=line, inside=inside, tongue=tongue); s.lift = lift
+        s.dropn = drop; s.clear = clear; s.line_w = line_w; s.close = close; s.arch, s.jaw = arch, jaw; s.unit = unit; s.col = dict(line=line, inside=inside, tongue=tongue, teeth=teeth); s.lift = lift; s.own = shapes
         STATE['expr'] = s
 
     # ------------------------------------------------------------- the eye opening
@@ -146,7 +148,7 @@ class Expr:
         def rs(P, M=97):
             d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]; t = np.linspace(0, d[-1], M); return np.stack([np.interp(t, d, P[:, 0]), np.interp(t, d, P[:, 1])], 1)
         s.Ua, s.La = rs(up), rs(lo); s.ta = np.linspace(0, 1, len(s.Ua))  # the lid edges by their share of the way round: a blunt corner folds shut
-        s.x0, s.x1 = E[:, 0].min(), E[:, 0].max(); s.E = E
+        s.x0, s.x1 = E[:, 0].min(), E[:, 0].max(); s.E = E; s.U = s.unit or float((s.x0 + s.x1) / 2)
         s.hm = float(np.max(s.Ua[:, 1] - s.La[:, 1])); s.mx = .3 * (s.x1 - s.x0); s.bu, s.bd = 1.3 * s.hm, .75 * s.hm
         s.Us, s.Ls = s.Ua[:, 1], s.La[:, 1]
 
@@ -162,6 +164,7 @@ class Expr:
                 C = np.c_[ch[:, 0], ends[:, 0] + (zm + s.arch * hm - ends[:, 0]) * np.sin(math.pi * t[:, 0]) ** .7]
                 C[:, 1] = np.clip(C[:, 1], L[:, 1] + .05 * h[:, 0], U[:, 1] - .05 * h[:, 0])
             return C - o, C + o
+        if kind == 'shock': return U + .34 * hm * bump * z, L - .2 * hm * bump * z
         if kind == 'wide': return U + .16 * hm * bump * z, L - .05 * hm * bump * z
         if kind == 'angry': return U - .42 * h * (1 - t) ** 1.3 * z, L + .12 * h * z
         if kind == 'sad': return U - .12 * h * t ** 1.5 * z + .04 * hm * (1 - t) * bump * z, L + .05 * h * z   # the brows carry sad
@@ -200,11 +203,11 @@ class Expr:
     def _brow(s, kind, xa, b0, b1):
         """How far each brow point rises (t: 0 at the inner end)."""
         t = np.clip((xa - b0) / max(b1 - b0, 1e-9), 0, 1); hm = s.hm
-        return {'up': .22 * hm + 0 * t, 'joy': .08 * hm + 0 * t, 'angry': (-.24 + .3 * t) * hm, 'sad': (.38 - .42 * t) * hm, 'flat': (.26 - .32 * t) * hm}[kind]
+        return {'up': .3 * hm + 0 * t, 'joy': .12 * hm + 0 * t, 'angry': (-.34 + .4 * t) * hm, 'sad': (.42 - .46 * t) * hm, 'flat': (.26 - .32 * t) * hm, 'raise': (.5 + .1 * np.sin(math.pi * t)) * hm, 'lower': (-.42 + .12 * t) * hm, 'knit': (-.62 + .74 * t) * hm, 'plead': (.6 - .7 * t) * hm}[kind]
 
     # ------------------------------------------------------------- the mouth: a slit with loops and a pocket
     def _cut(s):
-        F = s.F; cz, w = s.mouth; cx = 0.; rx, rz = 1.9 * w, 1.45 * w; hh = s.slit * w; V0 = F.v.copy(); T0 = tris(F.f)
+        F = s.F; cz, w = s.mouth; cx = 0.; rx, rz = max(1.9 * w, .42 * s.U), max(1.45 * w, .25 * s.U); hh = .012 * w; V0 = F.v.copy(); T0 = tris(F.f)
         C = A([V0[q].mean(0) for q in F.f]); N = A([np.cross(V0[q[1]] - V0[q[0]], V0[q[-1]] - V0[q[0]]) for q in F.f])
         for grow in (1, 1.15, 1.3, 1.5, 1.7, 2.0, 2.3):               # a coarse face: take a larger region until its edge is one ring
             rem = (((C[:, 0] - cx) / (rx * grow)) ** 2 + ((C[:, 2] - cz) / (rz * grow)) ** 2 < 1) & (N[:, 1] * s.fs > 0)
@@ -222,29 +225,33 @@ class Expr:
         rx, rz = rx * grow, rz * grow; B = np.array(loop, int); k = len(B); P = V0[B]; th = np.arctan2((P[:, 2] - cz) / rz, (P[:, 0] - cx) / rx)
         cont = np.stack([cx + w * np.cos(th), cz + hh * np.sin(th)], 1); V = list(V0); UV = list(F.uv); uvc = F.uv[B].mean(0); faces = list(keep)
         prev = list(B); rings = []
-        if k < 20:                                                     # double the ring: k quads and k triangles, then 2k round the slit
-            t = .3; q = P[:, [0, 2]] * (1 - t) + cont * t; y = drop(q, V0, T0); y = np.where(np.isnan(y), P[:, 1], y); o = len(V)
-            V += list(np.c_[q[:, 0], y, q[:, 1]]); UV += list(F.uv[B] + (uvc - F.uv[B]) * t * .55); cur = list(range(o, o + k))
+        while k < 40:                                                     # double the ring: k quads and k triangles, then 2k round the slit
+            t = .1; q = P[:, [0, 2]] * (1 - t) + cont * t; y = drop(q, V0, T0); y = np.where(np.isnan(y), P[:, 1], y); o = len(V); ub = A(UV)[prev]
+            V += list(np.c_[q[:, 0], y, q[:, 1]]); UV += list(ub + (uvc - ub) * t * .55); cur = list(range(o, o + k))
             faces += [[prev[j], prev[(j + 1) % k], cur[(j + 1) % k], cur[j]] for j in range(k)]; prev = cur
             Pm = A(V)[prev]; Um = A(UV)[prev]; Pm2 = np.repeat(Pm, 2, 0); Pm2[1::2] = (Pm + np.roll(Pm, -1, 0)) / 2; Um2 = np.repeat(Um, 2, 0); Um2[1::2] = (Um + np.roll(Um, -1, 0)) / 2
             th2 = np.repeat(th, 2); d = np.angle(np.exp(1j * (np.roll(th, -1) - th))); th2[1::2] = th + d / 2; th = th2
-            cont = np.stack([cx + w * np.cos(th), cz + hh * np.sin(th)], 1); t = .5; q = Pm2[:, [0, 2]] * (1 - t) + cont * t
+            cont = np.stack([cx + w * np.cos(th), cz + hh * np.sin(th)], 1); t = .2; q = Pm2[:, [0, 2]] * (1 - t) + cont * t      # refined well away from the lips: a coarse ring close to them would cut the corners of an open mouth
             y = drop(q, V0, T0); y = np.where(np.isnan(y), Pm2[:, 1], y); o = len(V); V += list(np.c_[q[:, 0], y, q[:, 1]]); UV += list(Um2 + (uvc - Um2) * .25)
             cur = list(range(o, o + 2 * k)); a = prev
             for j in range(k):
                 faces.append([a[j], a[(j + 1) % k], cur[(2 * j + 2) % (2 * k)], cur[2 * j + 1]]); faces.append([a[j], cur[2 * j + 1], cur[2 * j]])
             prev = cur; k = 2 * k; P = A(V)[prev]; B2 = None
-        else: B2 = B
-        s.nlips = len(faces); uvb = A(UV)[prev]                         # the lips start here: the doubled ring (its triangles) stays in the face
-        for t in ((.55, 1.0) if B2 is None else (.42, .78, 1.0)):
-            q = P[:, [0, 2]] * (1 - t) + cont * t; y = drop(q, V0, T0); y = np.where(np.isnan(y), P[:, 1], y); o = len(V)
-            V += list(np.c_[q[:, 0], y, q[:, 1]]); UV += list(uvb + (uvc - uvb) * t * .55); cur = list(range(o, o + k))
+        s.nlips = len(faces); uvb = A(UV)[prev]; s.up = np.sin(th) > 0    # the lips start here: the doubled ring (its triangles) stays in the face
+        for c_ in (0., math.pi): j = int(np.abs(np.angle(np.exp(1j * (th - c_)))).argmin()); th[j] = c_      # a vertex sits in each corner
+        jr, jl = int(np.abs(th).argmin()), int(np.abs(np.abs(th) - math.pi).argmin()); g_ = 1 if s.up[(jr + 1) % k] else -1                 # and the others spread evenly from corner to corner, above and below
+        for i in range(1, k):
+            j = (jr + g_ * i) % k; m = (g_ * (jl - jr)) % k
+            if i != m: th[j] = math.pi * i / m if i < m else -math.pi * (k - i) / (k - m); s.up[j] = i < m
+        s.sa = 1 - np.abs(np.angle(np.exp(1j * th))) / math.pi; lw = s._ink(s.sa, .0062, True); loop_ = np.stack([cx + w * (2 * s.sa - 1), cz + np.where(s.up, hh, -hh)], 1); out_ = loop_ + s._out(loop_) * lw[:, None]
+        for q_, t in ((P[:, [0, 2]] * .6 + out_ * .4, .4), (P[:, [0, 2]] * .25 + out_ * .75, .75), (out_, .9), (loop_, 1.)):
+            y = drop(q_, V0, T0); y = np.where(np.isnan(y), P[:, 1], y); o = len(V); V += list(np.c_[q_[:, 0], y, q_[:, 1]]); UV += list(uvb + (uvc - uvb) * t * .55); cur = list(range(o, o + k))
+            if t == 1.: s.nink = len(faces)
             faces += [[prev[j], prev[(j + 1) % k], cur[(j + 1) % k], cur[j]] for j in range(k)]; rings.append((cur, t)); prev = cur
-        lip = A(V)[prev]; bag = []; s.up = np.sin(th) > 0; nbag = len(faces)
-        for (sx, bz, d), f in zip(((.96, .12, .22), (.82, .28, .5), (.55, .32, .75)), (.65, .78, .9)):
-            o = len(V); bzw = np.maximum(hh, w * bz); q = np.c_[cx + w * np.cos(th) * sx, lip[:, 1] + d * w, cz + bzw * np.sin(th)]
-            V += list(q); UV += list(uvb + (uvc - uvb) * f); cur = list(range(o, o + k))
-            faces += [[prev[j], prev[(j + 1) % k], cur[(j + 1) % k], cur[j]] for j in range(k)]; bag.append((cur, d)); prev = cur
+        lip = A(V)[prev]; bag = []; nbag = len(faces); U_ = s.U
+        for (sc, d, bz, s0), f in zip(((1.03, .022, .02, .97), (1.0, .07, .05, .9), (.8, .15, .06, .72)), (.65, .78, .9)):      # behind the lips a little wider than the opening: from ahead nothing of the wall shows
+            o = len(V); q_ = loop_ + np.c_[0 * s.sa, np.where(s.up, 1, -1) * bz * U_ * np.sin(math.pi * s.sa)]; V += list(np.c_[q_[:, 0] * s0, lip[:, 1] + d * U_, q_[:, 1]]); UV += list(uvb + (uvc - uvb) * f); cur = list(range(o, o + k))
+            faces += [[prev[j], prev[(j + 1) % k], cur[(j + 1) % k], cur[j]] for j in range(k)]; bag.append((cur, d, sc)); prev = cur
         faces += [[prev[j], prev[j + 1], prev[k - j - 2], prev[k - j - 1]] for j in range(k // 2 - 1)]
         V = A(V); n0 = len(V0); N_ = V[n0:]                              # the new rings are mirror twins: the face under them may be a hair lopsided
         if len(N_):
@@ -253,18 +260,75 @@ class Expr:
         if F.f[0] != ref: F.f = [q[::-1] for q in F.f]
         used = sorted({i for q in F.f for i in q}); mp = np.full(len(F.v), -1); mp[used] = np.arange(len(used))
         F.v, F.uv, F.f = F.v[used], F.uv[used], [[int(mp[i]) for i in q] for q in F.f]; R = lambda L: [int(mp[i]) for i in L]
-        s.m = dict(cz=cz, w=w, hh=hh, rings=[(R(r), t) for r, t in rings], bag=[(R(r), d) for r, d in bag], lipy=lip[:, 1], th=th, k=k,
-                   inner=set(range(nbag, len(F.f))))
+        s.m = dict(new=[int(mp[i]) for i in range(n0, len(mp)) if mp[i] >= 0], cz=cz, w=w, hh=hh, rings=[(R(r), t) for r, t in rings], bag=[(R(r), d, sc) for r, d, sc in bag], lipy=lip[:, 1], th=th, k=k, inner=set(range(nbag, len(F.f))), ink=set(range(s.nink, nbag)))
 
-    def _mouth(s, mo, X, up):
-        """Offsets (n, 3) of points X for mouth recipe mo; up: which side of the slit each point is on."""
-        cz, w = s.m['cz'], s.m['w']; dx, dz = X[:, 0] / w, (X[:, 2] - cz) / w; o = mo.get('open', 0); wd = mo.get('wide', 0) - mo.get('round', 0)
-        o = o * s.jaw; sm = mo.get('smile', 0) * s.grin; rd = mo.get('round', 0); shape = np.clip(1 - dx * dx, 0, 1) ** .75; D = np.zeros_like(X)
-        D[:, 2] = np.where(up, .3 * o * shape * fall(dz, 1.7), -.95 * o * shape * fall(dz, 3.2)) * w
-        D[:, 0] = wd * X[:, 0] * fall(dx, 2.4) * fall(dz, 1.8)
-        D[:, 2] += sm * .9 * w * np.minimum(dx * dx, 1) * fall(np.maximum(np.abs(dx) - 1, 0), 1.0) * fall(dz, 1.6)
-        D[:, 1] = -rd * .25 * w * fall(np.hypot(dx / 1.4, dz / 1.4), 1)
-        return D
+    def _ink(s, sa, w, rest=False):
+        """How thick the ink is along the lip loop, in units: thin ends on a closed mouth, full round an open one."""
+        t = np.sin(math.pi * np.clip(sa, 0, 1)); return s.line_w * w * s.U * (.25 + .75 * t ** .7 if rest else .8 + .2 * t)
+    def _out(s, Q):
+        """Outward directions along a closed loop of points."""
+        d = np.roll(Q, -1, 0) - np.roll(Q, 1, 0); n = np.stack([d[:, 1], -d[:, 0]], 1); n /= np.linalg.norm(n, axis=1)[:, None] + 1e-12; a = .5 * np.sum(Q[:, 0] * np.roll(Q[:, 1], -1) - np.roll(Q[:, 0], -1) * Q[:, 1]); n = n * (1 if a > 0 else -1)
+        if np.ptp(Q[:, 1]) < .02 * np.ptp(Q[:, 0]) + 1e-9: n = np.stack([np.where(np.abs(Q[:, 0]) > .97 * np.abs(Q[:, 0]).max(), np.sign(Q[:, 0]), 0), np.where(np.abs(Q[:, 0]) > .97 * np.abs(Q[:, 0]).max(), 0, np.where(s.up, 1., -1.))], 1)
+        return n
+    def _shapes(s):
+        """The mouth shapes in world units round the closed mouth's middle, opened by `jaw`."""
+        import json, os
+        J = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mouths.json')))
+        if s.own: from . import geom as g_; J.update(json.load(open(s.own if os.path.isabs(s.own) else os.path.join(paint.ROOT or '.', s.own))) if isinstance(s.own, str) else s.own)
+        out = {}
+        for n, T in J.items():
+            if n.startswith('_'): continue
+            k = s.U * (s.jaw if T['open'] else 1.); f = lambda P: A(P) * k + [0, s.mouth[0]]; out[n] = dict(upper=f(T['upper']), lower=f(T['lower']), teeth=A(T['teeth']) * k, low=A(T['low']) * k, tongue=None if T.get('tongue') is None else f(T['tongue']), open=T['open'])
+        return out
+    def _relax(s):
+        """Where every skin vertex round the mouth sits between the lips and the cheeks: along which ray (the angle of confocal ellipses round the slit, so rays never cross) and how far out on it. An opening mouth moves the inner end of every ray,
+        the outer end stays: skin crowds together and never folds, however many times its own size the slit opens."""
+        V, mo = s.F.v, s.m; cz, U, w = mo['cz'], s.U, mo['w'] * 1.02; NV = np.zeros_like(V)
+        for q in s.F.f: NV[q] += np.cross(V[q[1]] - V[q[0]], V[q[-1]] - V[q[0]])
+        NV /= np.linalg.norm(NV, axis=1)[:, None] + 1e-12; dz = V[:, 2] - cz; mid = (np.abs(V[:, 0]) < .25 * U) & (dz < -.1 * U) & (NV[:, 1] * s.fs > .02); s.chin = float(V[mid, 2].min()) if mid.any() else cz - .6 * U; ax = lambda z: (1.15 * U, np.where(z > 0, .55 * U, 1.03 * (cz - s.chin))); e = (V[:, 0] / ax(dz)[0]) ** 2 + (dz / ax(dz)[1]) ** 2; bagv = {i for r, *_ in mo['bag'] for i in r}; tied = set(mo['rings'][-1][0]) | set(mo['rings'][-2][0]); new = set(mo['new'])
+        fr = s.free = np.array([i for i in range(len(V)) if e[i] < .998 and (NV[i, 1] * s.fs > .05 or i in new) and i not in bagv and i not in tied], int); X, Z = V[fr, 0], dz[fr]; k = np.arccosh((X + 1j * Z + 1e-12j) / w); nu = np.where(Z >= 0, np.abs(k.imag), -np.abs(k.imag)); s.ray = (1 - np.abs(nu) / math.pi, Z >= 0)
+        q = s._on(V[mo['rings'][-2][0]][:, [0, 2]] - [0, cz]); d = np.stack([X, Z], 1) - q; L = np.linalg.norm(d, axis=1) + 1e-12; d /= L[:, None]; lo, hi = np.zeros(len(fr)), np.full(len(fr), 3 * U)
+        for _ in range(40): m = (lo + hi) / 2; P = q + d * m[:, None]; inn = (P[:, 0] / ax(P[:, 1])[0]) ** 2 + (P[:, 1] / ax(P[:, 1])[1]) ** 2 < 1; lo, hi = np.where(inn, m, lo), np.where(inn, hi, m)
+        s.end = q + d * lo[:, None] + [0, cz]; s.rho = np.clip(L / np.maximum(lo, 1e-9), 0, 1)
+        t = ss((cz + .05 * U - V[:, 2]) / (cz + .05 * U - s.chin)); s.jawf = t * ss((1.8 * U - np.abs(V[:, 0])) / (1.45 * U)) * (V[:, 2] < cz + .05 * U)      # the chin, and what goes down with it
+    def _on(s, ring):
+        """Points of a ring round the mouth (one a loop vertex) where the skin's rays begin."""
+        sa, up = s.ray; out = np.zeros((len(sa), 2))
+        for side in (True, False):
+            m = s.up == side; c = (s.sa < 1e-9) | (s.sa > 1 - 1e-9); m = m | c; o = np.argsort(s.sa[m]); g = up == side
+            for i in (0, 1): out[g, i] = np.interp(sa[g], s.sa[m][o], ring[m][o][:, i])
+        return out
+    def _jaw(s, Q): return ss((s.mouth[0] + .05 * s.U - Q[:, 1]) / (s.mouth[0] + .05 * s.U - s.chin)) * ss((1.8 * s.U - np.abs(Q[:, 0])) / (1.45 * s.U))
+    def _unjaw(s, Q, low):
+        """Where a point of her lowered jaw was before (the way back, found by stepping)."""
+        P = Q * 1.
+        for _ in range(12): P = Q + np.c_[0 * Q[:, 0], low * s._jaw(P)]
+        return P
+    def _mouth(s, name, amt=1.):
+        """Offsets (n, 3) of the face's vertices for a traced shape: the lip loop and its ink ring where the shape has them, the skin after them, the pocket behind; and the shapes of teeth, tongue and their ink lines into s.inner."""
+        T = s.shapes[name]; V, mo = s.F.v, s.m; F0 = s.front0; D = np.zeros_like(V); sa = s.sa; u = np.linspace(0, 1, len(T['upper'])); at = lambda P: np.stack([np.interp(sa, u, P[:, 0]), np.interp(sa, u, P[:, 1])], 1); loop = np.where(s.up[:, None], at(T['upper']), at(T['lower']))
+        if not T['open']: loop = loop + np.where(s.up, .0006, -.0006)[:, None] * s.U * [0, 1]
+        out = loop + s._out(loop) * s._ink(sa, .0225 if T['open'] else .0075, not T['open'])[:, None]; (R1, _), (R2, _) = mo['rings'][-2], mo['rings'][-1]; dep = lambda Q: np.where(np.isnan(y := drop(Q, *F0)), np.nanmean(y), y)
+        low = max(0., s.chin + .06 * s.U - out[:, 1].min()); s.low[name] = low; print(f'MOUTH {name}: chin down by {low * 1000:.1f}') if low > .001 else None; D[:, 2] = -low * s.jawf      # a mouth that opens past her chin takes the chin along
+        rest_ = lambda Q: s._unjaw(Q, low); jf = s._jaw
+        for r, Q in ((R1, out), (R2, loop)): D[r] = np.c_[Q[:, 0], dep(rest_(Q)), Q[:, 1]] - V[r]
+        fr = s.free; E_ = s.end - np.c_[0 * s.rho, low * jf(s.end)]; q_ = s._on(out); far = np.linalg.norm(q_ - s._on(V[R1][:, [0, 2]]), axis=1) / (.4 * s.U); rho = s.rho ** (1 / (1 + 1.5 * far)); Q = q_ * (1 - rho)[:, None] + E_ * rho[:, None]      # the wider it opens the more the skin near the lips gives way: the straight edges of a coarse face would cut across them
+        d = Q - V[fr][:, [0, 2]]; y = drop(rest_(Q), *F0); D[fr, 0], D[fr, 2] = d[:, 0], d[:, 1]; D[fr, 1] = np.where((np.hypot(d[:, 0], d[:, 1]) > 1e-6) & ~np.isnan(y), np.nan_to_num(y) - V[fr, 1], 0)
+        c = np.array([0, loop[:, 1].mean()]); yl = V[R2, 1] + D[R2, 1]
+        for r, dp, sc in mo['bag']: Q = c + (loop - c) * sc; D[r] = np.c_[Q[:, 0], yl + dp * s.U, Q[:, 1]] - V[r]
+        return D * amt
+    def _normal(s, Q):
+        """Outward directions along a closed outline."""
+        d = np.roll(Q, -1, 0) - np.roll(Q, 1, 0); n = np.stack([d[:, 1], -d[:, 0]], 1); n /= np.linalg.norm(n, axis=1)[:, None] + 1e-12; a = np.sum(Q[:, 0] * np.roll(Q[:, 1], -1) - np.roll(Q[:, 0], -1) * Q[:, 1]); return n if a > 0 else -n
+    def _strips(s, name):
+        """Teeth, tongue and the ink along them for a shape: rows of points behind the lips, left to right. Where a mouth shows none they lie hidden behind the lip."""
+        T = s.shapes[name] if name else None; cz, U = s.mouth[0], s.U; w = s.mouth[1]; n = 17; line = np.stack([np.linspace(-w, w, n), np.full(n, cz)], 1); up, lo = (T['upper'], T['lower']) if T else (line, line); z = lambda P, d: P + np.stack([0 * np.asarray(d) + 0 * P[:, 0], 0 * P[:, 0] + d], 1); hid = .035 * U; i = .0135 * U * s.line_w
+        op = 1. if T and T['open'] else 0.; ring = np.vstack([up, lo[::-1][1:-1]]); no = s._normal(ring) * hid * op; nu, nl = no[:n], np.vstack([no[:1], no[n:], no[n - 1:n]])[::-1]; nl[0], nl[-1] = no[0], no[n - 1]; up2, lo2 = up + nu, lo + nl; pull = lambda P: np.array([np.interp(i_, np.arange(n), P) for i_ in np.arange(n)])
+        te, lt = (pull(T['teeth']), pull(T['low'])) if T else (np.zeros(n), np.zeros(n)); on, on2 = (te > .016 * U) * 1., (lt > .016 * U) * 1.; e1, e2 = np.where(on[:, None] > 0, z(up, -te), up + nu * .5), np.where(on2[:, None] > 0, z(lo, lt), lo + nl * .5)
+        tg = T['tongue'] if T and T['tongue'] is not None else lo2; has = 1. if T and T['tongue'] is not None else 0.; nm = np.gradient(tg, axis=0); nm = np.stack([-nm[:, 1], nm[:, 0]], 1); nm /= np.linalg.norm(nm, axis=1)[:, None] + 1e-9
+        if not T or not T['open']:                                       # a closed mouth: they lie behind the lips, small and whole
+            c = (up + lo) / 2; r = lambda a, b, k=3: tuple(z(c, (a + (b - a) * j / (k - 1)) * U) for j in range(k)); return dict(teeth=(r(.05, .012), .035), teeth_low=(r(-.012, -.05), .042), tongue=(r(.02, -.045), .052), ink_a=(r(.012, .004, 2), .034), ink_b=(r(-.004, -.012, 2), .041), ink_c=(r(.034, .02, 2), .051))
+        return dict(teeth=((up2, (up2 + e1) / 2, e1), .035), teeth_low=((e2, (lo2 + e2) / 2, lo2), .042), tongue=((tg, tg * .5 + lo2 * .5, lo2), .052), ink_a=((e1, z(e1, -i * on)), .034), ink_b=((z(e2, i * on2), e2), .041), ink_c=((tg + nm * i * has, tg), .051))
 
     # ------------------------------------------------------------- everything after model.py
     def finish(s):
@@ -273,12 +337,12 @@ class Expr:
         s._opening(); F = s.F
         N = A([np.cross(F.v[q[1]] - F.v[q[0]], F.v[q[-1]] - F.v[q[0]]) for q in F.f])
         s.fs = -1. if N[A([F.v[q][:, 1].mean() for q in F.f]).argsort()[:max(1, len(F.f) // 4)], 1].mean() < 0 else 1.
-        if s.mouth: s._cut(); s._tongue()
-        s._keys(); s._decals(); s._paint()
+        if s.mouth: s.front0 = (F.v.copy(), tris(F.f)); s.shapes = s._shapes(); s.low = {}; s._cut(); s._relax(); s._inner()
+        s.face0 = (s.F.v.copy(), tris(s.F.f)); s._keys(); s._decals(); s._paint()
         if s.mouth: s._split()
         C = A([F.v[q].mean(0) for q in F.f]); s.hole = _inpoly(np.abs(C[:, 0]), C[:, 2], s.E) & (np.abs(C[:, 0]) > 0)
         inner = s.hole.copy()
-        return dict(sunk=s.sunk, hole=[int(i) for i in np.where(inner)[0]], keys=sorted({k for p in geom.PARTS.values() for k in getattr(p, 'keys', {})}), presets=list(PRESETS),
+        return dict(mouth=list(s.mouth) if s.mouth else None, unit=round(s.U, 5), sunk=s.sunk, hole=[int(i) for i in np.where(inner)[0]], keys=sorted({k for p in geom.PARTS.values() for k in getattr(p, 'keys', {})}), presets=s.all,
                     morph=sorted(p.name for p in s.lids), swap=sorted(p.name for p in s.decals),
                     cells=dict(eyecell=[c[0] for c in EYE_CELLS], mouthcell=[c[0] for c in MOUTH_CELLS] if s.mouth else []), grid=GRID)
 
@@ -293,9 +357,6 @@ class Expr:
         role = {p.name: r for r in ('upper', 'lower', 'crease') for p in _parts(s.pat[r])}
         bx = [np.abs(p.v[:, 0]) for p in brows]; b0, b1 = (min(b.min() for b in bx), max(b.max() for b in bx)) if bx else (0, 1)
         mo = s.m if s.mouth else None
-        if mo:                                                        # which side of the slit each moving face vertex is on
-            upv = V[:, 2] > mo['cz']; k = mo['k']
-            for ring, _ in mo['rings'] + mo['bag']: upv[ring] = s.up
         for p in geom.PARTS.values(): p.keys = {}
         s.mouthd = {}; s.y0 = {}; s.sunk = {}
         ep = [p for p in geom.PARTS.values() if p.mat == 'eye']; s.eyes = bool(ep)
@@ -303,7 +364,8 @@ class Expr:
             o = 0; VV, TT = [], []
             for p in ep: VV.append(p.v); TT.append(tris(p.f) + o); o += len(p.v)
             s.eyeV, s.eyeT = np.vstack(VV), np.vstack(TT)
-        for name, R in PRESETS.items():
+        ALL = {**PRESETS, **({n: dict(mouth=(n, 1.)) for n in s.shapes} if mo else {})}; s.all = list(ALL)
+        for name, R in ALL.items():
             sides = (R['side'],) if 'side' in R else (1, -1)
             def eyes(X, fn):
                 d = np.zeros(len(X))
@@ -345,13 +407,17 @@ class Expr:
                         for i in np.where(sk)[0][:3]: print(f'NOTE Expr: {name}: {p.name} point ({p.v[i, 0]:.4f}, {p.v[i, 2]:.4f}) ends behind the skin')
             if 'brow' in R:
                 for p in brows:
-                    d = np.zeros_like(p.v); d[:, 2] = eyes(p.v, lambda X, sd: s._brow(R['brow'], X[:, 0] * sd, b0, b1)); p.keys[name] = d
-            if 'mouth' in R and mo:
-                d = s._mouth(R['mouth'], V, upv); d[~(np.hypot(V[:, 0] / (3.2 * mo['w']), (V[:, 2] - mo['cz']) / (3.6 * mo['w'])) < 1)] = 0
-                bot = int(np.argmin(np.where(~s.up, np.abs(np.cos(mo['th'])), 9)))
-                for f_, (ring, dpt) in zip((.9, .7, .5), mo['bag']): d[ring] = s._mouth(R['mouth'], s.F.v[mo['rings'][-1][0]], s.up) * f_
-                F.keys[name] = F.keys.get(name, np.zeros_like(V)) + d; s.mouthd[name] = d
-                if 'tongue' in geom.PARTS: geom.PARTS['tongue'].keys[name] = np.tile(d[mo['rings'][-1][0][bot]] * .6, (len(geom.PARTS['tongue'].v), 1))
+                    t_ = lambda X, sd: np.clip((X[:, 0] * sd - b0) / max(b1 - b0, 1e-9), 0, 1); d = np.zeros_like(p.v); d[:, 2] = eyes(p.v, lambda X, sd: s._brow(R['brow'], X[:, 0] * sd, b0, b1)); d[:, 0] = eyes(p.v, lambda X, sd: -sd * .16 * s.hm * (1 - t_(X, sd)) if R['brow'] == 'knit' else 0 * X[:, 0])
+                    y0_ = front(p.v[:, [0, 2]], *s.face0, .1 * s.hm); y1_ = front((p.v + d)[:, [0, 2]], *s.face0, .1 * s.hm); d[:, 1] = np.where(np.isnan(y0_) | np.isnan(y1_), 0, y1_ - y0_); p.keys[name] = d      # along the skin of her brow
+            if 'mouth' in R and mo and R['mouth'][0] in s.shapes:
+                n_, amt = R['mouth']; d = s._mouth(n_, amt); F.keys[name] = F.keys.get(name, np.zeros_like(V)) + d; s.mouthd[name] = d; P0, P1 = s._strips(None), s._strips(n_)
+                for q, (rows, dp) in P1.items():
+                    X1 = np.vstack([np.c_[r[:, 0], s._deep(r, dp, s.low.get(n_, 0.)), r[:, 1]] for r in rows]); s.strip[q].keys[name] = (X1 - s.strip[q].v) * amt
+            if 'shrink' in R:
+                for p in irs:
+                    pl = geom.PARTS.get(getattr(p, 'on', '') or other_plate(p.name)); c_ = (p.v.max(0) + p.v.min(0)) / 2; X = p.v + (c_ - p.v) * (1 - R['shrink']); X[:, 1] = p.v[:, 1]
+                    if pl is not None: y = front(X[:, [0, 2]], pl.v, tris(pl.f), 2.5 * getattr(p, 'h', .002)); X[:, 1] = np.where(np.isnan(y), p.v[:, 1], y) - 2 * getattr(p, 'lift', .001)      # a small disc on a bent plate: its whole face in front
+                    p.keys[name] = X - p.v
             if 'look' in R:
                 for p in irs:
                     pl = geom.PARTS.get(getattr(p, 'on', '') or other_plate(p.name))
@@ -368,7 +434,7 @@ class Expr:
         at the mouth texture's finer texel, and the drawn line) and mouth_in, the pocket behind the lip loop in one colour,
         so the colour changes exactly at the opening's edge and no skin shows inside it."""
         F = s.F; nk = s.nlips; inner = s.m['inner']; n = len(F.f); V, UV, K, MD, FF = F.v, F.uv, F.keys, s.mouthd, F.f
-        groups = [(None, list(range(nk))), ('mouth_lips', [i for i in range(nk, n) if i not in inner]), ('mouth_in', sorted(inner))]
+        ink = s.m['ink']; groups = [(None, list(range(nk))), ('mouth_lips', [i for i in range(nk, n) if i not in inner and i not in ink]), ('mouth_ink', sorted(ink)), ('mouth_in', sorted(inner))]
         for name, idx in groups:
             used = sorted({v for i in idx for v in FF[i]}); mp = np.full(len(V), -1); mp[used] = np.arange(len(used))
             f = [[int(mp[v]) for v in FF[i]] for i in idx]; keys = {k: d[used] for k, d in K.items()}; md = {k: d[used] for k, d in MD.items()}
@@ -376,16 +442,15 @@ class Expr:
             p = geom.Part(name, V[used], f, UV[used], 'mouth', sym=name, texel=1.0)
             p.keys = {k: d for k, d in keys.items() if np.abs(d).max() > 1e-7}; p.mouthd = md
             if name == 'mouth_lips': p.paint_as = F.name
-        s.mouthp = [geom.PARTS['mouth_lips'], geom.PARTS['mouth_in']]
+        s.mouthp = [geom.PARTS[q] for q in ('mouth_lips', 'mouth_ink', 'mouth_in')] + list(s.strip.values())
 
-    def _tongue(s):
-        mo = s.m; w, cz = mo['w'], mo['cz']; y0 = mo['lipy'].mean(); n = (5, 3); V, F, UV = [], [], []   # on the pocket's floor, never below it (it showed through the chin)
-        for i in range(n[1] + 1):
-            for j in range(n[0] + 1):
-                u, v = j / n[0] * 2 - 1, i / n[1]; V.append((u * .6 * w, y0 + (.35 + .27 * v) * w, cz - (.27 - .08 * (1 - u * u) + .02 * v) * w)); UV.append((u * w, v * w))
-        for i in range(n[1]):
-            for j in range(n[0]): a = i * (n[0] + 1) + j; F.append([a, a + 1, a + n[0] + 2, a + n[0] + 1])
-        p = geom.Part('tongue', V, F, UV, 'mouth', texel=1.0, kind='decal'); p.sym = 'tongue'; return geom._front(p)
+    def _deep(s, P, d, low=0.): y = drop(s._unjaw(P, low), *s.front0); return np.where(np.isnan(y), np.nanmean(y), y) + d * s.U
+    def _inner(s):
+        """Teeth, tongue and their ink lines: strips behind the lips, folded away behind the closed mouth's line."""
+        s.strip = {}
+        for q, (rows, dp) in s._strips(None).items():
+            n = len(rows[0]); V = np.vstack([np.c_[r[:, 0], (lambda y: (y + y[::-1]) / 2)(s._deep(r, dp)), r[:, 1]] for r in rows]); F = [[(a + 1) * n + j, (a + 1) * n + j + 1, a * n + j + 1, a * n + j] for a in range(len(rows) - 1) for j in range(n - 1)]      # facing the viewer: folded flat at rest, nothing else can tell
+            p = geom.Part(q, V, F, np.stack([np.tile(np.linspace(0, 1, n), len(rows)), np.repeat(np.linspace(0, 1, len(rows)), n)], 1) * .004, 'mouth', texel=1.0, kind='decal'); p.sym = q; p.thin = True; s.strip[q] = p; p.keys = {}
 
     # ------------------------------------------------------------- the swap face: decals whose cells are baked later
     def _decal(s, name, mat, box, surf, nx, nz):
@@ -404,21 +469,16 @@ class Expr:
         closed = F.v + F.keys.get('blink', 0 * F.v); s.decals.append(s._decal('eyecell.L', 'eyecell', box, (closed, T), 16, 11)); s.edge = {'eyecell': m}; s.decals.append(s.decals[0].mirror())
         if s.mouth:
             mo = s.m; D = np.zeros(len(F.v), bool)
-            for n in ('aa', 'ih', 'ou', 'ee', 'oh', 'happy', 'sad'): D |= np.abs(s.mouthd.get(n, 0 * F.v)).max(1) > 2e-5
+            for n in {c[1] for c in MOUTH_CELLS if c[1]}: D |= np.abs(s.mouthd.get(n, 0 * F.v)).max(1) > 2e-5
             P = F.v[D]; m = .15 * mo['w']; x1 = np.abs(P[:, 0]).max() + m if len(P) else 1.9 * mo['w']
             s.edge['mouthcell'] = m; box = (-x1, P[:, 2].min() - m if len(P) else mo['cz'] - 1.5 * mo['w'], x1, P[:, 2].max() + m if len(P) else mo['cz'] + mo['w'])
-            d = s._decal('mouthcell', 'mouthcell', box, (F.v, T), 8, 6); d.sym = 'mouthcell'; s.decals.append(d)
-            G = d.v.reshape(7, 9, 3); G[..., 1] = (G[..., 1] + G[:, ::-1, 1]) / 2; d.v = G.reshape(-1, 3)
+            d = s._decal('mouthcell', 'mouthcell', box, (F.v, T), 18, 14); d.sym = 'mouthcell'; s.decals.append(d); ys = front(d.v[:, [0, 2]], F.v, T, .6 * (box[2] - box[0]) / 18); d.v[:, 1] = np.where(np.isnan(ys), d.v[:, 1], ys - s.lift)      # in front of every facet under it
+            G = d.v.reshape(15, 19, 3); G[..., 1] = (G[..., 1] + G[:, ::-1, 1]) / 2; d.v = G.reshape(-1, 3)
 
     def _paint(s):
         if not s.mouth: return
-        mo = s.m; w = mo['w']; c = s.col; px = .00012                    # about one texel of the mouth texture
-        L = s.F.v[mo['rings'][-1][0]][:, [0, 2]]; a, b = L, np.roll(L, -1, 0)
-        def f(P, N, C):                                                # the drawn line: an even band round the lip loop, corners too; it opens with the lips
-            Q = P[:, None, [0, 2]]; ab = b - a; t = np.clip(((Q - a) * ab).sum(2) / ((ab * ab).sum(1) + 1e-18), 0, 1)
-            d = np.linalg.norm(Q - (a + t[..., None] * ab), axis=2).min(1)
-            paint._blend(C, np.clip(.5 - (d - s.line_w / 2 * w) / px, 0, 1), paint._c(c['line']))
-        paint._add('mouth_lips', f); paint.fill('mouth_in', c['inside']); paint.fill('tongue', c['tongue'])
+        c = s.col
+        for q, k in (('mouth_ink', 'line'), ('mouth_in', 'inside'), ('tongue', 'tongue'), ('teeth', 'teeth'), ('teeth_low', 'teeth'), ('ink_a', 'line'), ('ink_b', 'line'), ('ink_c', 'line')): paint.fill(q, c[k])
 
     # ------------------------------------------------------------- after the textures: the cells
     def bake(s, tex, px0=4200):
@@ -427,7 +487,7 @@ class Expr:
             if d.name.endswith('.R'): continue
             cells = EYE_CELLS if d.mat == 'eyecell' else MOUTH_CELLS; x0, z0, x1, z1 = d.box; px = px0
             W = max(32, int((x1 - x0) * px)); H = max(32, int((z1 - z0) * px))
-            src = [s.F] + (s.lids if d.mat == 'eyecell' else s.mouthp + [geom.PARTS['tongue']])
+            src = [s.F] + (s.lids if d.mat == 'eyecell' else s.mouthp)
             img = np.zeros((H * GRID[1], W * GRID[0], 4))
             for i, (nm, pre, amt) in enumerate(cells):
                 kd = lambda p: (p.mouthd.get(pre, 0 * p.v) if hasattr(p, 'mouthd') else p.keys.get(pre, 0 * p.v)) if d.mat == 'mouthcell' else p.keys.get(pre, 0 * p.v)

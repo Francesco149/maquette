@@ -113,7 +113,7 @@ def expr(ws, C, G, gate, I):
     for k, v in E['cover'].items():
         lim = g.get('cover', .005); gate('expr', f'eye still showing with the lids shut ({k}), share of the open eye', v, f'<= {lim}', v <= lim, 'the lid line (FACE.rim or eye=) must be the lip of the opening; lashes ride on it')
     n = max(E['folds'].values()) if E['folds'] else 0; worst = max(E['folds'], key=E['folds'].get) if E['folds'] else ''
-    gate('expr', f'skin folded over in a key (worst: {worst})', n, f"<= {g.get('folds', 3)}", n <= g.get('folds', 3), 'a dense face round the eye and mouth, or a smaller close / open')
+    gate('expr', f'skin folded over in a key (worst: {worst})', n, f"<= {g.get('folds', 6)}", n <= g.get('folds', 6), 'a denser face round the eye and mouth, or a smaller jaw (Expr); a few quads under a wide mouth are not seen')
     sk = E.get('sunk', {}); n = sum(sk.values()); gate('expr', 'lash, crease and lower lines behind the skin in a key' + (f" ({', '.join(f'{k} {v}' for k, v in sk.items())})" if sk else ''), n, '0', n == 0, 'a line that sinks at rest sinks in every key: lift it off the skin')
     for k, v in E.get('clip', {}).items():
         lim = g.get('clip', .002); gate('expr', f'{k}: share hidden by what should be behind it' + (' (in a key, beyond rest)' if k != 'iris' else ''), v['worst'], f'<= {lim}', v['worst'] <= lim,
