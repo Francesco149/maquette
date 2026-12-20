@@ -432,8 +432,8 @@ class Rig:
         return X[:, 0].min() < -.02 and X[:, 0].max() > .02 and s.J['hip.L'].z < X[:, 2].max() < s.J['neck.L' if 'neck.L' in s.J else 'neck'].z + .06 and X[:, 2].max() > s.J['shoulder.L'].z - .08
 
     def armholes(s, own=.33, cap=.9, amount=.87):
-        """A sleeve is sewn to its robe: both edges ride the collarbone together, the sleeve easing to the arm's own weights within `cap`,
-        the robe to the trunk's within `own` (arm lengths; swept on eight poses)."""
+        """A sleeve is sewn to its robe: both edges ride the collarbone together, the sleeve easing to the arm's own weights within `cap`
+        or where it ends (a short sleeve must leave with the arm, and the skin under it follows the sleeve), the robe to the trunk's within `own` (arm lengths; swept on eight poses)."""
         La = sum((s.bones[b][1] - s.bones[b][0]).length for b in ('leftUpperArm', 'leftLowerArm')); own, cap = own * La, cap * La
         from scipy.spatial import cKDTree
         trunk = [n for n, c in s.cls.items() if c == 'cloth' and s.on_trunk(s.V(n))]
@@ -442,7 +442,7 @@ class Rig:
             X = s.V(n); sd = side(s.sleeve[n]['side']); b = sd + 'Shoulder'; B_ = np.vstack([s.V(t) for t in trunk]); d, _ = cKDTree(B_).query(X); seam = X[d < .007]
             if len(seam) < 4: continue
             seam = seam[seam[:, 2] > np.percentile(seam[:, 2], 30)]; kd = cKDTree(seam)
-            for t, r in [(n, cap)] * (n not in s.sheets) + [(t, own) for t in trunk]:
+            for t, r in [(n, min(cap, float(kd.query(X)[0].max())))] * (n not in s.sheets) + [(t, own) for t in trunk]:
                 Y = s.V(t); f = np.clip(1 - kd.query(Y)[0] / r, 0, 1); f = f * f * (3 - 2 * f) * amount; names, W = s.weights[t]; names = list(names)
                 if b not in names: names.append(b); W = np.hstack([W, np.zeros((len(W), 1))])
                 W = W / (W.sum(1, keepdims=True) + 1e-12) * (1 - f)[:, None]; W[:, names.index(b)] += f; s.weights[t] = (names, W)
