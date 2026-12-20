@@ -226,13 +226,14 @@ def pose(C, c, t, v, pad, ask, info):
     aim = touches(C, c, K, t, v, pad) if K.own else {}                     # both arms as the clip turns them; now what they touch
     for sd, (nm, g) in C.SIDES.items():
         if sd in aim:
-            q = C.delta(nm + 'Hand').copy(); w, T = aim[sd]; push = Vector(); own = K.now.get(sd, 0.)
+            q = C.delta(nm + 'Hand').copy(); w, T = aim[sd]; push = Vector(); own = max(0., min(1., 2.2 * K.now.get(sd, 0.) - 1.2)); own = own * own * (3 - 2 * own)
             if own > .01:                                                  # and her arm as it hangs when she folds her hands, not as it hung on the other one
                 a0 = [C.delta(nm + b).copy() for b in ('UpperArm', 'LowerArm')]; C.set_limb('arm', sd, C.delta('upperChest') @ C.dir_of(43. + C.BODY['fold'][2], 24., g), 60., 40. * g); a1 = [C.delta(nm + b).copy() for b in ('UpperArm', 'LowerArm')]
                 for b, u0, u1 in zip(('UpperArm', 'LowerArm'), a0, a1): C.set_world(arm, nm + b, u0.slerp(u1 if u0.dot(u1) >= 0 else -u1, own)); upd()
-            f0 = C.delta(nm + 'LowerArm').copy(); T = C.wpos(nm + 'LowerArm', 'tail').lerp(T, w)      # on the way to a touch: the hand somewhere between, and an arm for that; two arms blended turn by turn may flip
+            f0 = C.delta(nm + 'LowerArm').copy(); T = C.wpos(nm + 'LowerArm', 'tail').lerp(T, w)      # on the way to a touch: the hand somewhere between, and an arm for that; two arms blended turn by turn may flip. The faintest touch is still the clip's own arm: solved for the same place it is rolled a little otherwise
+            on = max(0., min(1., (w - .01) / .3)); on = on * on * (3 - 2 * on)
             def to(ask=False):                                             # the hand stays turned as it was in the room, but goes a third of the way with a forearm that now comes from elsewhere
-                C.hand_to(c, sd, t, v, pad, ask, (1., T + push)); r = C.delta(nm + 'LowerArm') @ f0.inverted() @ q; C.set_world(arm, nm + 'Hand', q.slerp(r if q.dot(r) >= 0 else -r, .35)); upd()
+                C.hand_to(c, sd, t, v, pad, ask, (on, T + push)); r = C.delta(nm + 'LowerArm') @ f0.inverted() @ q; C.set_world(arm, nm + 'Hand', q.slerp(r if q.dot(r) >= 0 else -r, .35)); upd()
             to()
             if ask and w > .3:                                             # fingers held as the clip holds them may meet a rounder chin: the skin of the hand says how far off it stays
                 for _ in range(3):
