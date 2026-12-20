@@ -92,6 +92,18 @@ if BR:
         else: nb[n] = f(a[:, k]); nb[n.replace('Left', 'Right')] = f(b[:, k])
     for n, y in nb.items():
         if y.max() > .12: K[n] = y
+# and by their looks, as the eyes: a thin line in her hair is easily lost by a tracker. What differs from the hair round it counts (her fringe may hang a little elsewhere)
+if E.get('brows'):
+    BS = E['brows']; hp = lambda a: a - cv2.GaussianBlur(a, (0, 0), 9); rb = [hp(cv2.imread(f'{D}/eyes/{len(st) + k:03d}.png')[:G.shape[0], :G.shape[1]].astype(np.float32)) for k in range(len(BS))]; fb = [hp(U.at(t, G).astype(np.float32)) for t in range(T)]; QB = np.zeros((T, len(BS)))
+    for s in (1, -1):
+        a, b, c_, d_ = int((s * ex - .62 * unit - bx[0]) * S2), int((s * ex + .62 * unit - bx[0]) * S2), int((bx[3] - ez - 1.02 * unit) * S2), int((bx[3] - ez - .34 * unit) * S2); a, c_ = max(a, 5), max(c_, 9); b, d_ = min(b, W - 6), min(d_, H - 10)
+        for t in range(T):
+            for k, r in enumerate(rb): QB[t, k] += min(float(np.abs(fb[t][c_ + dy:d_ + dy, a + dx:b + dx] - r[c_:d_, a:b]).mean()) for dy in (-6, -3, 0, 3, 6) for dx in (-3, 0, 3))
+    kb = sorted({k for s in BS for k in s if k != 'happy'}); VK = np.array([[s.get(k, 0.) for k in kb] for s in BS]); V_, keep_ = VK, V_; pk_ = path(QB * 1.6); V_ = keep_; gain = (QB[:, 0] - QB[np.arange(T), pk_]) / np.maximum(QB[:, 0], 1e-6); w_ = gaussian_filter1d(np.clip((gain - .02) / .05, 0, 1), 1.5); Y = gaussian_filter1d(VK[pk_], 1., axis=0, mode='nearest')
+    if gain.max() > .05:
+        for k, n_ in enumerate(kb):
+            y = Y[:, k] * w_ + nb.get(n_, np.zeros(T)) * (1 - w_); K.pop(n_, None)
+            if y.max() > .12: K[n_] = y
 # ---- 30 a second
 n = round((T - 1) / U.fps * 30) + 1; x = np.arange(n) / 30 * U.fps; F = {k: np.interp(x, np.arange(T), v).round(3).tolist() for k, v in K.items()}; json.dump(dict(face=F, fps=30, mouth_error=[None if np.isnan(e) else round(float(e), 4) for e in err]), open(f'{D}/{film}.face.json', 'w')); say = lambda t: ', '.join(f'{k} {v[t]:.1f}' for k, v in sorted(F.items(), key=lambda q: -q[1][t]) if v[t] > .1) or 'at rest'
 print(f'{film}: ' + ', '.join(f'{k} up to {max(v):.1f}' for k, v in F.items())); last = None

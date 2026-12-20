@@ -11,9 +11,10 @@ keys = [k for o in bpy.data.objects if o.type == 'MESH' and o.data.shape_keys fo
 h, t = arm.data.bones['head'].head_local, arm.data.bones['head'].tail_local; R = (t - h).length / 2; c = (h + t) / 2; ir = bpy.data.objects.get('iris.L'); ez = sum(v.co.z for v in ir.data.vertices) / len(ir.data.vertices) if ir else c.z - .3 * R; box = [-.95 * R, .95 * R, ez - .62 * R, ez + .5 * R]; S = 1000
 lids = [{'happy': .17}] + [{k: v} for k in ('eyeHalf', 'eyeAngry', 'eyeSad', 'eyeFlat', 'eyeWide', 'eyeShock') for v in (.5, 1.)]; look = [{}] + [{k: .8} for k in ('lookLeft', 'lookRight', 'lookUp', 'lookDown')]
 D = [{**l, **g} for l in lids for g in (look if 'happy' in l or 1. in l.values() and not {'eyeShock', 'eyeWide'} & set(l) else [{}])] + [{**l, 'irisSmall': v} for l in ({'happy': .17}, {'eyeWide': 1.}, {'eyeShock': 1.}, {'eyeShock': .6}) for v in (.5, 1.)] + [{'blink': v} for v in (.3, .55, .8, 1.)] + [{'eyeJoy': v} for v in (.4, .7, 1.)] + [{'eyeJoy': .5, 'blink': .5}]
-D = [d for d in D if set(d) <= have]; shots.mode('tex'); sc.render.film_transparent = False; sc.world = sc.world or bpy.data.worlds.new('w'); sc.world.color = (.62, .68, .72)
+BR = [{'happy': .17, **b} for b in [{}] + [{k: v} for k in ('browAngry', 'browSad') for v in (.4, .7, 1.)] + [{k + 'Left': v, k + 'Right': v} for k in ('browUp', 'browDown') for v in (.5, 1.)] + [{'browAngry': 1., 'browDownLeft': v, 'browDownRight': v} for v in (.4, .8)] + [{'browSad': 1., 'browUpLeft': .5, 'browUpRight': .5}, {'browSad': .7, 'browDownLeft': .5, 'browDownRight': .5}]]
+D = [d for d in D if set(d) <= have]; n_eyes = len(D); D += [d for d in BR if set(d) <= have]; shots.mode('tex'); sc.render.film_transparent = False; sc.world = sc.world or bpy.data.worlds.new('w'); sc.world.color = (.62, .68, .72)
 W, H = round((box[1] - box[0]) * S), round((box[3] - box[2]) * S); shots.camera([0, 0], 100, [(box[0] + box[1]) / 2, 0, (box[2] + box[3]) / 2, max(W, H) / S]); sc.render.resolution_x, sc.render.resolution_y = W, H
 for i, d in enumerate(D):
     for k in keys: k.value = d.get(k.name, 0.)
     sc.render.filepath = f'{OUT}/{i:03d}.png'; bpy.ops.render.render(write_still=True)
-json.dump(dict(box=box, S=S, size=[W, H], states=D), open(WS + '/out/film/eyes.json', 'w')); print('EYES', len(D)); sys.stdout.flush(); os._exit(0)
+json.dump(dict(box=box, S=S, size=[W, H], states=D[:n_eyes], brows=D[n_eyes:]), open(WS + '/out/film/eyes.json', 'w')); print('EYES', len(D)); sys.stdout.flush(); os._exit(0)
