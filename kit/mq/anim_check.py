@@ -4,7 +4,8 @@ Writes out/anim/CLIP.md (each fault with frames and place; mq.sh joins them into
   out/look_anim_<clip>.jpg   12 frames, 3/4, front and side
   out/look_trail_<clip>.jpg  onion skin and the paths of head, hands, hips and toes: spacing and arcs
   out/look_worst_<clip>.jpg  close-ups of the worst frames, red dots where something is wrong
-  out/anim/<clip>/           every frame, 3/4, front and side, for the video (mq.sh makes out/anim/<clip>.mp4)
+  out/look_flicker_<clip>.jpg  the moments where something changes most from one frame to the next, five frames in a row each (flicker.py)
+  out/anim/<clip>/           every frame, 3/4, front and side, and close to from both sides, for the videos (mq.sh makes out/anim/<clip>.mp4 and <clip>_close.mp4)
 The checks:
   seen      the legs a skirt hides at rest (2.5 cm in from its edges) must not come into sight: rays from it to eight cameras
             round her in every frame, so a crossing nobody can see is no fault and one seen only from dead ahead is
@@ -19,6 +20,7 @@ The checks:
   floor     no cloth goes into the ground (6 mm): a hem in a crouch spreads or bunches
   pops      no bone turns much faster in one frame than its usual pace (14 deg; a leg 26 while its foot is off the ground), no sleeve's corner jerks; a loop's last
             frame meets its first
+  flicker   nothing takes another shape, shows another side or flashes up for a frame or two (flicker.py; out/look_flicker_<clip>.jpg: five frames in a row round the worst moments)
   stretch   edges stretch at most 2.6x (worst 0.5%) in any frame; a hanging sleeve 3.1x (its bag gathers and opens at the elbow); a skirt 3.2x (its columns part over the legs;
             4.2x where it spreads on the floor)
 Notes (not gates, for judging life): head lag behind the hips, how much the body moves, still stretches."""
@@ -28,7 +30,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from bpy_extras.object_utils import world_to_camera_view
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
-from mq import shots
+from mq import shots, flicker
 import mq.clip as C
 
 A = sys.argv[sys.argv.index('--') + 1:]; WS = os.path.abspath(A[0]); DRAW = [int(x) for x in A[A.index('--draw') + 1].split('/')] if '--draw' in A else None
@@ -448,8 +450,8 @@ def draw():
         for f in [f for f in range(1, n + 1) if f % DRAW[1] == DRAW[0]]:
             sc.frame_set(f); bpy.context.view_layer.update(); c = Vector(J['data'][f - 1]['root']); c = Vector((c.x, c.y, .5))
             for v, a in VIEW3.items(): render(f'{OUT}/anim/{name}/{v}_{f:04d}.png', a, 520, c)
-            if f in {round(1 + i * (n - 1) / 11) for i in range(12)}:
-                for v, a in CLOSE.items(): render(f'{OUT}/anim/{name}/{v}_{f:04d}.png', a, 520, Vector((c.x, c.y, J['data'][f - 1]['root'][2] + .11)), .66)
+            for v, a in CLOSE.items():                                  # close to: both sides in every frame (CLIP_close.mp4: what flickers is small), dead ahead for the sheet
+                if v != 'e' or f in {round(1 + i * (n - 1) / 11) for i in range(12)}: render(f'{OUT}/anim/{name}/{v}_{f:04d}.png', a, 520, Vector((c.x, c.y, J['data'][f - 1]['root'][2] + .11)), .66)
 
 CLOTH = {}
 def drawn(p, d, part, skip=8):
@@ -470,7 +472,7 @@ def see_through():
     for n, sh in TUBES.items():
         o = bpy.data.objects[n]; m = sh['cloth']; V = np.array(posed(o)[0])[:m]
         if n not in CLOTH: CLOTH[n] = C.sleeve.Cloth(np.array([v.co for v in o.data.vertices])[:m], [list(f) for f in sh['quads']], np.array(sh['pins'], int))
-        K = CLOTH[n]; fc = V[K.F].mean(1); fn = C.sleeve.nrm(np.cross(V[K.F[:, 2]] - V[K.F[:, 0]], V[K.F[:, 3]] - V[K.F[:, 1]])); deep = K.along[K.F].min(1); bad = []
+        K = CLOTH[n]; fc = V[K.F].mean(1); fn = C.sleeve.nrm(np.cross(V[K.F[:, 2]] - V[K.F[:, 0]], V[K.F[:, 3]] - V[K.F[:, 1]])); deep = K.along[K.F].min(1); pit = C.sleeve.DEEP * np.percentile(K.along, 98); bad = []
         for d in dirs:
             look = fn @ np.array(d); one = []
             for i in np.flatnonzero((np.abs(look) > .3) & (deep > .02)):
@@ -479,7 +481,7 @@ def see_through():
                     if s_ is None or not (s_[0] == n or cls.get(s_[0]) == 'skin'):
                         h = SEEN['t'].ray_cast(Vector(fc[i]) + d * .0004, d, 3.)          # in front of it nothing else, or it does not matter
                         if h[0] is None: one.append(Vector(fc[i]))
-                elif s_ and s_[0] == n and min(bpy.data.objects[n].data.polygons[s_[1]].vertices) >= m:      # its face: if lining shows here, it must not be this wall's own
+                elif s_ and s_[0] == n and deep[i] > pit and min(bpy.data.objects[n].data.polygons[s_[1]].vertices) >= m:      # its face: if lining shows here, it must not be this wall's own (by the armhole it is painted like the cloth: sleeve.DEEP)
                     h = SEEN['t'].ray_cast(Vector(fc[i]) + d * 3., -d, 6.); q = np.array(h[0]) if h[0] is not None else fc[i]
                     if np.linalg.norm(q - fc[i]) < .006: one.append(Vector(fc[i]))
             if len(one) >= 6: bad += one                                # a hole one sees is several faces wide from one place; a single one is a silhouette
@@ -497,7 +499,7 @@ def run():
     cov = coverage(); hidden_at_rest(); in_sleeve(); hidden_edges(); lining_edges(); base = arm_verts(); deep_in(True); report = []; gates = {}
     for name, J in AJ.items():
         if WANT and name not in WANT: continue
-        use(name); n = J['frames'] + (0 if J['loop'] else 1); D = J['data']; os.makedirs(f'{OUT}/anim/{name}', exist_ok=True)
+        use(name); FL = flicker.Flicker(sys.modules['__main__']); n = J['frames'] + (0 if J['loop'] else 1); D = J['data']; os.makedirs(f'{OUT}/anim/{name}', exist_ok=True)
         faults, notes = motion_checks(name, J); per = {}; worst = []; tips = []
         for f in range(1, n + 1):
             sc.frame_set(f); bpy.context.view_layer.update(); pts = []
@@ -520,6 +522,7 @@ def run():
             for part, r in st.items():
                 sk_ = cls.get(part) == 'skirt'; lim = (3.1 if part in (info.get('sheets') or {}) else 2.6) if not sk_ else 4.2 if posed(bpy.data.objects[part])[0][:, 2].min() < .02 else 3.2      # a skirt parts over the legs, and spreads where it lies on the floor
                 if r > lim: per.setdefault(('stretch', part), []).append((f, r))   # a skirt on columns: 3.2
+            FL.look()
             tips.append([[list(Vector(posed(bpy.data.objects[n_])[0][i_]) - P['upperChest'].head) for i_ in sh['watch']] + [list(P[sh['side'] + 'LowerArm'].tail - P['upperChest'].head)] for n_, sh in (info.get('sheets') or {}).items()])
             worst.append((len(pts), f, pts))
             c = Vector(D[f - 1]['root']); c = Vector((c.x, c.y, .5))
@@ -529,6 +532,7 @@ def run():
                 over = np.where((ac[:, q_] > 22) & (ac[:, q_] > 2.2 * hand[:, q_]) & (ac[:, q_] > 5 * ty[q_]), ac[:, q_], 0); i, k = np.unravel_index(int(over.argmax()), over.shape)
                 if over[i, k] > 0: faults.append(('pops', f'{name}: {p_} jerks between frames {i + 1} and {(i + 2) % n + 1} ({over[i, k]:.0f} mm a frame faster; usually {ty[q_, k]:.0f})', [i + 1]))
             notes.append('sleeves change pace by at most ' + ', '.join(f'{ac[:, q_].max():.0f} mm a frame ({p_}; the hand {hand[:, q_].max():.0f})' for q_, p_ in enumerate(info['sheets'])))
+        ff, fn, moments = FL.judge(J['loop']); faults += [('flicker', f'{name}: {t}', fr) for t, fr in ff]; notes += fn
         for (k, part), fr in per.items():
             if k == 'covered': faults.append(('covered', f'{name}: {part} shows through what covers it at rest, frames {fr[0]}-{fr[-1]} ({len(fr)} frames)', fr))
             if k == 'seen': faults.append(('seen', f'{name}: {part} (0 front, 90 her left) shows though it is hidden at rest, frames {fr[0][0]}-{fr[-1][0]} ({len(fr)} frames), most at {max(fr, key=lambda x: x[1])[0]} ({max(p for _, p in fr):.0f} mm2)', [x for x, _ in fr]))
@@ -539,7 +543,7 @@ def run():
             if k == 'hang' and len(fr) > 10: faults.append(('hang', f'{name}: {part} does not hang, frames {fr[0][0]}-{fr[-1][0]} ({len(fr)} frames), up to {max(x[1] for x in fr):.0f} deg off straight down', [x[0] for x in fr]))
             if k == 'inside': faults.append(('inside', f'{name}: {part} goes into the body or head, frames {fr[0][0]}-{fr[-1][0]}, up to {max(p for _, p in fr) * 1000:.0f} mm', [x for x, _ in fr]))
             if k == 'stretch': faults.append(('stretch', f'{name}: {part} stretches {max(r for _, r in fr):.1f}x, frames {fr[0][0]}-{fr[-1][0]}', [x for x, _ in fr]))
-        gates[name] = {k: sum(1 for f in faults if f[0] == k) == 0 for k in ('seen', 'covered', 'sleeve', 'lining', 'through', 'hang', 'inside', 'feet', 'floor', 'pops', 'stretch')}
+        gates[name] = {k: sum(1 for f in faults if f[0] == k) == 0 for k in ('seen', 'covered', 'sleeve', 'lining', 'through', 'hang', 'inside', 'feet', 'floor', 'pops', 'flicker', 'stretch')}
         report += [f'## {name} ({J["frames"]} frames{", loop" if J["loop"] else ""})', ''] + [f'- FAIL {k}: {m}' for k, m, _ in faults] + [f'- note: {m}' for m in notes] + ['']
         worst.sort(key=lambda w: -w[0]); shots_w = []
         for k, (cnt, f, pts) in enumerate(worst[:3]):
@@ -549,6 +553,7 @@ def run():
                 pth = f'{OUT}/anim/w_{name}_{f:04d}_{v[0]}.png'; render(pth, v, 520, c, .32); shots_w.append(pth)
             for o in mk: bpy.data.objects.remove(o)
         if shots_w: shots.sheet(f'{OUT}/look_worst_{name}.jpg', shots_w, cols=3, size='420x420', bg='#454f5c'); [os.remove(p) for p in shots_w]
+        FL.sheet(name, moments)
         print(f'CHECKED {name}: ' + ', '.join(f'{k} {"ok" if v else "FAIL"}' for k, v in gates[name].items()))
     n_ = '+'.join(gates); open(f'{OUT}/anim/{n_}.md', 'w').write('\n'.join(report) + '\n'); json.dump(gates, open(f'{OUT}/anim/{n_}.gates.json', 'w'), indent=1)
 

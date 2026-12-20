@@ -10,6 +10,7 @@ if [ $# -ge 3 ]; then a=$(python3 -c "print(round($2*$FPS))"); b=$(python3 -c "p
 else FR=$(python3 -c "n=$N; k=min(12,n); print(' '.join(str(round(i*(n-1)/max(1,k-1))) for i in range(k)))"); fi
 L=()
 for f in $FR; do p="$T/f_$(printf %04d "$f").png"; ffmpeg -v error -y -i "$V" -vf "select=eq(n\,$f)" -frames:v 1 "$p"; L+=("frame $((f + 1))=$p"); done
-uv run -q --script "$H/sheet.py" "$T/sheet.png" --cols 2 --size 900x300 --gap 3 --font 18 --bg '#2a2f36' "${L[@]}"
+SZ=900x300; CO=2; case "$V" in *_close.mp4) SZ=760x380; CO=3;; esac      # two close views beside each other
+uv run -q --script "$H/sheet.py" "$T/sheet.png" --cols $CO --size $SZ --gap 3 --font 18 --bg '#2a2f36' "${L[@]}"
 [ -n "${MQ_SHEET:-}" ] && cp "$T/sheet.png" "$MQ_SHEET"
 W=${W:-1600} bash "$H/look.sh" "$T/sheet.png"

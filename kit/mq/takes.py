@@ -5,7 +5,7 @@ import json, os, re, sys
 clip, last = sys.argv[1], 'last' in sys.argv[2:]; R = json.load(open('out/rig.json')).get('sheets') or {}; tf = f'out/anim/{clip}.takes.json'; J = json.load(open(tf)) if os.path.exists(tf) else dict(now={}, seen={})
 bad = {p: 0 for p in R}
 for l in open(f'out/anim/{clip}.md'):
-    m = re.match(r'- FAIL (sleeve|lining|through|hang|pops|stretch): (.*)', l)
+    m = re.match(r'- FAIL (sleeve|lining|through|hang|pops|flicker|stretch): (.*)', l)
     if m:
         for p in R:
             if p in m[2]: n = re.search(r'\((\d+) frames\)', m[2]); bad[p] += int(n[1]) if n else 3

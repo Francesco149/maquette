@@ -22,9 +22,10 @@ Every call re-reads your whole context: at 120k tokens that is 25 seconds before
 | Command | What |
 |---|---|
 | `./mq.sh anim CLIP --fast` | 20 s (a minute or two with wide sleeves): bake the clip and run every check; prints FAIL lines with frames, and notes |
-| `./mq.sh anim CLIP` | 1 min: the same, and the pictures: `out/look_anim_CLIP.jpg` (12 frames; 3/4, front, side, then close up from both sides and dead ahead: look at the sleeves and hands there), `out/look_trail_CLIP.jpg` (paths), `out/look_worst_CLIP.jpg`, `out/anim/CLIP.mp4` |
+| `./mq.sh anim CLIP` | 1 min: the same, and the pictures: `out/look_anim_CLIP.jpg` (12 frames; 3/4, front, side, then close up from both sides and dead ahead: look at the sleeves and hands there), `out/look_trail_CLIP.jpg` (paths), `out/look_worst_CLIP.jpg`, `out/anim/CLIP.mp4`, `CLIP_close.mp4` |
+| (both) | `out/look_flicker_CLIP.jpg`: the moments where cloth, hair or a patch of colour changes most from one frame to the next: five frames in a row each, close to, the place ringed (red: a fault), then the middle three over each other in red, green and blue (a broad fringe is a jump). **Look at it every time**: a flicker of one frame is the first thing a player sees and on no other sheet |
 | `./mq.sh lab [FILE]` | 10 s: many candidate poses in one picture, from a frame of a clip. The file (default `lab.py`): `BASE = ('walk', 12)`, `TRY = {'name': {'armL.out': 40, ...}, ...}`, optional `FOCUS = [x, y, z, width]`, `VIEWS` |
-| `./mq.sh watch CLIP [START END]` | the clip as ONE picture (3/4, front, side in each cell): 12 frames spread over it, or every frame from START to END seconds (at most 12). Never attach video frames one by one |
+| `./mq.sh watch CLIP [START END]` | the clip as ONE picture (3/4, front, side in each cell): 12 frames spread over it, or every frame from START to END seconds (at most 12). `watch CLIP close START END`: the same close to, from both sides, for sleeves and hair. Never attach video frames one by one |
 | `./mq.sh look FILE...` | still pictures at a size you can read: shown to you, or a path to open with your own picture tool |
 | `./mq.sh anim` | every clip side by side, then `out/anim.glb` |
 | `./mq.sh review-anim` | a fresh pair of eyes. Once, when you are done |
@@ -103,7 +104,7 @@ share the world frame) toward one bone; `smooth` blurs a part's weights. Run `./
   fault with is taken again by itself, up to five times (`out/anim/CLIP.takes.json`). If it still fails, the arm asks too much of it: give it room (a few degrees more `out`), or a frame or two more for
   the move. Heavier, lighter, stiller cloth: `RIG = dict(cloth=dict(grav=9.8, air=14, drag=1.6))`, then `./mq.sh rig`.
 - **The arms.** They hang as close as her clothes let them (`BODY['hang']`); arms held off the body all the time read as a doll. A hand that
-  rests must rest ON something (`moves.on_sash`, `hand_ik` to a bone), never hover. They are short: a hand reaches her cheek only with the elbow out and up.
+  rests must rest ON something (`moves.fold`, `hand_ik` to a bone), never hover; in an idle the arms are at rest and head, eyes and breath do the acting (a hand held up reads as a pose). They are short: a hand reaches her cheek only with the elbow out and up.
 - **Contacts.** Feet are planned (`plant`), not keyed: never tune leg angles to make a foot stand still.
 - **Appeal.** Asymmetry, a slight head tilt in holds, the face playing along (`face.happy` in a cheerful walk, blinks).
 

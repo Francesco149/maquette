@@ -1,0 +1,149 @@
+"""What changes for a frame or two and back: the faults one sees at once in motion and never on a sheet of twelve frames. anim_check.py calls it for every clip (gate `flicker`).
+  snap   cloth or hair that changes its pace from one frame to the next by far more than what carries it does: it takes another shape in one frame. Measured on the mesh, against the
+         same points were they stiff on that bone, or on the trunk.
+  tone   the same for the way its surface faces: in any light a patch flashes
+  flash  a patch of colour (cloth, lining, skin, skirt, the air behind) seen for one or two frames and neither before nor after near that place. Measured on flat pictures from four sides.
+out/look_flicker_CLIP.jpg: the worst moments, flagged or not, one a row: five frames in a row, close to, the place ringed (red: a fault; grey: the steadiest clip has a worst moment too)
+with its score against the limit; then the middle three laid over each other in red, green and blue: what is steady or moves evenly keeps thin, even fringes, what jumps shows a broad one."""""
+import math, os
+import numpy as np
+from mq import deps
+import bpy
+from mathutils import Vector
+
+VIEWS = {'q': (35, 8), 'f': (0, 5), 's': (90, 0), 'r': (-60, 8)}; RES = 440; WIDE = 1.15          # 383 pixels a body height
+SNAP = dict(sleeve=9., hair=15., skirt=15.); OWN = .25; TONE = 24.; NEAR = 6; SMALL = 26; GAP = .02                           # mm a frame, each frame, and on top this share of the carrier's own; degrees; pixels: how far off counts as the same place, the smallest patch that counts; body heights: further behind what is round it, it is seen through a gap
+
+def axes(v):
+    a, e = math.radians(v[0]), math.radians(v[1]); d = np.array([math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)]); r = np.array([math.cos(a), math.sin(a), 0.]); return r, np.cross(d, r), d
+
+class Flicker:
+    """K: anim_check's namespace (use, posed, cls, info, P, arm, shots, sc ...)."""
+    def __init__(s, K):
+        s.K = K; s.loose = [o for o in K.meshes if K.cls.get(o.name) in ('sleeve', 'hair', 'skirt') and len(o.data.vertices) > 20]; sheets = K.info.get('sheets') or {}
+        s.by = {o.name: ((sheets[o.name]['side'] + 'LowerArm') if o.name in sheets else ('left' if np.mean([v.co.x for v in o.data.vertices]) > 0 else 'right') + 'LowerArm' if K.cls[o.name] == 'sleeve' else 'head' if K.cls[o.name] == 'hair' else 'hips') for o in s.loose}
+        s.nv = {o.name: sheets[o.name]['cloth'] if o.name in sheets else len(o.data.vertices) for o in s.loose}; s.V = {o.name: [] for o in s.loose}; s.J = {}; s.tree = {}; s.Q = {o.name: [] for o in s.loose}; s.X = {o.name: np.array([v.co for v in o.data.vertices])[:s.nv[o.name]] for o in s.loose}; s.chain = {n: ([b for b in ('chest',) if b in K.P] + [c.replace('LowerArm', 'UpperArm'), c] if 'Arm' in c else [c]) for n, c in s.by.items()}; s.ri = {b: np.array(K.arm.data.bones[b].matrix_local.inverted()) for L in s.chain.values() for b in L}; s.N = {o.name: [] for o in s.loose}; s.C = {b: [] for b in ('hips', 'head', 'leftLowerArm', 'rightLowerArm', 'leftLowerLeg', 'rightLowerLeg')}; s.paint(sheets); s.M = {v: [] for v in VIEWS}
+
+    # ---- the flat pictures: one colour a thing, cloth and lining apart, the face all one skin
+    def paint(s, sheets):
+        K = s.K; names = []; s.pal = [(0., 0., 0.)]; s.who = ['the air']
+        for o in K.meshes:
+            c = K.cls.get(o.name, 'cloth'); groups = [('its lining', lambda p, m=sheets[o.name]['cloth']: min(p.vertices) >= m), (o.name, None)] if o.name in sheets else [({'skin': 'skin', 'head': 'skin', 'hair': 'hair'}.get(c, 'skin' if o.get('mat') in ('face', 'eye', 'mouth') else o.name), None)]; ids = []
+            for nm, f in groups:
+                nm = f'{o.name} lining' if nm == 'its lining' else nm
+                if nm not in s.who: s.who.append(nm)
+                ids.append((s.who.index(nm), f))
+            names.append((o, ids))
+        k = math.ceil((len(s.who) + 1) ** (1 / 3)) + 1; grid = [(a / (k - 1), b / (k - 1), c / (k - 1)) for a in range(k) for b in range(k) for c in range(k)]; s.pal = np.array(grid[:len(s.who)]); s.code = {tuple(np.round(np.array(g) * (k - 1)).astype(int)): i for i, g in enumerate(grid[:len(s.who)])}; s.k = k
+        for o, ids in names:
+            at = o.data.color_attributes.new('mqid', 'FLOAT_COLOR', 'CORNER'); col = np.ones((len(o.data.loops), 4), np.float32); lin = lambda x: np.where(x <= .04045, x / 12.92, ((x + .055) / 1.055) ** 2.4)
+            for p in o.data.polygons: i = next(i for i, f in ids if f is None or f(p)); col[p.loop_start:p.loop_start + p.loop_total, :3] = lin(s.pal[i])
+            at.data.foreach_set('color', col.ravel()); o.data.color_attributes.active_color = at; o.data.color_attributes.render_color_index = list(o.data.color_attributes).index(at) if hasattr(o.data.color_attributes, 'render_color_index') else 0
+
+    def shot(s, v, c):
+        K = s.K; sc = K.sc; K.shots.camera(v, RES, [c[0], c[1], c[2], WIDE]); f = f'{bpy.app.tempdir or "/tmp/"}mqflick_{os.getpid()}.png'; sc.render.filepath = f; bpy.ops.render.render(write_still=True); im = bpy.data.images.load(f); a = np.empty(RES * RES * 4, np.float32); im.pixels.foreach_get(a); bpy.data.images.remove(im); a = a.reshape(RES, RES, 4)
+        g = np.round(a[..., :3] * (s.k - 1)).astype(int); lut = np.zeros((s.k,) * 3, np.uint8)
+        for t, i in s.code.items(): lut[t] = i
+        return np.where(a[..., 3] > .5, lut[g[..., 0], g[..., 1], g[..., 2]], 0).astype(np.uint8)
+
+    def look(s):
+        """This frame: where everything is, and the flat pictures."""
+        K = s.K
+        for o in s.loose: V, N, _ = K.posed(o); m = s.nv[o.name]; s.V[o.name].append(V[:m].copy()); s.N[o.name].append(np.array(N[:m], float)); Ts = [np.array(K.P[b].matrix) @ s.ri[b] for b in s.chain[o.name]]; s.Q[o.name].append(np.array([s.X[o.name] @ T[:3, :3].T + T[:3, 3] for T in Ts]))      # and where it would be, were it stiff on each bone that carries it (trunk, upper arm, forearm)
+        for b in s.C: s.C[b].append(np.array(K.P[b].tail if b != 'hips' else K.P[b].head))
+        for nm in s.by:
+            for j in s.joints(nm): L = s.J.setdefault(j, []); L.append(np.array(getattr(K.P[j[0]], j[1]))) if len(L) < len(s.C['hips']) else None
+        sc = K.sc; sh = sc.display.shading; g = bpy.data.objects.get('mq_ground'); keep = (sh.light, sh.color_type, sc.display.render_aa, sc.render.film_transparent, g.hide_render if g else True, sh.show_backface_culling); sh.light, sh.color_type, sc.display.render_aa, sc.render.film_transparent = 'FLAT', 'VERTEX', 'OFF', True
+        if g: g.hide_render = True
+        c = s.C['hips'][-1] + (0, 0, .12)
+        for k, v in VIEWS.items(): s.M[k].append(s.shot(v, c))
+        sh.light, sh.color_type, sc.display.render_aa, sc.render.film_transparent, gh, sh.show_backface_culling = keep
+        if g: g.hide_render = gh
+
+    def gap(s, f, pts, m, box, view):
+        """Does this patch lie well behind what is round it? Then something opened and let one see past: an arm swings, a gap appears and shuts. What comes through lies level with it or in front."""
+        from scipy.ndimage import binary_dilation
+        K = s.K; o, R, U, D, px = view
+        if s.tree.get('f') != f: K.sc.frame_set(f + 1); bpy.context.view_layer.update(); s.tree = dict(f=f, t=K.scene_tree())
+        big = np.pad(m, 8); ring = np.argwhere(binary_dilation(big, iterations=6) & ~binary_dilation(big, iterations=2)) - 8 + (box[0], box[2])
+        def deep(P): h = [s.tree['t'].ray_cast(Vector(o + R * ((x + .5) / px - WIDE / 2) + U * ((y + .5) / px - WIDE / 2) + D * 3), Vector(-D), 6.) for y, x in P[::max(1, len(P) // 16)]]; return np.array([6. if q[0] is None else q[3] for q in h])
+        return float(np.median(deep(pts)) - np.percentile(deep(ring), 30)) > GAP
+
+    def joints(s, nm): b = s.by[nm]; return [(b.replace('LowerArm', 'UpperArm'), 'head'), (b, 'head'), (b, 'tail')] if 'Arm' in b else []
+
+    # ---- judged once the whole clip is in
+    def judge(s, loop):
+        """-> (faults [(text, frames)], notes, moments [(score, frame, place, what)])"""
+        s.n = n = len(s.C['hips']); s.loop = loop; i = np.arange(n); pv, nx = ((i - 1) % n, (i + 1) % n) if loop else (np.maximum(i - 1, 0), np.minimum(i + 1, n - 1)); ok = np.ones(n) if loop else ((i > 0) & (i < n - 1)) * 1.; step = np.zeros((n, 3))
+        hip = np.array(s.C['hips']); C = {b: np.array(x) - hip for b, x in s.C.items()}; two = lambda X: (X[nx] - 2 * X + X[pv]) * 1000; faults, moments, pace = [], [], {}
+        say = lambda fr: (f'frame {fr[0] + 1}' if len(fr) == 1 else 'frames ' + ', '.join(str(f + 1) for f in fr[:8]))
+        for nm in s.V:
+            N = np.array(s.N[nm]); A = two(np.array(s.V[nm]) - hip[:, None]) * ok[:, None, None]; Bs = [np.zeros_like(A)] + [two(q - hip[:, None]) * ok[:, None, None] for q in np.array(s.Q[nm]).transpose(1, 0, 2, 3)]; a = np.full(A.shape[:2], 1e9)
+            hung = [np.zeros_like(A)] + [np.broadcast_to(two(np.array(s.J[j]) - hip)[:, None] * ok[:, None, None], A.shape) for j in s.joints(nm)]      # stiff on a bone, or hanging from a point of the arm between two joints: both are ways of being carried
+            for B0, B in [*zip(Bs, Bs[1:]), *zip(hung, hung[1:])]: k = np.clip(np.einsum('fvi,fvi->fv', A - B0, B - B0) / np.maximum(np.einsum('fvi,fvi->fv', B - B0, B - B0), 1e-9), 0, 1); a = np.minimum(a, np.linalg.norm(A - B0 - k[..., None] * (B - B0), axis=2))
+            p = np.percentile(a, 97, axis=1); own = np.percentile(np.linalg.norm(B, axis=2), 90, axis=1); own = np.maximum.reduce([own, own[pv], own[nx]]); lim = SNAP[s.K.cls[nm]] + OWN * own; pace[nm] = (p, lim)      # what is left of its change of pace when a share between two neighbours of that chain is taken away
+            t = np.degrees(np.arccos(np.clip(np.einsum('fvi,fvi->fv', N, (lambda q: q / np.maximum(np.linalg.norm(q, axis=2, keepdims=True), 1e-9))(N[pv] + N[nx])), -1, 1))) * ok[:, None]; tp = np.percentile(t, 92, axis=1); tl = TONE + OWN * own
+            for what, x, l, arr, unit in (('snap', p, lim, a, 'mm a frame, each frame'), ('tone', tp, tl, t, 'degrees off its neighbours')):
+                bad = np.flatnonzero(x > l); r = x / l
+                for f in np.argsort(-r)[:2]: far = arr[f] >= np.percentile(arr[f], 97); moments.append((float(r[f]), int(f), np.array(s.V[nm])[f][far].mean(0), f'{nm} {what}'))
+                if len(bad): w = int(r.argmax()); faults.append((f'{nm} {"takes another shape" if what == "snap" else "flashes: its surface turns"} for a moment ({what}), {say(bad)}, worst at {w + 1}: {x[w]:.0f} {unit}, at most {l[w]:.0f}', [int(f) + 1 for f in bad]))
+        from scipy.ndimage import maximum_filter, label, binary_opening
+        got = {}
+        for k, v in VIEWS.items():
+            R, U, D = axes(v); px = RES / WIDE; M = np.array(s.M[k]); go = {}
+            for c in range(len(s.who)):
+                nm = s.who[c]; b = s.by.get(nm.replace(' lining', ''), 'head' if nm in ('skin', 'hair') else 'hips'); bs = list(C) if nm in ('skin', 'the air') or s.K.cls.get(nm) in ('shoe', 'cloth', 'skin') else [b]; go[c] = [np.stack([C[b] @ R, C[b] @ U], 1) * px for b in bs]      # where its carrier is in the picture (which follows the hips); skin, small things and what shows between them may go with any limb
+            def near(c, f, g, box):
+                """Where c is in frame g, or was carried to by frame f, and a little round it."""
+                y0, y1, x0, x1 = box; ds = [o[f] - o[g] for o in go[c]]; r = int(NEAR + .4 * max(np.hypot(*d) for d in ds)); m = np.zeros((y1 - y0, x1 - x0), bool); src = M[g] == c
+                for dx, dy in {(0, 0), *((int(round(d[0])), int(round(d[1]))) for d in ds)}: q = np.zeros_like(src); H = RES; q[max(0, dy):H + min(0, dy), max(0, dx):H + min(0, dx)] = src[max(0, -dy):H + min(0, -dy), max(0, -dx):H + min(0, -dx)]; m |= maximum_filter(q[max(0, y0 - r):y1 + r, max(0, x0 - r):x1 + r], 2 * r + 1)[min(y0, r):, min(x0, r):][:y1 - y0, :x1 - x0]
+                return m
+            for f in range(n):
+                for lo, hi in ((1, 1), (1, 2), (2, 1)):
+                    g0, g1 = f - lo, f + hi
+                    if not loop and (g0 < 0 or g1 >= n): continue
+                    g0 %= n; g1 %= n; new = (M[f] != M[g0]) & (M[f] != M[g1])
+                    if new.sum() < SMALL: continue
+                    for c in np.unique(M[f][new]):
+                        m = new & (M[f] == c); m = binary_opening(m, np.ones((5, 5) if c == 0 else (3, 3), bool))      # a slit of air or a thread's width is no patch
+                        if m.sum() < SMALL: continue
+                        ys, xs = np.nonzero(m); box = (ys.min(), ys.max() + 1, xs.min(), xs.max() + 1); q = m[box[0]:box[1], box[2]:box[3]].copy(); q &= ~near(c, f, g0, box)
+                        if q.sum() >= SMALL: q &= ~near(c, f, g1, box)
+                        if q.sum() < SMALL: continue
+                        L, z = label(q); z_ = np.bincount(L.ravel())[1:]; j = int(z_.argmax())
+                        if z_[j] < SMALL: continue
+                        yy, xx = np.nonzero(L == j + 1); at = hip[f] + (0, 0, .12) + R * ((xx.mean() + box[2]) / px - WIDE / 2) + U * ((yy.mean() + box[0]) / px - WIDE / 2); key = (s.who[c], f)
+                        if z_[j] < 5 * SMALL and s.gap(f, np.stack([yy + box[0], xx + box[2]], 1), L == j + 1, box, (hip[f] + (0, 0, .12), R, U, D, px)): continue
+                        if z_[j] > got.get(key, (0,))[0]: got[key] = (int(z_[j]), k, at)
+        for nm in {k_[0] for k_ in got}:
+            fr = sorted(f for a, f in got if a == nm); w = max(fr, key=lambda f: got[(nm, f)][0]); z, k, at = got[(nm, w)]; faults.append((f'{nm} flashes up for a frame or two where it is not before and after, {say(fr)}, worst at {w + 1}: {z / (RES / WIDE) ** 2 * 1e6:.0f} mm2 seen from {VIEWS[k][0]} deg', [f + 1 for f in fr]))
+            for f in sorted(fr, key=lambda f: -got[(nm, f)][0])[:3]: moments.append((1 + got[(nm, f)][0] / 400, f, got[(nm, f)][2], f'{nm} flash', got[(nm, f)][1]))
+        worst = {nm: float((p / l).max()) for nm, (p, l) in pace.items()}; notes = ['steadiness (worst change of pace against its limit, 1 is a fault): ' + ', '.join(f'{nm} {r:.2f} at {int((pace[nm][0] / pace[nm][1]).argmax()) + 1}' for nm, r in sorted(worst.items(), key=lambda x: -x[1])[:4])]; return faults, notes, moments
+
+    def sheet(s, name, moments, rows=6, r=.2):
+        """The worst moments as rows of five frames in a row, close to."""
+        K = s.K; pick = []
+        for m in sorted(moments, key=lambda m: -m[0]):
+            if all(min(abs(m[1] - q[1]), s.n - abs(m[1] - q[1]) if s.loop else 99) > 3 or np.linalg.norm(m[2] - q[2]) > .28 for q in pick): pick.append(m)
+            if len(pick) == rows: break
+        files = []
+        for q, m in enumerate(pick):
+            f, at = m[1], m[2]; out = at - s.C['hips'][f]; az = math.degrees(math.atan2(out[0], -out[1])); v = VIEWS[m[4]] if len(m) > 4 else min(VIEWS.values(), key=lambda v: abs((v[0] - az + 180) % 360 - 180) if abs(v[0]) < 80 else abs((v[0] - az + 180) % 360 - 180) + 15)
+            b = next((s.by[n_] for n_ in s.by if m[3].startswith(n_)), 'hips'); row = []
+            for d in range(-2, 3):
+                g = (f + d) % s.n if s.loop else f + d
+                if not 0 <= g < s.n: continue
+                K.sc.frame_set(g + 1); bpy.context.view_layer.update(); c = at + (s.C[b][g] - s.C[b][f]); p = f'{K.OUT}/anim/fl_{name}_{q}_{d + 2}.png'; K.render(p, list(v), 440, Vector(c), 2 * r)
+                if d == 0: s.ring(p, (1, .1, .1) if m[0] >= 1 else (.75, .8, .85))
+                row.append(f'{g + 1}{"  " + m[3] + (f" {m[0]:.1f}x its limit" if len(m) < 5 else "") if d == 0 else ""}={p}')
+            row += ['=' + row[-1].split('=', 1)[1]] * (5 - len(row)); files += row + [f'the middle three as red, green, blue={s.over(name, q)}']
+        if files: K.shots.sheet(f'{K.OUT}/look_flicker_{name}.jpg', files, 6, '330x330', '#454f5c'); [os.remove(p) for p in {x.split('=', 1)[1] for x in files}]
+    def over(s, name, q):
+        """The frame before, this one and the one after in one picture, a colour each (the picture follows the limb: only what moves on its own has fringes)."""
+        P = [f'{s.K.OUT}/anim/fl_{name}_{q}_{i}.png' for i in (1, 2, 3)]; P = [p if os.path.exists(p) else P[1] for p in P]; A = []
+        for p in P: im = bpy.data.images.load(p); W, H = im.size; A.append(np.array(im.pixels[:]).reshape(H, W, 4)[..., :3] @ (.3, .59, .11)); bpy.data.images.remove(im)
+        o = np.ones((H, W, 4)); o[..., :3] = np.stack(A, 2); im = bpy.data.images.new('over', W, H); im.pixels[:] = o.ravel(); p = f'{s.K.OUT}/anim/fl_{name}_{q}_o.png'; im.filepath_raw = p; im.file_format = 'PNG'; im.save(); bpy.data.images.remove(im); return p
+
+    @staticmethod
+    def ring(p, col):
+        im = bpy.data.images.load(p); W, H = im.size; a = np.array(im.pixels[:]).reshape(H, W, 4); y, x = np.mgrid[:H, :W]; d = np.hypot(x - W / 2, y - H / 2); a[np.abs(d - W * .27) < 1.6, :3] = col; im.pixels[:] = a.ravel(); im.filepath_raw = p; im.file_format = 'PNG'; im.save(); bpy.data.images.remove(im)
