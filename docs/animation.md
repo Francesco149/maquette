@@ -13,7 +13,7 @@ The model is the finished part of this project. Rig and animation run, pass thei
 
 ## What is weak
 
-- **The motion reads stiff.** Hand-written keys have clean poses and little life between them. In the ready walk the knees never fully straighten and the trunk hardly gives.
+- **The motion is hand-written**: clean poses, less life between them than a good animator gives. Idle and walk are now in a professional's proportions; march, jump and greet are not measured that way yet.
 - Clips made by separate agents can end in slightly different resting poses: blend between them.
 - About 140 bones with hair and two wide sleeves (24 a sleeve); some game engines want fewer: `RIG = dict(cloth=dict(bones=16))` carries the cloth less closely.
 - Hanging hair gives way to an arm in its sleeve, but the two are not simulated together: tips can still touch a sleeve that flies.
@@ -36,6 +36,17 @@ good cloth, repaired and baked one frame at a time, flickered.
 
 A sleeve modelled some other way works too, also a closed one or a shawl over the arms; it is made ready by the rig. A sleeve that is a pouch by design stays one.
 
+## Nothing decides by itself what one frame looks like
+
+The same fault came back in three places, and each time it was the method, not the number: something is worked out for one frame alone (cloth put right, a skirt panel aimed, a resting hand pushed out of the body), the next frame finds another
+answer, and a part of her jumps. Filtering afterwards does not cure it: it breaks the contact, the contact is put right again, frame by frame. Motion editing has known this since the nineties (Gleicher's spacetime constraints and motion displacement maps):
+**a correction is a slow curve over the whole clip.** So, in `kit/mq/clip.py`:
+
+- every frame only says what it lacks (an arm 4 degrees inside her robe); the slowest curve that gives it is laid over all frames, and they are asked again;
+- keys are curves without corners: their acceleration is continuous, not only their speed;
+- a leg near full length is eased into it (soft IK), or its knee pops;
+- **every bone is held to what a professional does.** How sudden a movement is, against the movement round it in time, was measured on 37 clips of a professional chibi character: 99.9% of all bones and frames stay under 3, her idles between 0.6 and 2.5.
+
 ## Seeing what lasts one frame
 
 A sheet of twelve frames cannot show a fault that lasts one, and an agent that looks at sheets never sees it; a person sees it at once. `kit/mq/flicker.py` looks at every frame and its neighbours:
@@ -43,7 +54,10 @@ A sheet of twelve frames cannot show a fault that lasts one, and an agent that l
 - **snap** and **tone**: cloth or hair that changes its pace, or the way its surface faces, by far more than the body part that carries it;
 - **flash**: a patch of colour (lining, skin, hair, the air behind) that is there for one or two frames and neither before nor after near that place.
 
-It fails the check, names the frames, and draws `out/look_flicker_CLIP.jpg`: the worst moments, five frames in a row each, close to, the place ringed. `./mq.sh watch CLIP close START END` shows any stretch frame by frame from near.
+- **twitch**: any bone, fingers included, more sudden than a professional clip ever is.
+
+It fails the check, names the frames, and draws `out/look_flicker_CLIP.jpg`: the worst moments, five frames in a row each, close to, the place ringed. `out/look_time_CLIP.jpg` is time as a picture: the same strip of
+pixels through head, hands and feet, frame after frame, side by side; a part that snaps is a step. `./mq.sh watch CLIP close START END` shows any stretch frame by frame from near.
 
 ## What helps now: bring your own motion
 

@@ -3,7 +3,8 @@
 You are a senior game animator. This folder holds a chibi anime character's clips: `CLIP.mp4` (three views side by side: 3/4,
 dead ahead, side; 30 fps), `look_anim_CLIP.jpg` (key frames), `look_trail_CLIP.jpg`
 (onion skin; paths of head yellow, hands red/blue, hips white, toes: dots one a frame), `CLIP_close.mp4` (close to, from both sides), `look_flicker_CLIP.jpg` (the moments
-where cloth or hair changes most from one frame to the next, five frames in a row, the place ringed) and `clips.txt` (how they were keyed).
+where cloth or hair changes most from one frame to the next, five frames in a row, the place ringed), `look_time_CLIP.jpg` (time as a picture: a strip of pixels through head, hands and feet, frame after frame,
+with the speed under it: even humps are good motion, a step or a red bar is a snap) and `clips.txt` (how they were keyed).
 You did not make them. Be specific and hard: this is for a shipped game.
 
 How to watch: `./watch CLIP.mp4` shows 12 frames spread over the clip as ONE picture, `./watch CLIP.mp4 START END` every frame

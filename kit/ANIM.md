@@ -23,7 +23,7 @@ Every call re-reads your whole context: at 120k tokens that is 25 seconds before
 |---|---|
 | `./mq.sh anim CLIP --fast` | 20 s (a minute or two with wide sleeves): bake the clip and run every check; prints FAIL lines with frames, and notes |
 | `./mq.sh anim CLIP` | 1 min: the same, and the pictures: `out/look_anim_CLIP.jpg` (12 frames; 3/4, front, side, then close up from both sides and dead ahead: look at the sleeves and hands there), `out/look_trail_CLIP.jpg` (paths), `out/look_worst_CLIP.jpg`, `out/anim/CLIP.mp4`, `CLIP_close.mp4` |
-| (both) | `out/look_flicker_CLIP.jpg`: the moments where cloth, hair or a patch of colour changes most from one frame to the next: five frames in a row each, close to, the place ringed (red: a fault), then the middle three over each other in red, green and blue (a broad fringe is a jump). **Look at it every time**: a flicker of one frame is the first thing a player sees and on no other sheet |
+| (both) | `out/look_flicker_CLIP.jpg`: the moments where cloth, hair or a patch of colour changes most from one frame to the next: five frames in a row each, close to, the place ringed (red: a fault), then the middle three over each other in red, green and blue (a broad fringe is a jump). **Look at it every time**: a flicker of one frame is the first thing a player sees and on no other sheet. `out/look_time_CLIP.jpg`: time as a picture, a strip of pixels through head, hands and feet frame after frame with their speed under it: what snaps is a step and a red bar; good motion is even humps |
 | `./mq.sh lab [FILE]` | 10 s: many candidate poses in one picture, from a frame of a clip. The file (default `lab.py`): `BASE = ('walk', 12)`, `TRY = {'name': {'armL.out': 40, ...}, ...}`, optional `FOCUS = [x, y, z, width]`, `VIEWS` |
 | `./mq.sh watch CLIP [START END]` | the clip as ONE picture (3/4, front, side in each cell): 12 frames spread over it, or every frame from START to END seconds (at most 12). `watch CLIP close START END`: the same close to, from both sides, for sleeves and hair. Never attach video frames one by one |
 | `./mq.sh look FILE...` | still pictures at a size you can read: shown to you, or a path to open with your own picture tool |
@@ -86,19 +86,18 @@ share the world frame) toward one bone; `smooth` blurs a part's weights. Run `./
 
 ## Craft: what reads as alive (chibi, 30 fps)
 
-- **Timing.** Walk cycle 20-26 frames (two steps), a bob on every step: lowest just after each contact, highest at the
-  passing pose. Run 14-18. Idle 60-120 frames: breath (chest and shoulders, 1-2 deg), a weight shift, a blink every
-  60-100 frames (3-4 frames shut), a small head tilt. Jump: anticipation 6-10 frames (deep squash), launch 2-3, air
-  10-20, landing squash 3-5 deeper than you think, settle with an overshoot 6-10. Emotes: a hold of 4-8 frames on the
-  strongest pose, never longer without a moving hold (keep 1-2 deg drift).
+- **Sizes, measured on 37 clips of a professional chibi** (thousandths of her height): an **idle** is one slow even wave of 2 to 5 s: hips 3-5, head 1-4, hands 4-9, chest 2-3 deg; hair and cloth move most (12-28). A hand at rest stays at
+  rest. A calm **walk**: 1.1-1.3 s for two steps, feet 220-300 fore and aft, pelvis 15-18 deg against the chest, hips up and down 20, the **head nearly still** (2-4 deg). Big arcs (200-400) belong to reactions, greetings, jumps.
+- **Timing.** Run 14-18 frames. A blink every 60-100 frames (3-4 frames shut). Jump: anticipation 6-10 frames (deep squash), launch 2-3, air 10-20, landing squash 3-5 deeper than you think, settle with an overshoot 6-10. Emotes: a hold of
+  4-8 frames on the strongest pose, never longer without a moving hold (keep 1-2 deg drift).
+- **Nothing is sudden.** No part of her gets anywhere in fewer than 4-5 frames, and what rests does not twitch: the check holds every bone to what a professional clip does (`twitch`, under 3). Keys are rounded by about a frame for you.
 - **Overlap and follow-through.** Nothing starts or stops together. Hips lead, chest 1 frame later, head 2-3, arms 1-3,
   hair and sleeves by the springs. Use `drag` and keys offset by a frame or two. A body part that arrives overshoots and
   settles back (one extra key, 3-6 frames later, a few degrees past and back).
 - **Arcs.** Hands, head and feet travel on curves: add a breakdown key off the straight line.
 - **Squash and stretch.** The body has no scale: squash with `root.z` down, knees bent, spine bent and head dipped;
   stretch with root up, legs straight, arms up, head up.
-- **Exaggeration for chibi.** Head turns and tilts 1.5-2x what a person does; arm swings up to fwd 35-45 in a walk;
-  hands open wide or curl tight, never in between and still. Feet lift clearly off the ground.
+- **Exaggeration for chibi** is for emotes, jumps and reactions, not for rest and walking: there head turns and tilts 1.5-2x what a person does, hands open wide or curl tight. Feet lift clearly off the ground.
 - **Walks.** `walk` is the everyday one; `march` is big and proud: arms wide, knees high. Pick the one that is her.
 - **Wide sleeves are cloth** (simulated when a clip is baked: weight, air, the arm inside, her clothes beside them) and baked onto bones. Key the arm and the hand, never the sleeve. A sleeve a check finds
   fault with is taken again by itself, up to five times (`out/anim/CLIP.takes.json`). If it still fails, the arm asks too much of it: give it room (a few degrees more `out`), or a frame or two more for
