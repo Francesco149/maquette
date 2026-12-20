@@ -266,7 +266,7 @@ def arm_pen(sd, pad, tips=False):
 
 # Contacts. No frame decides anything by itself: where arm or hand would be inside her, a slow curve over the whole clip moves it (Gleicher's motion displacement maps: a correction may not be faster than
 # what it corrects). A curve cannot fit every frame to the millimetre, and need not: a millimetre in cloth nobody sees, a hand that jumps one everybody.
-CURVE = {}; NEED = {}; HOLD, EASE = 6, 3.2                                    # (what, side) -> frames x n; what a frame still lacks; frames a correction is held before and after it is needed, and eased
+CURVE = {}; NEED = {}; STUCK = {}; HOLD, EASE = 6, 3.2                                    # (what, side) -> frames x n; what a frame still lacks; frames a correction is held before and after it is needed, and eased
 
 def curve(c, k, t):
     """The correction k at time t."""
@@ -305,27 +305,45 @@ def solve_arm(c, sd, out, fwd, twist, bend, pad, t, ask):
     if ask: NEED.setdefault(k, {})[int(round(t))] = need_arm(sd, out + do, fwd + df, twist, bend, pad, put)
     put(out + do, fwd + df); return math.hypot(do, df)
 
-def hand_to(c, sd, t, v, pad, ask, _=None):
-    """The hand to its target (Clip.hand_ik), starting from the arm as it is."""
-    nm, s = SIDES[sd]; w = v(f'hand{sd}.w') if sd in c.ik else 0
+def press(sd, k, pad=0.): return max(.0095, BODY.get('press', {}).get(sd, (0., 0.))[k] + pad + .008)
+def more(sd, t, d):
+    N = NEED.setdefault(('hand', sd), {}); i = int(round(t)); N[i] = tuple(Vector(N.get(i, (0, 0, 0))) + d)
+
+def hand_to(c, sd, t, v, pad, ask, aim=None):
+    """The hand to its target (Clip.hand_ik, or aim: how much and the wrist's place in the world, a library clip's touch), starting from the arm as it is."""
+    nm, s = SIDES[sd]; w = aim[0] if aim else v(f'hand{sd}.w') if sd in c.ik else 0
     if w > 0:                                                        # the hand to its target, starting from that arm
-        ref = c.ik[sd]; T = wpos(ref) + delta(ref) @ Vector((v(f'hand{sd}.x'), v(f'hand{sd}.y'), v(f'hand{sd}.z')))
+        ref = 'chest' if aim else c.ik[sd]; T = aim[1].copy() if aim else wpos(ref) + delta(ref) @ Vector((v(f'hand{sd}.x'), v(f'hand{sd}.y'), v(f'hand{sd}.z')))
         S0, E0, W0 = wpos(nm + 'UpperArm'), wpos(nm + 'LowerArm'), wpos(nm + 'LowerArm', 'tail')
         ax = (W0 - S0).normalized(); fk = [delta(nm + b).copy() for b in ('UpperArm', 'LowerArm')]
         pole = (E0 - S0) - ax * (E0 - S0).dot(ax)                       # the elbow points where the keyed arm's elbow points (armR.out/.fwd steer it)
         if pole.length < 1e-4: pole = delta('upperChest') @ Vector((s, .5, -.5))
+        if (T - S0).length > 1e-4: pole = ax.rotation_difference((T - S0).normalized()) @ pole      # and goes with the arm as it swings to the target: measured against another direction it would change sides on the way up
         k = ('hand', sd); d = curve(c, k, t)
         if d is not None: T = T + delta(ref) @ Vector(d)
-        if ask:                                                      # how far the target still sits in body, head or hair, as a push seen from the bone it rests on
+        if ask and ask != 'elbow':                                   # how far the target still sits in body, head or hair, as a push seen from the bone it rests on
             T0 = T.copy()
             for _ in range(3):
                 pen, od = hull_pen(T0); r = cap_of(nm + 'Hand') + pad
                 if od is None or pen + r <= 0: break
                 T0 = T0 + od * (pen + r)
             NEED.setdefault(k, {})[int(round(t))] = tuple(delta(ref).inverted() @ (T0 - T) * min(1., w * 1.5))
-        solve_limb_ik('arm', sd, T, pole)                            # the target was already moved out of the body and head
-        if w < 1:                                                    # on the way there and back: between the keyed and the solved arm, rotation by rotation (the two define the elbow's hinge differently: a blended target would snap the roll)
-            for b, q0 in zip(('UpperArm', 'LowerArm'), fk): q1 = delta(nm + b); fk_ = q0.slerp(q1 if q0.dot(q1) >= 0 else -q1, w); set_world(arm, nm + b, fk_); upd()
+        ke = ('elbow', sd); a = curve(c, ke, t); ln = (T - S0).normalized(); a = float(a[0]) if a is not None else 0.
+        def swing(x):
+            solve_limb_ik('arm', sd, T, Quaternion(ln, math.radians(x)) @ pole)      # the target was already moved out of the body and head
+            if w < 1:                                                # on the way there and back: between the keyed and the solved arm, rotation by rotation (the two define the elbow's hinge differently: a blended target would snap the roll)
+                for b, q0 in zip(('UpperArm', 'LowerArm'), fk): q1 = delta(nm + b); fk_ = q0.slerp(q1 if q0.dot(q1) >= 0 else -q1, w); set_world(arm, nm + b, fk_); upd()
+            return max(hull_pen(q)[0] + r + pad for q, r in arm_points(sd)[1:5]) if ask else 0.
+        deep = swing(a)
+        if ask and w > .3 and deep > press(sd, 0, pad):                          # the hand is right and the elbow inside her (no deeper than at rest, BODY['press'], is not inside): it swings round the line from shoulder to wrist, as little as clears it
+            best = (deep, 0.); lim = press(sd, 0, pad) - .0015
+            for x in (3, -3, 6, -6, 10, -10, 16, -16, 25, -25, 36, -36) + ((50, -50, 66, -66) if deep > lim + .012 else ()):
+                p_ = swing(a + x)
+                if p_ <= lim: best = (p_, x); break
+                if p_ < best[0] - .002: best = (p_, x)
+            best = best if best[0] <= lim or best[0] - lim < .5 * (deep - lim) else (deep, 0.); NEED.setdefault(ke, {})[int(round(t))] = (float(best[1]),); swing(a); STUCK[sd] = best[0]
+        else: STUCK[sd] = 0.
+        if ask is True and STUCK[sd] > press(sd, 0, pad): more(sd, t, delta(ref).inverted() @ (delta('chest') @ Vector((0, -.93, .36)) * (STUCK[sd] - .006)))      # no swing clears her: the hand comes forward
 
 def pose_frame(c, t, ik=True, contact_lock=None, pad=.004, ask=False):
     def v(n, d=0.):
@@ -358,6 +376,9 @@ def pose_frame(c, t, ik=True, contact_lock=None, pad=.004, ask=False):
             for j, sg in enumerate(segs):
                 if cu: rot(arm, nm + f + sg, 'lx', -cu * (.4 if f == 'Thumb' and j == 0 else .8 if j == 2 else 1))
             if spread and f != 'Thumb': rot(arm, nm + f + segs[0], 'lz', spread * (1.5 - i) * .5 * s)
+        if ask and ik and sd in c.ik and v(f'hand{sd}.w') > .3:          # the hand as it is held now: fingers that would sink into her cheek take the whole hand with them (a hand laid on her sash may press it)
+            upd(); deep = max((hull_pen(arm.matrix_world @ P[b].matrix @ x) for b, x in hand_skin(sd)), key=lambda r: r[0], default=(-1, None))
+            if deep[1] is not None and deep[0] > press(sd, 1): more(sd, t, delta(c.ik[sd]).inverted() @ (deep[1] * (deep[0] - .006)))
         # legs
         o0, f0 = REST['leg' + sd]
         set_limb('leg', sd, delta('hips') @ dir_of(v(f'leg{sd}.out', o0), v(f'leg{sd}.fwd', f0), s), v(f'knee{sd}'), v(f'leg{sd}.twist'))
@@ -403,7 +424,7 @@ def measure_feet():
         rest = sole if not flex else sole[sole[:, 1] >= ball.y - .002]
         FOOT[sd] = dict(an=an, h=-float(z0), heel=heel, toe=ball if flex else tip, flex=flex, sole=[Vector(p) for p in (rest if len(rest) else sole)])
     J = lambda b: B[b].head_local; hems = [v.co.z for n, k in cls.items() if k == 'skirt' and n in bpy.data.objects for v in bpy.data.objects[n].data.vertices]; BODY['hem'] = min(hems) if hems else .3
-    BODY['wide'] = bool(RIGI and RIGI.get('sheets')); BODY.update(leg=sum(REST['llenL']), arm=sum(REST['alenL']), hip=J('hips').z, ankle=FOOT['L']['an'].x, foot=(FOOT['L']['heel'] - FOOT['L']['toe']).length, shoulder=J('leftUpperArm').x,
+    BODY['wide'] = bool(RIGI and RIGI.get('sheets')); BODY.update(leg=sum(REST['llenL']), arm=sum(REST['alenL']), hip=J('hips').z, ankle=FOOT['L']['an'].x, foot=(FOOT['L']['heel'] - FOOT['L']['toe']).length, shoulder=J('leftUpperArm').x, joint=tuple(J('leftUpperArm') - J('chest')),
                 head=B['head'].length, neck=J('head').z, armL=REST['armL'], legL=REST['legL'])
 
 def front_at(x, z, only=None):
@@ -706,7 +727,10 @@ def measure_fold(moves):
             for a, b, r in q: p = max(p, *(hull_pen(a.lerp(b, t))[0] + r for t in (.55, 1.)))
         if best is None or p < best[0] - .0015: best = (p, BODY['fold'])
         if p <= .006: break
-    BODY['fold'] = best[1] if best[0] <= .009 else None; CURVE.clear(); reset(arm); upd()
+    BODY['fold'] = best[1] if best[0] <= .009 else None; CURVE.clear(); BODY['press'] = {}
+    if BODY['fold']:                                                     # how deep her arms press her clothes at rest: no arm that does no more than that is in her body
+        c = Clip('_fold', 1); moves.settle(c, 0); pose_frame(c, 0); CLIPS.pop('_fold', None); BODY['press'] = {sd: (max(hull_pen(q)[0] + r for q, r in arm_points(sd)[1:5]), max((hull_pen(arm.matrix_world @ P[b].matrix @ x)[0] for b, x in hand_skin(sd)), default=0.)) for sd in SIDES}
+    reset(arm); upd()
 
 def load_clips(ws):
     """Run clips.py, then clips/*.py, in one namespace: Clip, the body's measures (BODY, body heights) and the ready moves (mq/moves.py)."""
