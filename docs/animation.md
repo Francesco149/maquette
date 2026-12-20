@@ -17,7 +17,8 @@ The model is the finished part of this project. Rig and animation run and come o
 - **The five ready moves are hand-written**: clean poses, less life between them than a good animator gives. Prefer the library, or a film of her.
 - **The library is small and half of it athletic.** Running, sitting and throwing need a short skirt or trousers. A floor-length one only walks, talks and gestures.
 - **Fingers are not read off a film**, and how a hand is rolled only roughly: the agent sets them, looking close (`./mq.sh eye`, `beside ... handL`). A hand hidden behind a sleeve in one view is guessed between the moments it was seen.
-- A deep crouch flares a floor-length skirt; in the film the cloth folds.
+- A deep crouch flares a floor-length skirt, unless a film shows it folding.
+- A film of a full turn keeps its three views in step all the way round, but the kit cannot read it yet: every point it follows goes behind her.
 - Clips made by separate agents can end in slightly different resting poses: blend between them.
 - About 140 bones with hair and two wide sleeves (24 a sleeve); some game engines want fewer: `RIG = dict(cloth=dict(bones=16))` carries the cloth less closely.
 - Hanging hair gives way to an arm in its sleeve, but the two are not simulated together: tips can still touch a sleeve that flies.
@@ -87,11 +88,16 @@ result, it is motion capture:
 - **The face is unrolled.** The head's pose is known, so the film's face can be laid out on her own, from dead ahead, whatever the head does (`faceread.py`). There the outline of the mouth is taken apart into her mouth shapes, her eyes are compared with pictures of her own eyes in every state, and her
   brows follow their points.
 
+- **The cloth is followed too** (`filmcloth.py`, under two minutes a film, no AI). Whoever draws such a film knows how hair streams and how a skirt bells out. Hair and skirt track better than anything else on her: a thousand points a view, each of which hangs on known bones; the bones are turned until points and outline lie where the
+  film has them, and what keeps hair off her shoulders and a skirt off her knees still has the last word. White sleeves are the opposite: they turn inside out as an arm goes up, no tracker follows that. There the cloth solver stays in charge and the drawn outline only leads what hangs free (`sleeve.Guide`); what lies on the arm is left to the arm.
+  What it is worth, as overlap with the film from the side over a whole clip, against the same clip with simulated cloth: the skirt in a wide stance .79 -> .83, sleeves .70 -> .73 there and .72 -> .77 in a quiet clip, hair .87 -> .89; a skirt that just hangs does not change. So: something where cloth flies, little where she stands. `c.spring('free')` goes back to
+  simulation, and a sleeve the checks find fault with leans on the film less with every new take.
+
 **Expressions come from films too.** The mouths in `kit/mq/mouths.json` were traced (`mouthtrace.py`) from films of a face shouting, laughing, crying: lip outline, teeth, tongue. `Expr` gives them to any face, scaled by the distance of the eyes; teeth, tongue and ink are parts of their own behind the lips.
 A character may have her own: `Expr(FACE, mouth=..., shapes='mouths.json')`.
 
 **4. Look close.** What is left after that is small, and no check finds it: a fist with the thumb sticking out, a hand that stops short of the hair it should touch. Whole-body sheets hide it; an agent with sharp eyes sees it at once when it is shown large. So there are two tools for nothing but looking:
-`./mq.sh beside` puts the film above the clip through the film's own cameras, a hand or the face followed in both, and `./mq.sh eye` shows one part at one moment from six sides and says what every fingertip touches or misses, and by how much. Hand shapes are solved for each hand (`hands.py`): how far its own fingers
+`./mq.sh beside` puts the film above the clip through the film's own cameras, a hand or the face followed in both, and says how wide forearm, wrist and hand are drawn against hers, and `./mq.sh eye` shows one part at one moment from six sides and says what every fingertip touches or misses, and by how much. Hand shapes are solved for each hand (`hands.py`): how far its own fingers
 reach, where its thumb lies across them.
 
 The idea of a video model as the animator is AnimaMimic's ([arXiv 2512.14133](https://arxiv.org/abs/2512.14133)).

@@ -530,6 +530,7 @@ def face(c, t, objs):
 
 # ------------------------------------------------------------ springs
 SPR = {'hair': dict(stiff=.05, damp=.1, grav=1., pad=.008, limit=35), 'sleeve': dict(stiff=.1, damp=.12, grav=.8, pad=.018, limit=50), 'skirt': dict(stiff=.3, damp=.2, grav=.5, pad=.006, limit=25)}
+LED = .55                                                                    # how far a third of a frame takes hair and skirt to where the film has them
 DRESSED = .034                                                               # a sleeve round an arm, for the hair
 def kind_of(ch): return 'skirt' if ch.startswith('skirt') else ch.split('_')[0]
 
@@ -540,8 +541,8 @@ def chains():
     return {k: sorted(v) for k, v in out.items()}
 
 class Springs:
-    def __init__(s, conf): s.x = {}; s.p = {}; s.low = {}; s.conf = {k: dict(v, **conf.get(k, {})) for k, v in SPR.items()}
-    def step(s, dt):
+    def __init__(s, conf, film=None): s.film = film; s.x = {}; s.p = {}; s.low = {}; s.conf = {k: dict(v, **conf.get(k, {})) for k, v in SPR.items()}
+    def step(s, dt, t=0.):
         g = Vector((0, 0, -9.8))
         legs = [(wpos(SIDES[sd][0] + b), wpos(SIDES[sd][0] + b, 'tail'), cap_of(SIDES[sd][0] + b)) for sd in SIDES for b in ('UpperLeg', 'LowerLeg')]
         worn = {n for n, k in RIGI['classes'].items() if k == 'sleeve'}; arms = [(wpos(SIDES[sd][0] + b), wpos(SIDES[sd][0] + b, 'tail'), cap_of(SIDES[sd][0] + b) + (DRESSED if worn else 0.)) for sd in SIDES for b in ('UpperArm', 'LowerArm')]
@@ -549,10 +550,17 @@ class Springs:
             k = kind_of(c); cf = s.conf[k]; tg = [wpos(bs[0])] + [wpos(b, 'tail') for b in bs]
             if k == 'skirt':                                              # a skirt too long for a crouch is squashed, as in a drawing: spread outward it stands like a tent
                 low = min(1., max(.6, (tg[0].z - .016) / max(tg[0].z - tg[-1].z, 1e-6))); tg = [tg[0]] + [tg[0] + (q - tg[0]) * low for q in tg[1:]]; s.low[c] = low
+            led = [s.film.hangs(b, t) for b in bs] if s.film is not None else []; led = led if led and all(led) else []
+            if led:                                                       # the film shows how it hangs and swings: followed, not guessed; what is below still keeps it off her
+                D = delta('hips' if k == 'skirt' else 'head'); r = [tg[0]]
+                if k == 'skirt':                                          # it may swing in as far as the robe under it lets it, no further
+                    o = (tg[0] - wpos('hips')); o.z = 0.; o = (D.inverted() @ o).normalized(); lo_ = (D.inverted() @ (tg[1] - tg[0]).normalized()).dot(o) - .07; e = max(0., lo_ - led[0][0].dot(o)); led = [((d + o * e).normalized(), w_) for d, w_ in led]
+                for i, (d, _) in enumerate(led): r.append(r[-1] + D @ d * (tg[i + 1] - tg[i]).length)
+                tg = r
             if c not in s.x: s.x[c] = [q.copy() for q in tg]; s.p[c] = [q.copy() for q in tg]
             X, Xp = s.x[c], s.p[c]; X[0] = tg[0]
             for i in range(1, len(X)):
-                nx = X[i] + (X[i] - Xp[i]) * (1 - cf['damp']) + g * cf['grav'] * dt * dt; nx = nx.lerp(tg[i], cf['stiff'] * (1. if i == 1 else .7)); Xp[i] = X[i]; X[i] = nx
+                nx = X[i] + (X[i] - Xp[i]) * (1 - cf['damp']) + g * cf['grav'] * dt * dt; nx = nx.lerp(tg[i], max(LED * led[i - 1][1] if led else 0., cf['stiff'] * (1. if i == 1 else .7))); Xp[i] = X[i]; X[i] = nx
             for _ in range(2):
                 for i in range(1, len(X)):
                     L = (tg[i] - tg[i - 1]).length; d = X[i] - X[i - 1]
@@ -569,6 +577,17 @@ class Springs:
                     for a, b, r in (legs if k != 'hair' else []):
                         ab = b - a; tt = max(0, min(1, (X[i] - a).dot(ab) / max(ab.length_squared, 1e-9))); cc = a + ab * tt; dd = X[i] - cc
                         if dd.length < r + cf['pad']: X[i] = cc + (dd.normalized() if dd.length > 1e-7 else Vector((0, -1, 0))) * (r + cf['pad'])
+            if k == 'skirt' and legs:                                     # a knee comes through between two columns as well as at their joints: at every height the wall lies outside the leg behind it
+                h_ = wpos('hips'); o = tg[0] - h_; o.z = 0.; o = o.normalized() if o.length > 1e-6 else Vector((0, -1, 0)); half = math.sin(math.pi / max(3, sum(x.startswith('skirt') for x in CH)))
+                for i in range(1, len(X)):
+                    for f_ in (.35, .7, 1.):
+                        q = X[i - 1].lerp(X[i], f_); more = 0.
+                        for a, b, r in legs:
+                            u = (a.z - q.z) / max(a.z - b.z, 1e-6)
+                            if not -.05 <= u <= 1.05: continue
+                            cc = a + (b - a) * u - h_; cc.z = 0.; lat = max(0., abs(cc.cross(o).z) - half * max((q - h_).dot(o), 0.)); R_ = r + cf['pad'] + .004
+                            if lat < R_ and cc.dot(o) > -r: more = max(more, cc.dot(o) + math.sqrt(R_ * R_ - lat * lat) - (q - h_).dot(o))
+                        if more > 0: X[i] = X[i] + o * min(more / f_, .05)
             if k == 'skirt':                                              # cloth lies on the floor, never in it: what does not fit spreads outward
                 for i in range(1, len(X)):
                     lo = .012 + .02 * (len(X) - 1 - i)
@@ -629,13 +648,13 @@ def steady_chains(c, D, UP):
 
 def bake(c, conf, springs=True, data=None):
     name = c.name + ('' if springs else '_lod'); arm.animation_data_create(); arm.animation_data.action = None   # no action while simulating: it would be played back over the pose
-    sp = Springs(conf.get('springs', {}) | {k: v for k, v in c.springs.items()}); LOCKS.clear(); sub = 3; n = c.frames + (0 if c.loop else 1)
+    film = c.take if getattr(c, 'take', None) and c.take.cloth and 'free' not in c.springs else None; sp = Springs(conf.get('springs', {}) | {k: v for k, v in c.springs.items() if k != 'free'}, film); LOCKS.clear(); sub = 3; n = c.frames + (0 if c.loop else 1)
     pre = c.frames * (1 if c.frames >= 120 else 2) if c.loop else 12; faces = face_parts(); MS = []; HIPS, UPS = [], []; SK = [b.name for b in B if b.name.startswith(('skirt', 'hair')) and '.' in b.name and P[b.name].parent]; rest_i = {b.name: b.matrix_local.inverted() for b in B}
     for i in range(-pre, n):
         f = i % c.frames if c.loop else max(i, 0); CYCLE[0] = i // c.frames if c.loop else 0
         for k in range(sub if springs else 1):
             t = f + k / sub; cl = contact_locks(c, f); info = pose_frame(c, t, contact_lock=cl, pad=conf.get('arm_pad', .004)); motion.follow(arm)
-            if springs: sp.step(1 / c.fps / sub)
+            if springs: sp.step(1 / c.fps / sub, max(t, 0.))
             else: motion.hang(arm, .85)
         if i >= 0: hq = {'skirt': delta('hips').inverted(), 'hair': Quaternion()}; HIPS.append({b: hq[b[:5] if b[0] == 's' else 'hair'] @ motion.world_dir(arm, b) for b in SK}); UPS.append({b: hq[b[:5] if b[0] == 's' else 'hair'] @ delta(P[b].parent.name) for b in SK})
         if SLV.on: MS.append([np.array(P[n_].matrix @ rest_i[n_]) for n_ in SLV.names])
@@ -654,7 +673,7 @@ def bake(c, conf, springs=True, data=None):
                 if b.startswith(('hair', 'sleeve', 'skirt')): q0 = REC[0][b][0]; r[b] = (q.slerp(q0 if q.dot(q0) >= 0 else -q0, w), l)
     steady_chains(c, HIPS, UPS)
     if SLV.on:                                                         # the sleeves, once everything they hang from and rest on is known
-        if springs or c.name not in SLV_OUT: tf = f'{WS}/out/anim/{c.name}.takes.json'; SLV_OUT[c.name] = SLV.run(MS, c.fps, pre, c.frames if c.loop else 0, takes=json.load(open(tf))['now'] if os.path.exists(tf) else None)
+        if springs or c.name not in SLV_OUT: tf = f'{WS}/out/anim/{c.name}.takes.json'; SLV_OUT[c.name] = SLV.run(MS, c.fps, pre, c.frames if c.loop else 0, takes=json.load(open(tf))['now'] if os.path.exists(tf) else None, guide=sleeve.Guide.of(WS, film, SLV, c.fps))
         O = SLV_OUT[c.name]                                              # the simple version has the same body: the same sleeves
         for r, o, M in zip(REC, O, MS[pre:]):
             for n_, m in SLV.local(o, M).items(): l, q, _ = Matrix(m.tolist()).decompose(); r[n_] = (q, l)

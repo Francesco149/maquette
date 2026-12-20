@@ -82,19 +82,21 @@ delta = lambda k: Ci @ (Rw(P[B[k]].matrix) @ R0[k].transposed()) @ C
 ang = lambda R: [math.degrees(x) for x in R.to_euler('XYZ')]         # bend, side, turn, as clip.py puts them on
 def of(d, s): return math.degrees(math.atan2(s * d.x, -d.z)), math.degrees(math.atan2(-d.y, math.hypot(d.x, d.z)))
 COL = ['x', 'y', 'z', 'hip bend', 'hip side', 'hip turn', 'back bend', 'back side', 'back turn', 'look bend', 'look side', 'look turn'] + [f'{k}{s}{e}' for s in 'LR' for k, e in (('arm', '.out'), ('arm', '.fwd'), ('elbow', ''), ('leg', '.out'), ('leg', '.fwd'), ('knee', ''), ('foot', ' pitch'))]
-rows = []; feet = {'L': [], 'R': []}; ank = {'L': [], 'R': []}; seg = {}
+rows = []; spot = {'L': [], 'R': []}; FILM = bool(os.environ.get('MQ_FILM')); feet = {'L': [], 'R': []}; ank = {'L': [], 'R': []}; seg = {}
 h0 = Ci @ now(B['hips'])
 for i in range(n):
     go(i); H, K, D = delta('hips'), delta('chest'), delta('head'); r = list((Ci @ now(B['hips']) - h0) / leg * 305) + ang(H) + ang(H.transposed() @ K) + ang(K.transposed() @ D)
     for s, g in (('L', 1), ('R', -1)):
         pt = {k: Ci @ now(B[k + s]) for k in ('upperArm', 'lowerArm', 'hand', 'upperLeg', 'lowerLeg', 'foot')}; u, l = pt['lowerArm'] - pt['upperArm'], pt['hand'] - pt['lowerArm']; t, k_ = pt['lowerLeg'] - pt['upperLeg'], pt['foot'] - pt['lowerLeg']
         r += [*of(K.transposed() @ u, g), math.degrees(u.angle(l)), *of(H.transposed() @ t, g), math.degrees(t.angle(k_)), -ang(delta('foot' + s))[0]]
-        toe = Ci @ (now(B['toes' + s]) if B.get('toes' + s) else now(B['foot' + s], 'tail')); feet[s].append(min(pt['foot'].z - 0, toe.z + (0 if i else 0))); ank[s].append(pt['foot'] - (Ci @ now(B['hips'])))
+        toe = Ci @ (now(B['toes' + s]) if B.get('toes' + s) else now(B['foot' + s], 'tail')); feet[s].append(min(pt['foot'].z - 0, toe.z + (0 if i else 0))); ank[s].append(pt['foot'] - (Ci @ now(B['hips']))); spot[s].append(tuple(toe))
     rows.append(r)
 X = np.array(rows); tr = X[-1, :2] - X[0, :2]; walk = float(np.hypot(*tr)); X[:, 0] -= np.linspace(0, tr[0], n); X[:, 1] -= np.linspace(0, tr[1], n); X[:, 2] -= X[:, 2].max()      # the way she travels apart from how she sways
 loop = bool((np.abs(X[0, 2:] - X[-1, 2:]) <= 1.3 * np.abs(np.diff(X[:, 2:], axis=0)).max(0) + 3).all()); spans = {}      # the seam is no bigger a step than the clip's own
 for s in 'LR':
-    z = np.array(feet[s]); on = z < z.min() + .055 * leg; e = np.flatnonzero(np.diff(np.r_[0, on.astype(int), 0])); spans[s] = [(int(a), int(b) - 1) for a, b in zip(e[::2], e[1::2]) if b - a > 2]
+    z = np.array(feet[s]); on = z < z.min() + .055 * leg
+    if FILM: a_ = np.array([p_[:2] for p_ in spot[s]]); a_ = np.stack([np.convolve(np.pad(x, 2, mode='edge'), np.ones(5) / 5, 'valid') for x in a_.T], 1); v_ = np.hypot(*np.gradient(a_, axis=0).T); st_ = v_ < .009 * leg; e_ = np.flatnonzero(np.diff(np.r_[1, st_.astype(int), 1])); [st_.__setitem__(slice(i_, j_), True) for i_, j_ in zip(e_[::2], e_[1::2]) if np.hypot(*(a_[min(j_, n - 1)] - a_[max(i_ - 1, 0)])) < .05 * leg]; on &= st_      # a foot that slides to a new place, hardly lifted, does not stand (its ball: rising on her toes moves the ankle)
+    e = np.flatnonzero(np.diff(np.r_[0, on.astype(int), 0])); spans[s] = [(int(a), int(b) - 1) for a, b in zip(e[::2], e[1::2]) if b - a > 2]
 stride = max(max(-(v.y) for v in ank[s]) - min(-(v.y) for v in ank[s]) for s in 'LR') / leg
 os.makedirs(out, exist_ok=True); tag = re.sub(r'[^\w-]+', '_', os.path.splitext(os.path.basename(src))[0] + ('_' + name if len(clips) > 1 else '')); pick = sorted({round(i * (n - 1) / 11) for i in range(12)})
 L = [f'# {tag}', '', f'{n} frames at 30 fps ({(n - 1) / 30:.2f} s), {"a loop" if loop else "not a loop"}. Reference only: take its timing, spacing and poses, fit them to her body, never its keys one for one.', '',
@@ -147,7 +149,7 @@ def clip_of():
         F.append(r)
     for k in F[0]:                                                        # one hemisphere, and a flat row a track
         pass
-    wid = {s: round((Ci @ rest(B['foot' + s])).x / leg, 4) if upright else None for s in 'LR'}; return dict(name=tag, frames=n, fps=30, loop=loop, down=spans, ankle=wid, arm=round(sum((now(B['upperArm' + s]) - now(B['lowerArm' + s])).length + (now(B['lowerArm' + s]) - now(B['hand' + s])).length for s in 'LR') / 2 / leg, 3), tracks={k: [r.get(k) for r in F] for k in F[0]})
+    wid = {s: round((Ci @ rest(B['foot' + s])).x / leg, 4) if upright else None for s in 'LR'}; o_ = (h0 - Ci @ rest(B['hips'])) / leg; return dict(name=tag, frames=n, fps=30, loop=loop, down=spans, **(dict(at=[round(o_.x, 4), round(o_.y, 4)]) if FILM else {}), ankle=wid, arm=round(sum((now(B['upperArm' + s]) - now(B['lowerArm' + s])).length + (now(B['lowerArm' + s]) - now(B['hand' + s])).length for s in 'LR') / 2 / leg, 3), tracks={k: [r.get(k) for r in F] for k in F[0]})
 import gzip
 with gzip.open(f'{out}/{tag}.clip.gz', 'wt') as fh: json.dump(clip_of(), fh, separators=(',', ':'))
 

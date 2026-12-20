@@ -8,7 +8,7 @@
 What went wrong before and why it is built so: a sleeve glued to its arm goes wherever the arm goes; one pulled back to the shape it was modelled in floats (no weight); a
 solver given both layers, or points that hold on to the wall opposite, tears itself apart. So: one layer, gravity, neighbours along the cloth only, contacts that
 place a point but never throw it."""
-import math
+import math, os
 import numpy as np
 from mq import deps                                                    # SciPy, where Blender has none
 from mq import steady
@@ -167,7 +167,7 @@ def lbs(X, I, W, M):
 
 CF = dict(grav=9.8, sub=18, air=14., drag=1.6, shear=8e-6, bend=8e-6, crease=.82, rub=.35, slip=.028, sewn=.06, gap=.0075, pad=.0045, vmax=3.2, warm=64, pre=130, fit=14)      # weight (body heights a second squared), steps a frame, air against the
 # cloth's face and along it (1/s), softness of shear and bend (0 stiff), how far a point's two neighbours may fold together (of their distance when flat), friction, how far a sleeve slides up its arm before it holds, how far from the armhole its seam still guides it, cloth to cloth, cloth to arm and clothes, fastest, frames from the modelled pose into the clip, frames a loop runs before it counts, sweeps of the fit
-DZ = .01; NTH = 56; TAKES = (1., 1.3, .75, 1.6, .9, 1.15)                  # cloth is chance: in air a little thicker or thinner it folds another way. A sleeve the checks find fault with is taken again (takes.py)
+DZ = .01; NTH = 56; TRUST = (1., .6, .35, .15, 0., 0.); TAKES = (1., 1.3, .75, 1.6, .9, 1.15)                  # cloth is chance: in air a little thicker or thinner it folds another way. A sleeve the checks find fault with is taken again (takes.py)
 
 def bent(arm):
     """How much this elbow counts as sharply bent: 0 below 45 degrees, 1 from 60 (a share, not a switch: a switch is a snap)."""
@@ -236,6 +236,64 @@ def L_imp(V, F, pins):
     from scipy.spatial import cKDTree
     e = [i for L in loops_of(F) if not set(L) & set(int(p) for p in pins) for i in L]; return 1 + 2 * np.exp(-(cKDTree(V[e]).query(V)[0] / .02) ** 2) if e else np.ones(len(V))
 
+class Guide:
+    """A film of her leads the sleeves (filmcloth.py): the points of cloth the film could follow go where it has them, what sticks out of the drawn sleeve is drawn in, where the drawn sleeve is wider the nearest cloth goes there. All of it
+    softly, across the picture only, as seen from her arm in the film and laid on her arm in the clip: cloth keeps its length, its weight, the arm inside it and its own two walls, and what no camera saw is left to them."""
+    GAIN, STILL, EVERY, MOST = .07, .7, 3, .0012
+    @staticmethod
+    def of(ws, take, S, fps):
+        f = f'{ws}/out/film/{take.name}.guide.npz' if take is not None else ''
+        if not S.on or not os.path.exists(f) or take.mirror or not take.own: return None
+        D = np.load(f); D = {k: D[k] for k in D.files}; mine = {L['part']: len(L['V']) for L in S.sl}
+        return Guide(D, take, S) if all((D[v + '_v'][D[v + '_part'] == n] < m).all() for v in ('front', 'side') for n, m in mine.items()) else None
+    def __init__(s, D, take, S):
+        s.D, s.S, s.fps = D, S, float(D['fps']); s.rate, s.a, s.n = take.rate, take.a, len(D['G']); b = [str(x) for x in D['bones']]; s.M = np.einsum('tbij,bjk->tbik', D['G'].astype(float), np.linalg.inv(D['rest'].astype(float)))[:, :, :3]; s.col = {S.bi[n]: i for i, n in enumerate(b) if n in S.bi}; s.V = {}; s.off = 0.
+        for v in ('front', 'side'): c = D[v + '_cam']; s.V[v] = dict(r=c[:3], u=c[3:6], o=c[6:9], px=c[9], wh=c[10:12], q=D[v + '_q'], c=D[v + '_c'], part=D[v + '_part'], vi=D[v + '_v'], b=D[v + '_b'], near=D[v + '_near'], white=D[v + '_white'])
+        s.hip = S.spine[0]
+    def at(s, trust):
+        """The same, trusted so far: a sleeve with a fault is taken again and leans on the film less each time (TRUST), in the end not at all."""
+        s.trust = trust; return s if trust > 0 else None
+    def see(s, w, p): q = p - w['o']; return np.stack([w['wh'][0] / 2 + q @ w['r'] * w['px'], w['wh'][1] / 2 - q @ w['u'] * w['px']], -1)
+    def film(s, b, x): i = min(int(x), s.n - 2); return s.M[i, s.col[b]] * (1 - x + i) + s.M[i + 1, s.col[b]] * (x - i)
+    def begin(s, L, f, M, pts):
+        """Frame f of the clip, her bones M, points of her robe and skirt."""
+        x = min(max((max(f, 0) * s.rate + s.a) / 30 * s.fps, 0.), s.n - 1.001); i = int(x); w1 = x - i; t = i + (w1 > .5); V = L['V']; s.now = []; caps = L['caps'][:2]; d = []; at = []
+        for b, p, _, q, _, _ in caps: u = np.clip((V - p) @ (q - p) / ((q - p) @ (q - p)), 0, 1); c = p + u[:, None] * (q - p); d.append(np.linalg.norm(V - c, axis=1)); at.append(c)
+        own = d[1] < d[0]; F = {b: s.film(b, x) for b in (L['up'], L['fo'], s.hip)}; ap = lambda A, X: X @ A[:, :3].T + A[:, 3]; mine = np.where(own[:, None], ap(M[L['fo']], at[1]), ap(M[L['up']], at[0])); his = np.where(own[:, None], ap(F[L['fo']], at[1]), ap(F[L['up']], at[0])); hp = s.S.rest[s.hip][:3, 3]
+        arms = {}
+        for K in s.S.sl: (b0, p0, _, p1, _, _), (b1, _, _, p2, _, _) = K['caps'][:2]; A, B_ = s.film(b0, x), s.film(b1, x); arms[K['sd']] = [ap(A, p0), ap(A, p1), ap(B_, p2)]
+        for v, w in s.V.items():
+            k = w['part'] == L['part']; far = v == 'side' and L['sd'] == 'right'; q = w['q'][i, k] * (1 - w1) + w['q'][i + 1, k] * w1; c = np.minimum(w['c'][i, k], w['c'][i + 1, k]); m = c > .15; sh = s.see(w, mine) - s.see(w, his); wt = w['white'][t]; body = np.zeros_like(wt); bp = ((s.see(w, pts) - (s.see(w, ap(M[s.hip], hp)) - s.see(w, ap(F[s.hip], hp)))) / 4).astype(int); ok = (bp >= 0).all(1) & (bp[:, 0] < wt.shape[1]) & (bp[:, 1] < wt.shape[0]); body[bp[ok, 1], bp[ok, 0]] = True; body = grow(body, 3)
+            yx = np.argwhere(wt & ~body); P2 = yx[:, ::-1] * 4. + 2; dist = {}
+            for sd, j in arms.items(): z = s.see(w, np.array(j)); dist[sd] = np.min([np.linalg.norm(P2 - z[e] - np.clip((P2 - z[e]) @ (z[e + 1] - z[e]) / max((z[e + 1] - z[e]) @ (z[e + 1] - z[e]), 1e-9), 0, 1)[:, None] * (z[e + 1] - z[e]), axis=1) for e in (0, 1)], 0)
+            oth = [dist[sd] for sd in dist if sd != L['sd']]
+            if oth: k_ = dist[L['sd']] < oth[0] + (-25 if far else 0 if v == 'front' else 25)
+            else: k_ = np.ones(len(yx), bool)
+            k_ &= dist[L['sd']] < .2 * w['px']; s.now.append(dict(w=w, sh=sh, q=q[m], c=c[m], vi=w['vi'][k][m], b=w['b'][k][m], near=w['near'][1 if far else 0][t], todo=yx[k_], shape=wt.shape, hold=None))
+        s.k = 0; F_ = L['C'].F; s.cells = F_
+    def pull(s, P):
+        """Where the film wants this cloth to go now: a small step for every point."""
+        Q = np.zeros_like(P); K = np.full(len(P), 1e-6)
+        for n in s.now:
+            w = n['w']; p = s.see(w, P) - n['sh']; E = np.zeros((len(P), 2)); W = np.zeros(len(P))
+            if len(n['q']):
+                e = n['q'] - np.einsum('jk,jki->ji', n['b'], p[n['vi']])
+                for j in range(4): g = n['b'][:, j] * n['c']; np.add.at(E, n['vi'][:, j], e * g[:, None]); np.add.at(W, n['vi'][:, j], g)
+            c = (p / 4).astype(int); ok = (c >= 0).all(1) & (c[:, 0] < n['shape'][1]) & (c[:, 1] < n['shape'][0]); y, x = c[ok, 1], c[ok, 0]; nr = n['near'][y, x].astype(int); out = (nr[:, 0] != y) | (nr[:, 1] != x); i = np.flatnonzero(ok)[out]; E[i] += (nr[out][:, ::-1] * 4. + 2 - p[i]) * .8; W[i] += .8
+            if len(n['todo']):
+                if s.k % s.EVERY == 0 or n['hold'] is None:
+                    q = p[s.cells]; u = np.array([.125, .375, .625, .875]); a, b = np.meshgrid(u, u); a, b = a.ravel(), b.ravel(); G = np.stack([(1 - a) * (1 - b), a * (1 - b), a * b, (1 - a) * b], 1); z = (np.einsum('gk,fki->fgi', G, q).reshape(-1, 2) / 4).astype(int); z = z[(z >= 0).all(1) & (z[:, 0] < n['shape'][1]) & (z[:, 1] < n['shape'][0])]; has = np.zeros(n['shape'], bool); has[z[:, 1], z[:, 0]] = True; has = grow(has, 1); m = n['todo'][~has[n['todo'][:, 0], n['todo'][:, 1]]]
+                    from scipy.spatial import cKDTree
+                    if len(m) > 3: t = m[:, ::-1] * 4. + 2; _, j = cKDTree(p).query(t); n['hold'] = (j, t)
+                    else: n['hold'] = ()
+                if n['hold']: j, t = n['hold']; a = np.zeros((len(P), 2)); k = np.zeros(len(P)); np.add.at(a, j, t - p[j]); np.add.at(k, j, 1); h = k > 0; E[h] += a[h] / k[h, None] * 1.2; W[h] += 1.2
+            Q += (E[:, :1] * w['r'] - E[:, 1:] * w['u']) / w['px']; K = np.maximum(K, W)
+        s.k += 1; Q /= np.maximum(K, 1.)[:, None]; l = np.linalg.norm(Q, axis=1, keepdims=True) * s.GAIN; return Q * s.GAIN * s.trust * np.minimum(1, s.MOST / np.maximum(l, 1e-12))
+
+def grow(m, k):
+    for _ in range(k): a = m.copy(); a[1:] |= m[:-1]; a[:-1] |= m[1:]; a[:, 1:] |= m[:, :-1]; a[:, :-1] |= m[:, 1:]; m = a
+    return m
+
 class Sleeves:
     DZ, bent = DZ, staticmethod(bent)
     def __init__(s, arm, info, objs):
@@ -295,7 +353,7 @@ class Sleeves:
             E = R == 0
             if not E.any(): break
             R = np.where(E, np.maximum.reduce([np.roll(R, 1, 1), np.roll(R, -1, 1)]), R)
-        S = (np.roll(R, 1, 1) + np.roll(R, -1, 1) + 2 * R) / 4; S = np.vstack([S[:1], (S[:-2] + S[2:] + 2 * S[1:-1]) / 4, S[-1:]]); return dict(z0=z[0], c=np.stack([cx, cy], 1), R=np.maximum(S, R * .985))
+        S = (np.roll(R, 1, 1) + np.roll(R, -1, 1) + 2 * R) / 4; S = np.vstack([S[:1], (S[:-2] + S[2:] + 2 * S[1:-1]) / 4, S[-1:]]); return dict(z0=z[0], c=np.stack([cx, cy], 1), R=np.maximum(S, R * .985), P=P[::4].astype(np.float32))
 
     def pen(s, X, H, H1=None, f=0.):
         """How deep points are inside the trunk, and the way out (level)."""
@@ -308,16 +366,22 @@ class Sleeves:
         return p, np.concatenate([d, np.zeros((len(d), 1))], 1)
 
     # ---- the solve
-    def fall(s, L, Ms, TR, fps, air=1.):
+    def fall(s, L, Ms, TR, fps, air=1., guide=None, when=None):
         """Where the cloth is at the end of every frame of Ms."""
         cf = s.cf; C = L['C']; sub = cf['sub']; h = 1 / fps / sub; pins = L['pins']; w = C.w[:, None]; free = C.w > 0; from_ = lambda M: lbs(L['V'], np.stack([np.full(C.n, L['up']), np.full(C.n, L['fo'])], 1), np.stack([1 - L['g'], L['g']], 1), M)
         pin = lambda M: lbs(L['V'][pins], L['I'][pins], L['W'][pins], M); ends = lambda M: [(M[b, :, :3] @ p + M[b, :, 3], M[c, :, :3] @ q + M[c, :, 3]) for b, p, c, q, _, _ in L['caps']]
         P = from_(Ms[0]); P[pins] = pin(Ms[0]); V = np.zeros_like(P); out = np.zeros((len(Ms),) + P.shape); p0, c0, hip = pin(Ms[0]), ends(Ms[0]), s.spine[0]; at = lambda M: M[hip, :, :3] @ s.rest[hip][:3, 3] + M[hip, :, 3]; 
         for f, M in enumerate(Ms):
-            p1, c1 = pin(M), ends(M); b1_ = s.by(L, M); b0_ = b1_ if f == 0 else b0_; go = (at(M) - at(Ms[max(0, f - 1)])) * fps; T0, T1 = TR[max(0, f - 1)], TR[f]; bd0, bd1 = bent(c0), bent(c1)
+            p1, c1 = pin(M), ends(M); b1_ = s.by(L, M); b0_ = b1_ if f == 0 else b0_; go = (at(M) - at(Ms[max(0, f - 1)])) * fps; T0, T1 = TR[max(0, f - 1)], TR[f]; bd0, bd1 = bent(c0), bent(c1); led = guide is not None and when[f] is not None
+            if led: guide.begin(L, when[f], M, T1['P'])
             for k in range(sub):
                 x = (k + 1) / sub; xp = k / sub; N = C.normal(P) if k % 3 == 0 else N; rel = V - go; V = V - rel * min(1., cf['drag'] * air * h) - N * (np.einsum('ij,ij->i', rel, N) * min(1., cf['air'] * air * h))[:, None]; V[:, 2] -= cf['grav'] * h      # air: it moves with her
                 old = P.copy(); P = P + V * h * w; P[pins] = p0 + (p1 - p0) * x; C.pull(P, cf, h)
+                if led:                                                   # led, hardly thrown. What lies on the arm is the arm's: in a film her elbow is not quite where hers is, and a sleeve drawn slimmer would be pulled through it. What hangs is the film's
+                    q = guide.pull(P) * w; far_ = np.full(C.n, 9.)
+                    for (_, _, _, _, ra, rb), (a0, b0), (a1, b1) in zip(L['caps'], c0, c1): A, ab = a0 + (a1 - a0) * x, b0 + (b1 - b0) * x - a0 - (a1 - a0) * x; t = np.clip((P - A) @ ab / (ab @ ab), 0, 1); far_ = np.minimum(far_, np.linalg.norm(P - A - t[:, None] * ab, axis=1) - ra - (rb - ra) * t - cf['pad'])
+                    q *= sm((far_ - .006) / .022)[:, None]
+                    P += q; old += q * guide.STILL
                 Q = P.copy(); C.curtain(P, cf['gap'], .0025); old += P - Q; touch = []      # its own walls: put right, not thrown (a push that counted as speed would keep the cloth boiling)
                 q, _, _, far = L['by']; d = P[q] - (b0_ + (b1_ - b0_) * x); l = np.linalg.norm(d, axis=1) + 1e-12; P[q] -= d * np.maximum(0, 1 - far / l)[:, None]      # by the armhole: guided by the seam, freer with every row
                 for nt, u0, wt in L['held']:                                  # it slides along the arm only so far, then holds on: the top of the cloth, the more the nearer to the fold over the arm
@@ -362,7 +426,7 @@ class Sleeves:
 
     def deepness(s, b): return 0 if s.par[b] < 0 else 1 + s.deepness(s.par[b])
 
-    def run(s, Ms, fps=30, pre=0, loop=0, sub=None, warm=None, takes=None):
+    def run(s, Ms, fps=30, pre=0, loop=0, sub=None, warm=None, takes=None, guide=None):
         """Ms: bone matrices (posed times rest inverse, world) frame by frame, the first `pre` only to settle. Returns for each later frame {bone index: 3 x 4}; a loop of
         `loop` frames comes back to where it began. takes: {part: which take}, see TAKES."""
         Ms = np.asarray(Ms, float)[:, :, :3]; cf = s.cf; warm = cf['warm'] if warm is None else warm
@@ -373,7 +437,7 @@ class Sleeves:
         A = np.concatenate([s.lead(Ms[0], warm), Ms]);      # from the modelled pose into the first one, then a moment to come to rest
         TR = [s.trunk(M) for M in A]; n_out = len(Ms) - pre; out = [{} for _ in range(n_out)]; s.deep = 0.; s.X = {}; keep, s.cf = cf, dict(cf, sub=sub or cf['sub']); cf = s.cf
         for L in s.sl:
-            X = s.fall(L, A, TR, fps, TAKES[(takes or {}).get(L['part'], 0) % len(TAKES)])[warm:]; Y = X[pre:]; Mp = Ms[pre:]; tr = TR[warm + pre:]
+            X = s.fall(L, A, TR, fps, TAKES[(takes or {}).get(L['part'], 0) % len(TAKES)], guide.at(TRUST[(takes or {}).get(L['part'], 0) % len(TRUST)]) if guide else None, [None if i < warm else (i - warm - pre) % loop if loop else max(0, i - warm - pre) for i in range(len(A))])[warm:]; Y = X[pre:]; Mp = Ms[pre:]; tr = TR[warm + pre:]
             if loop and pre >= loop:                                    # the cycle before and this one differ by almost nothing once it has settled: one fades into the other, and the loop closes
                 b = s.spine[0]; hp = lambda M: M[b, :, :3] @ s.rest[b][:3, 3] + M[b, :, 3]; Z = X[pre - loop:pre] + hp(Ms[pre]) - hp(Ms[pre - loop]); s.drift = float(np.abs(Z - Y[:loop]).max()); w = np.linspace(0, 1, loop, endpoint=False)[:, None, None]; Y = Y[:loop] * (1 - w) + Z * w
             n = len(Y); film = steady.Film(s, L, Mp[:n], tr[:n], bool(loop)); Y, d = film.settle(Y); s.deep = max(s.deep, d); s.X[L['part']] = Y; G = s.fit(L, Y, film)

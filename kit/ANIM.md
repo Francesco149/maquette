@@ -56,6 +56,7 @@ Body, head, feet, timing and face come out close to the film by themselves. Do n
 | Which way does the palm face? | | | `moves.facing(c, 'R', [(15, (0, 1, 0)), (70, (0, 1, 0))])`: the back of the hand looks back, so the palm to the viewer; a small change: `moves.turn(c, 15, 70, 'R', side=10, bend=5)` |
 | What does it touch, and does it really? | hair, cheek, sash, the other hand, nothing | `eye` says touches, or how far off | the `moves.turn(... x= y= z=)` line `eye` prints; a hand that rests lies ON something |
 | Does anything go through anything, or stand off it? | | fingers in hair, hand in sleeve | a few thousandths of x y z |
+| Sleeves, skirt, hair? | they follow the film by themselves | | `c.spring('free')`: simulated instead, if the film's cloth does something hers cannot |
 | Eyes, brows, mouth? | | | `c.key(f, {'face.laugh': .8})`: an offset on top of the film's |
 Write the table's answers for the beats into `NOTES.md` before you change anything: what you have not looked at close to, you have not checked. The film can be wrong (six fingers, an arm too long, a hand that melts): then do what it means, not what it shows.
 A clip you are happy with goes into the library for every other character: `./maquette keep LABEL CLIP`.

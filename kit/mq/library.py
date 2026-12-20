@@ -71,7 +71,9 @@ def aims(C, S, K=None):
 class Take:
     """A library clip on a time of its own: at(t) is its pose at frame t of the clip it plays in."""
     def __init__(s, path, frames=None, speed=1., amount=1., mirror=False, start=0., end=None):
-        J = json.load(gzip.open(path, 'rt')); s.name, s.loop, s.src = J['name'], J['loop'], path; s.own = bool(J.get('own')); s.face = {k: np.array(v, float) for k, v in J.get('face', {}).items()}; T = {k: np.array([r if r is not None else 0. for r in v], float) if v[0] is not None and not isinstance(v[0], list) else np.array([r for r in v], float) if v[0] is not None else None for k, v in J['tracks'].items()}; n0 = J['frames']; s.ankle = J['ankle']; s.arm = J['arm']
+        J = json.load(gzip.open(path, 'rt')); s.name, s.loop, s.src = J['name'], J['loop'], path; s.own = bool(J.get('own')); s.face = {k: np.array(v, float) for k, v in J.get('face', {}).items()}; T = {k: np.array([r if r is not None else 0. for r in v], float) if v[0] is not None and not isinstance(v[0], list) else np.array([r for r in v], float) if v[0] is not None else None for k, v in J['tracks'].items()}; n0 = J['frames']; s.ankle = J['ankle']; s.arm = J['arm']; s.a = int(start); s.mirror = bool(mirror); s.cloth = {k: np.array(v, float) for k, v in J.get('cloth', {}).items()}; s.sure = {k: np.array(v, float) for k, v in J.get('sure', {}).items()}
+        for x, y in [J['at']] if 'at' in J else []:                          # a film of her begins where she stood, not at the middle of the floor
+            for k in ('p', 'footL', 'footR'): T[k] = T[k].copy(); T[k][:, :2] += (x, y)
         if s.loop: T = {k: None if v is None else v[:-1] for k, v in T.items()}      # the last frame is the first again
         a, b = int(start), int(end if end is not None else n0); T = {k: None if v is None else v[a:b] for k, v in T.items()} if not s.loop else T; s.n = len(T['p']); s.down = {sd: np.zeros(n0, bool) for sd in 'LR'}
         for sd in 'LR':
@@ -82,6 +84,7 @@ class Take:
                 for i in range(1, len(v)):
                     if v[i] @ v[i - 1] < 0: v[i] *= -1
         if s.face: s.face = {k: v[:-1] if s.loop else v[a:b] for k, v in s.face.items()}
+        s.cloth, s.sure = ({k: v[:-1] if s.loop else v[a:b] for k, v in q.items()} for q in (s.cloth, s.sure))
         s.T = T                                                          # corners rounded, as our own keys are: a hand made clip shuts a fist in one frame
         for k, v in T.items():
             if v is None or v.ndim < 2: continue
@@ -127,6 +130,15 @@ class Take:
             if v is None or nm.startswith(('foot', 'low', 'p', 'fing', 'touch')): continue
             c = v.shape[1]
             for a, b in ((0, 4),) if c == 4 else ((0, 3), (3, 6)): m = v[:, a:b].mean(0); x = m + (v[:, a:b] - m) * k; v[:, a:b] = x / np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-9)
+    def hangs(s, b, t):
+        """Where the film has this bone of hair or skirt point, as the head or the hips see it, and how sure that is; None: not in the film."""
+        if s.mirror:
+            c, _, e = b.partition('.')
+            if c.startswith('skirt') and c[5:].isdigit(): N = len({k.split('.')[0] for k in s.cloth if k.startswith('skirt')}); b = f'skirt{(N - int(c[5:])) % max(N, 1)}.{e}'
+            else: b = b.replace('.L.', '.#.').replace('.R.', '.L.').replace('.#.', '.R.')
+        v = s.cloth.get(b)
+        if v is None: return None
+        x = t * s.rate; x = x % s.n if s.loop else max(0., min(s.n - 1., x)); i = int(x); f = x - i; j = (i + 1) % s.n if s.loop else min(i + 1, s.n - 1); d = v[i] * (1 - f) + v[j] * f; d = Vector((-d[0] if s.mirror else d[0], d[1], d[2])); return d.normalized(), float(s.sure[b][i] * (1 - f) + s.sure[b][j] * f)
     def at(s, t):
         x = t * s.rate; x = x % s.n if s.loop else max(0., min(s.n - 1., x)); i = int(x); f = x - i; j = (i + 1) % s.n if s.loop else min(i + 1, s.n - 1); R = {}
         for k, v in s.T.items():
