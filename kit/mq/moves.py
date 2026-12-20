@@ -13,7 +13,7 @@ def follow(c, head=2.6, wrists=2.2):
     c.drag.update({'spine': .35, 'chest': .85, 'upperChest': 1.1, 'neck': head - .6, 'head': head})
     for sd, t in (('L', 0.), ('R', .6)):
         for g, d in (('arm', .9), ('elbow', 1.45), ('forearm', 1.6), ('hand', wrists), ('fingers', wrists + .4), ('thumb', wrists + .2), ('index', wrists + .1),
-                     ('middle', wrists + .3), ('ring', wrists + .6), ('little', wrists + .85)): c.drag[g + sd] = d + t
+                     ('middle', wrists + .3), ('ring', wrists + .6), ('little', wrists + .85), ('shape', wrists + .3)): c.drag[g + sd] = d + t
     return c
 
 def body(c, f, x=0, y=0, z=0, hip=(0, 0, 0), back=(0, 0, 0), look=(0, 0, 0)):
@@ -46,29 +46,37 @@ ARMS = np.array([(.031, -.077, .005, -.010, -.157, 43, 24, 40, 60, -20, 18, 16, 
                  (.200, -.060, -.005, .020, -.060, 40, 6, 10, 26, -20, 4, 0, 22, 5, 0, 0)])             # hanging away from her
 def hand(c, f, s, x, z, y=None, w=1., **more):
     """A hand to a place, with the arm that goes with it: x outward on its own side (below 0: across her), z up, both from the chest bone and of the middle of the hand, as ./mq.sh film says them; y its depth (forward is below 0; by itself that of the
-    nearest known place). more: what is added to arm's angles: out fwd twist elbow roll bend side curl spread up reach. hand(c, 20, 'R', .14, .285, side=10). Then look (./mq.sh lab, film-beside) and correct which way the palm faces."""
+    nearest known place). more: what is added to arm's angles: out fwd twist elbow roll bend side curl spread up reach. hand(c, 20, 'R', .14, .285, side=10). Then look (./mq.sh lab, beside) and correct which way the palm faces."""
     d = np.hypot(ARMS[:, 0] - x, ARMS[:, 1] - z); k = 1 / (d + .012) ** 3; a = (ARMS[:, 2:] * (k / k.sum())[:, None]).sum(0); g = 1 if s == 'L' else -1; n = 'out fwd twist elbow roll bend side curl spread up reach'.split(); bad = set(more) - set(n)
     if bad: raise TypeError(f'hand() knows {n}, not {sorted(bad)}')
     arm(c, f, s, *(float(v) + more.get(q, 0) for v, q in zip(a[3:], n))); c.hand_ik(s, 'chest'); S = np.array(BODY.get('joint', (.07, 0, .06))); T = np.array([x + a[0], a[2] if y is None else y, z + a[1]]); r = np.linalg.norm(T - S); L = BODY.get('arm', .2); far = .84 * L
     if r > far: T = S + (T - S) * (far + .11 * L * (1 - math.exp(-(r - far) / (.11 * L)))) / r      # a film's arms grow; hers do not, and one pulled straight whips
     c.key(f, {f'hand{s}.w': w, f'hand{s}.x': g * float(T[0]), f'hand{s}.y': float(T[1]), f'hand{s}.z': float(T[2])}); return c
 
-SHAPE = dict(v=dict(fingers=88, index=4, middle=4, thumb=82, spread=14), fist=dict(fingers=88, index=86, thumb=46, spread=0), point=dict(fingers=86, index=3, thumb=40, spread=0), flat=dict(fingers=6, index=4, thumb=10, spread=3), open=dict(fingers=8, index=5, thumb=4, spread=15), cup=dict(fingers=34, index=26, thumb=16, spread=3), soft=dict(fingers=24, index=16, thumb=9, spread=5))
+SHAPE = ('fist', 'point', 'v', 'pinch', 'thumbup', 'flat', 'open', 'cup', 'soft')
 def shape(c, a, b, s, name, ease=6):
-    """The shape of a hand from frame a to b: fist, point, v, flat, open (fingers apart), cup, soft. It closes and opens within `ease` frames, over whatever is keyed there; before and after, the hand as keyed. After the hands of the clip are keyed."""
-    h = SHAPE[name]; g = {f'fingers{s}.curl': h['fingers'], f'middle{s}.curl': h.get('middle', h['fingers']), f'ring{s}.curl': h['fingers'] * 1.04, f'little{s}.curl': h['fingers'] * 1.06, f'index{s}.curl': h['index'], f'thumb{s}.curl': h['thumb'], f'fingers{s}.spread': h['spread']}
-    for k, v in g.items():
-        K = c.keys.get(k)
-        if K:
-            for f in [f for f in K if a - ease < f < b + ease]: del K[f]
-        c.key(a, {k: v}).key(b, {k: v})
-    return c
+    """The shape of a hand from frame a to b, as solved for her own hand (mq/hands.py; all of them: ./mq.sh hands): fist, point, v, pinch (the tips of thumb and forefinger meet), thumbup, flat, open (fingers apart), cup, soft. It closes and opens within
+    `ease` frames, over whatever is keyed there; one that begins where another ends goes straight over into it."""
+    if name not in SHAPE: raise TypeError(f'shape() knows {SHAPE}, not {name}')
+    k = f'shape{s}.{name}'; c.key(a - ease, {k: 0} if not any(a - ease - .5 < f < a for f in c.keys.get(k, {})) else {}).key(a, {k: 1}).key(b, {k: 1}).key(b + ease, {k: 0}); return c
 
 def turn(c, a, b, s, ease=6, **more):
     """A hand turned (or its arm moved) a little from frame a to b, on top of what is keyed: turn(c, 12, 70, 'R', roll=-40, side=10). What may be added: as in hand()."""
     g = 1 if s == 'L' else -1; n = dict(out=(f'arm{s}.out', 1), fwd=(f'arm{s}.fwd', 1), twist=(f'arm{s}.twist', g), elbow=(f'elbow{s}', 1), roll=(f'forearm{s}.twist', g), bend=(f'hand{s}.bend', 1), side=(f'hand{s}.side', g), up=(f'shoulder{s}.up', 1), reach=(f'shoulder{s}.fwd', 1), x=(f'hand{s}.x', g), y=(f'hand{s}.y', 1), z=(f'hand{s}.z', 1)); l = c.layer()
     for k, v in more.items(): ch, m = n[k]; l.key(a - ease, {ch: 0}).key(a, {ch: v * m}).key(b, {ch: v * m}).key(b + ease, {ch: 0})
     return c
+
+def facing(c, s, keys, ease=6):
+    """Which way the back of a hand looks, over a stretch of a played clip: facing(c, 'L', [(14, (0, 1, 0)), (40, (0, 1, 0)), (48, (1, 0, 0))]); x to her left, y back (so (0, 1, 0): the palm to the viewer), z up, as her chest sees it. The hand turns
+    about its own length; where it is and where its fingers point stays. Before the first key and after the last the clip's own turn comes back within `ease` frames. A film shows where a hand is better than how it is rolled."""
+    if c.take is None: raise TypeError('facing() is for a clip that is played (moves.play); in a keyed one use hand(..., roll=)')
+    h = c.take.T['hand' + s]; r = c.take.rate; n = len(h); ks = sorted((f * r, np.array(v, float) / max(np.linalg.norm(v), 1e-9)) for f, v in keys); a, b = ks[0][0], ks[-1][0]; e = ease * r; own = h[:, 3:6].copy()
+    for i in range(n):
+        if i < a - e or i > b + e: continue
+        v = np.array([np.interp(i, [k for k, _ in ks], [q[j] for _, q in ks]) for j in range(3)]); w = min(1., max(0., min((i - a + e) / e, (b + e - i) / e))); w = w * w * (3 - 2 * w); d = h[i, :3] / np.linalg.norm(h[i, :3]); v = v - d * (v @ d); o = own[i] - d * (own[i] @ d)      # kept in a clip: where the back of the hand looks
+        if np.linalg.norm(v) < .05: continue
+        v /= np.linalg.norm(v); o /= max(np.linalg.norm(o), 1e-9); t = math.atan2(np.cross(o, v) @ d, o @ v) * w; h[i, 3:6] = o * math.cos(t) + np.cross(d, o) * math.sin(t)
+    h[:, 3:6] = c.take.blur(h[:, 3:6], 1.2); h[:, 3:6] /= np.maximum(np.linalg.norm(h[:, 3:6], axis=1, keepdims=True), 1e-9); return c
 
 def cut(c, a, b, *what):
     """Takes the keys between frames a and b off the channels that begin with `what` ('handR', 'armR', 'face.'; none: all of them): for a stretch to key anew."""

@@ -1,12 +1,13 @@
 """Motion made by people, played on any body.   c = moves.play('walk_formal')   (clips.py; the library: kit/library/*.clip.gz, and your own in motion/)
 
-A library clip knows no body (tools/motion_ref.py writes it): where each limb points and which way it bends, how hips, chest and head are turned, where the feet stand in leg lengths, how the hands are held. Take puts it
+A library clip knows no body (mq/motion_ref.py writes it): where each limb points and which way it bends, how hips, chest and head are turned, where the feet stand in leg lengths, how the hands are held. Take puts it
 on her: the same directions, her own lengths; the feet on the ground where her legs and her skirt let them stand; what her big head, short arms and wide clothes do not allow is bent away by the slow curves of clip.py.
 On top of it everything an agent keys still works: the same channels, as offsets (`c.key(20, {'head.side': 4})`), layers, hand_ik, the face, cloth, checks."""
 import glob, gzip, json, math, os
 import numpy as np
 from mathutils import Quaternion, Vector, Matrix
 from mq.steady import sm
+from mq import hands
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 def find(name, ws='.'):
@@ -209,9 +210,7 @@ def pose(C, c, t, v, pad, ask, info):
     for sd, (nm, g) in C.SIDES.items():
         A = S['arm' + sd]; d, h, bend = Uc @ v3(A[:3]), Uc @ v3(A[3:6]), float(A[6]) + v(f'elbow{sd}'); o, f = C.rest_angles(U.inverted() @ d, g)
         cu = S.get('fing' + sd)
-        for i, fn in enumerate(C.FING):
-            a = (float(cu[i]) if cu is not None else 22.) + v(f'fingers{sd}.curl') + v(f'{fn.lower()}{sd}.curl')
-            for j, sg in enumerate(('Metacarpal', 'Proximal', 'Distal') if fn == 'Thumb' else ('Proximal', 'Intermediate', 'Distal')): C.rot(arm, nm + fn + sg, 'lx', -a * (.4 if fn == 'Thumb' and j == 0 else .8 if j == 2 else 1))
+        hands.put(C, sd, v, [(float(cu[i]) if cu is not None else 22. if i else 9.) + v(f'fingers{sd}.curl') * (1. if i else .34) + v(f'{fn.lower()}{sd}.curl') for i, fn in enumerate(C.FING)], v(f'fingers{sd}.spread'))
         Wh = Uc @ (axes(Vector(S['hand' + sd][:3]), Vector(S['hand' + sd][3:6])) @ me.hand[sd].transposed()).to_quaternion() if 'hand' + sd in S else None
         def put(rv):
             """The arm with a turn rv (a vector, degrees, as her chest sees it) on top of the clip's."""
