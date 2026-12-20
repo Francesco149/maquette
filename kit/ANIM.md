@@ -47,18 +47,21 @@ Make it hers with few, large decisions: the carriage, the tempo, how big, one po
 
 ## Or let her act it out first
 
-What the library does not have is not invented frame by frame: see it on her, then key it. A video model is given her own first frame, so body, clothes and camera are known, and `film.py` measures what she does.
+What the library does not have is not invented: see it on her, then take it over. A video model is given her own first frame; `film.py` reads the film by comparison with renders of herself and writes the clip.
 ```sh
 ./mq.sh film-make wave "She sees a friend, smiles, lifts one hand beside her head, palm to the viewer, and waves slowly, the other hand resting at her belt"
-                             # out/film/wave.jpg: twenty moments, and every frame of the quickest second; wave.md: when each hand moves and rests, and keys ready to paste. No MQ_VIDEO set: it says how to make the film yourself
-./mq.sh film FILE wave       # reads a film you have (it must start at out/film/start.png: ./mq.sh film-start)
-./mq.sh film-beside CLIP wave   # your clip under the film, same camera, same moments: the test
+        # out/film/wave.jpg: twenty moments, and every frame of the quickest second; wave.md: hands, head, back, eyes, mouth over time, and where they rest; clips/wave.py: a draft of the whole clip.
+        # No MQ_VIDEO set: it says how to make the film yourself; ./mq.sh film FILE wave reads it
+./mq.sh anim wave --fast && ./mq.sh film-beside wave wave      # her clip under the film, same camera, same moments: the test
 ```
-- Ask for **one** action, with its reason ("she sees a friend"), which hand, what the other does. Look at the film first: a hand with six fingers is fine, an action you do not believe is not; make another.
-- Read the beats and write them in the docstring, then: `moves.settle` at both ends, `moves.follow`, the keys from the `.md` on both wrists (`hand_ik`), the arms' angles for which way elbows and palms face (try eight at once: `./mq.sh lab`), then trunk and head, then the face.
-- Arms trail their keys by 2 or 3 frames (`follow`): key them that much before the film's frame. The film measures from where her chest *was*: when you shift her body, take that off the hands.
-- **Keep its rests.** Between two beats the same pose twice, nothing in between but breath. What the film wobbles, you hold.
-- Then the checks, as for any clip. The film knows nothing of her rig: where a check and the film disagree, the check wins.
+Most drafts pass the checks as they are. What is left is yours:
+- **Look at the film first.** A hand with six fingers is fine; an action you do not believe is not: make another (`MQ_SEED`). Ask for **one** action, with its reason ("she sees a friend"), which hand, what the other does.
+- **The shape of a hand is not read**: `moves.shape(c, 15, 70, 'R', 'point')` (fist, point, flat, open, cup, soft), after the hands are keyed. Nor which way the palm faces: `moves.hand(c, f, 'R', .25, .15, roll=-40, side=10)` adds to the arm that goes with that place (try eight at once: `./mq.sh lab`).
+- `not seen` in the `.md`: the hand was behind something; the draft goes straight from the last place to the next. Look at the picture and put it where it is.
+- **Keep its rests.** Between two beats the same pose twice, nothing in between but breath. Delete keys that only follow the film's wobble.
+- The film knows nothing of her rig, and its arms grow: where a check and the film disagree, the check wins.
+
+A clip you are happy with goes into the library for every other character: `./maquette keep LABEL CLIP` (hands find the same places on her: mouth, belt, each other).
 
 ## Or from a ready move
 

@@ -3,6 +3,7 @@ then make it hers: change the parameters, add a `c.layer()`, or key over it. Siz
   c = moves.walk('walk')      (also march, idle, jump, greet) the feet, hips, spine, head and arms of a good walk, with no tuning of contacts
 Every function returns the Clip. Angles as in ANIM.md; `arm` mirrors twist, roll and side for the right arm."""
 import math
+import numpy as np
 Clip = None; WS = None; BODY = {}; chan = None; ankle_up = None                                                        # set by clip.py
 HANG = 34.                                                                   # the first character's: the angles below were keyed for it
 def U(): return BODY['leg'] / .305
@@ -27,13 +28,66 @@ def arm(c, f, s, out, fwd, twist=0, elbow=20, roll=0, bend=0, side=0, curl=24, s
               f'fingers{s}.curl': curl, f'fingers{s}.spread': spread, f'thumb{s}.curl': .34 * curl + 1, f'index{s}.curl': curl * .68, f'ring{s}.curl': curl * 1.08,
               f'little{s}.curl': curl * 1.18, f'shoulder{s}.up': up, f'shoulder{s}.fwd': reach})
 
-def play(name, clip=None, frames=None, speed=1., amount=1., stride=1., out=None, stance=1., carriage=.85, mirror=False, start=0, end=None, blink=True, happy=.15, ws=None):
+# Where a hand is, and the arm that goes with it, as found on finished clips: the middle of the hand (outward, up, from the chest bone), the wrist from there (outward, up), its depth, then `arm`'s angles
+ARMS = np.array([(.031, -.077, .005, -.010, -.157, 43, 24, 40, 60, -20, 18, 16, 17, 5, -1, 12),        # folded before her
+                 (.072, -.026, .026, .004, -.092, 58, -2, 36, 84, -20, 14, 0, 26, 4, 3, 0),             # on the belt before her, the elbow out
+                 (.120, -.026, .000, -.004, -.055, 72, -8, 40, 88, -20, 12, 0, 34, 4, 3, 0),            # on her hip, the elbow well out
+                 (.115, -.010, .010, -.010, -.130, 48, 26, 4, 74, -14, 4, 2, 18, 8, 3, 5),              # leaving, low and out
+                 (.026, .112, -.002, -.037, -.150, 23, 32, 20, 121, -30, 4, -55, 14, 2, 5, 6),          # palms together on the chest, fingers up
+                 (-.036, -.006, .030, 0., -.185, 34, 44, 30, 100, -10, 6, 0, 26, 4, 1, 8),              # across her, the hand by the other elbow
+                 (-.020, .100, .022, -.020, -.185, 34, 56, 24, 112, -10, 4, 0, 26, 4, 3, 10),           # across her, higher
+                 (.034, .157, -.004, -.008, -.157, 28, 50, 20, 120, 0, 10, 0, 30, 4, 3, 8),             # at the mouth
+                 (.062, .150, -.004, -.050, -.155, 26, 38, 20, 122, -30, -6, -50, 6, 4, 5, 3),          # open before her chin, palms facing each other
+                 (.155, .120, -.005, -.045, -.120, 40, 26, -10, 118, -60, -8, -42, 8, 9, 5, 3),         # up before her shoulder, fingers up, palm to the viewer
+                 (.208, .128, -.022, -.038, -.095, 56, 22, -30, 92, -8, -16, 2, 4, 16, 11, 0),          # flung out, palm to the viewer
+                 (.140, .285, -.005, -.053, -.100, 92, 14, -40, 86, -8, -10, 14, 8, 10, 12, 2),         # up beside the head, palm to the viewer
+                 (.198, .255, .007, -.069, -.085, 88, 4, -48, 58, -14, -2, -20, 4, 15, 9, 0),           # up and out
+                 (.185, .370, .000, -.070, -.050, 128, 0, -46, 36, -10, -4, 0, 20, 8, 16, 0),           # high above her
+                 (.200, -.060, -.005, .020, -.060, 40, 6, 10, 26, -20, 4, 0, 22, 5, 0, 0)])             # hanging away from her
+def hand(c, f, s, x, z, y=None, w=1., **more):
+    """A hand to a place, with the arm that goes with it: x outward on its own side (below 0: across her), z up, both from the chest bone and of the middle of the hand, as ./mq.sh film says them; y its depth (forward is below 0; by itself that of the
+    nearest known place). more: what is added to arm's angles: out fwd twist elbow roll bend side curl spread up reach. hand(c, 20, 'R', .14, .285, side=10). Then look (./mq.sh lab, film-beside) and correct which way the palm faces."""
+    d = np.hypot(ARMS[:, 0] - x, ARMS[:, 1] - z); k = 1 / (d + .012) ** 3; a = (ARMS[:, 2:] * (k / k.sum())[:, None]).sum(0); g = 1 if s == 'L' else -1; n = 'out fwd twist elbow roll bend side curl spread up reach'.split(); bad = set(more) - set(n)
+    if bad: raise TypeError(f'hand() knows {n}, not {sorted(bad)}')
+    arm(c, f, s, *(float(v) + more.get(q, 0) for v, q in zip(a[3:], n))); c.hand_ik(s, 'chest'); S = np.array(BODY.get('joint', (.07, 0, .06))); T = np.array([x + a[0], a[2] if y is None else y, z + a[1]]); r = np.linalg.norm(T - S); L = BODY.get('arm', .2); far = .84 * L
+    if r > far: T = S + (T - S) * (far + .11 * L * (1 - math.exp(-(r - far) / (.11 * L)))) / r      # a film's arms grow; hers do not, and one pulled straight whips
+    c.key(f, {f'hand{s}.w': w, f'hand{s}.x': g * float(T[0]), f'hand{s}.y': float(T[1]), f'hand{s}.z': float(T[2])}); return c
+
+SHAPE = dict(fist=dict(fingers=88, index=86, thumb=46, spread=0), point=dict(fingers=86, index=3, thumb=40, spread=0), flat=dict(fingers=6, index=4, thumb=10, spread=3), open=dict(fingers=8, index=5, thumb=4, spread=15), cup=dict(fingers=34, index=26, thumb=16, spread=3), soft=dict(fingers=24, index=16, thumb=9, spread=5))
+def shape(c, a, b, s, name, ease=4):
+    """The shape of a hand from frame a to b: fist, point, flat, open (fingers apart), cup, soft. It closes and opens within `ease` frames, over whatever is keyed there; before and after, the hand as keyed. After the hands of the clip are keyed."""
+    h = SHAPE[name]; g = {f'fingers{s}.curl': h['fingers'], f'middle{s}.curl': h['fingers'], f'ring{s}.curl': h['fingers'] * 1.04, f'little{s}.curl': h['fingers'] * 1.06, f'index{s}.curl': h['index'], f'thumb{s}.curl': h['thumb'], f'fingers{s}.spread': h['spread']}
+    for k, v in g.items():
+        K = c.keys.get(k)
+        if K:
+            for f in [f for f in K if a - ease < f < b + ease]: del K[f]
+        c.key(a, {k: v}).key(b, {k: v})
+    return c
+
+def turn(c, a, b, s, ease=6, **more):
+    """A hand turned (or its arm moved) a little from frame a to b, on top of what is keyed: turn(c, 12, 70, 'R', roll=-40, side=10). What may be added: as in hand()."""
+    g = 1 if s == 'L' else -1; n = dict(out=(f'arm{s}.out', 1), fwd=(f'arm{s}.fwd', 1), twist=(f'arm{s}.twist', g), elbow=(f'elbow{s}', 1), roll=(f'forearm{s}.twist', g), bend=(f'hand{s}.bend', 1), side=(f'hand{s}.side', g), up=(f'shoulder{s}.up', 1), reach=(f'shoulder{s}.fwd', 1), x=(f'hand{s}.x', g), y=(f'hand{s}.y', 1), z=(f'hand{s}.z', 1)); l = c.layer()
+    for k, v in more.items(): ch, m = n[k]; l.key(a - ease, {ch: 0}).key(a, {ch: v * m}).key(b, {ch: v * m}).key(b + ease, {ch: 0})
+    return c
+
+def cut(c, a, b, *what):
+    """Takes the keys between frames a and b off the channels that begin with `what` ('handR', 'armR', 'face.'; none: all of them): for a stretch to key anew."""
+    for k, K in c.keys.items():
+        if not what or k.startswith(tuple(what)):
+            for f in [f for f in K if a < f < b]: del K[f]
+    return c
+
+def play(name, clip=None, frames=None, speed=1., amount=1., stride=1., out=None, stance=1., carriage=None, mirror=False, start=0, end=None, blink=True, happy=.15, ws=None):
     """Motion made by people, on her (mq/library.py; what there is: ./mq.sh library). play('talk', 'idle_talking'). speed or frames: its time; amount: larger or smaller about its mean pose; stride: of the steps; out: the arms further
-    from the body (deg; by itself 7 in wide sleeves); stance: how wide she stands; carriage: how far she holds herself as herself (1) or as the one who made it (0); start, end: a part of a one-shot. Then make it hers: every channel keyed on it is an offset, hand_ik and the face as always."""
+    from the body (deg; by itself 7 in wide sleeves); stance: how wide she stands; carriage: how far she holds herself as herself (1) or as the one who made it (0; by itself .85, and 0 for a clip kept from one of ours, whose stance is hers already); start, end: a part of a one-shot. Then make it hers: every channel keyed on it is an offset, hand_ik and the face as always."""
     from mq import library
     K = library.Take(library.find(clip or name, ws or WS or '.'), frames, speed, amount, mirror, start, end); L = BODY['leg']; step = math.hypot(*K.go) * K.n / 2.
-    K.carry(carriage); K.stride = stride * (min(1., .205 / L / max(step, 1e-6)) if BODY.get('hem', .3) < .1 and step > 0 else 1.); K.out, K.stance = (7. if BODY.get('wide') else 0.) if out is None else out, stance      # a floor-length skirt has only so much cloth
-    c = Clip(name, K.frames, loop=K.loop, travel=(K.go[0] * K.n * L * K.stride, K.go[1] * K.n * L * K.stride, 0) if K.loop else (0, 0, 0)); c.take = K; n = K.frames; c.key(0, {'face.happy': happy})
+    K.carry((0. if K.own else .85) if carriage is None else carriage); K.stride = stride * (min(1., .205 / L / max(step, 1e-6)) if BODY.get('hem', .3) < .1 and step > 0 else 1.); K.out, K.stance = (7. if BODY.get('wide') and not K.own else 0.) if out is None else out, stance      # a floor-length skirt has only so much cloth
+    c = Clip(name, K.frames, loop=K.loop, travel=(K.go[0] * K.n * L * K.stride, K.go[1] * K.n * L * K.stride, 0) if K.loop else (0, 0, 0)); c.take = K; n = K.frames
+    if K.face:                                                           # a clip of ours brings its face
+        for f in range(n + (0 if K.loop else 1)): x = f * K.rate; c.key(f, {'face.' + k: float(np.interp(x, np.arange(len(a)), a)) for k, a in K.face.items()})
+        return c
+    c.key(0, {'face.happy': happy})
     if blink:
         for t in ([n * .62] if n < 100 else [n * .31, n * .78]):
             for d, b in ((-2, 0), (0, 1), (1, 1), (4, 0)): c.key(t + d, {'face.blink': b})
