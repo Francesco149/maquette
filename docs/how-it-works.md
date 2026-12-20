@@ -31,7 +31,8 @@ Why depth is measured: we flattened a finished face on purpose. The front view's
 - **Two thirds of the time went by after every check was green**, polishing what nobody sees. Hence one review, three serious faults, and a rule to stop.
 - **Waiting was context, not Blender.** Each call re-reads everything so far: about 25 seconds at 120,000 tokens before a word is written. Short sessions with small contexts beat one long one.
 - **More than half of what the agent wrote was its own helper scripts**, the same ones in each run. They are commands now.
-- **A green check can be blind.** Three times the pictures showed a fault every check passed. Each became a check.
+- **A green check can be blind.** Four times the pictures showed a fault every check passed. Each became a check. And a sheet of pictures can be blind too: a sleeve that flickers for one frame is on none of twelve spread frames. It took a person
+  watching the clip; now a check compares every frame with its neighbours and shows the agent five in a row.
 - **Two views of one drawing can contradict each other**, and the model then copies both. Her sleeves were open along their whole edge from the front and closed round the wrist from the side; they could not hang. They were cut again later,
   from the front picture, as the garment is sewn ([how](animation.md#wide-sleeves)).
 
