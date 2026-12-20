@@ -18,6 +18,8 @@ Read the general part once and only your action's line. **Play a library clip be
 | Action | Library | What it is |
 |---|---|---|
 | Stand | idle, idle_foldarms, idle_rail, idle_lantern | one even breath of 2 to 2.5 s (a calm one up to 5); chest 2-3 deg, head 2-6, hands 4-12, hips 1-5 |
+| Stand, and look at something | idle_curious | the eyes go first, the head follows by 34 deg over 25 frames, stays there for 1.5 s (a blink in it), and comes back in 25; the body does nothing |
+| Stand, half asleep | idle_sleepy | the lids sink in 20, the head forward by 10 after them; 1 s like that, then a small start, eyes wide for a second, two blinks |
 | Talk | idle_talking, idle_talkingphone, sitting_talking | hands close to the body, small beats of 15 to 35 on the stressed words, 3 or 4 in 3 s, each 5 to 8 frames and then rest; the head nods with them (30), the chest 6 deg |
 | Nod yes | yes | a hand up in 10 frames, held; four nods of 8 to 10 frames each, the first the largest; hand down in 20 |
 | Shake no | idle_no | the head alone, 25 deg to a side, three or four turns, smaller each time; shoulders almost still |
@@ -45,13 +47,23 @@ Read the general part once and only your action's line. **Play a library clip be
 | Pray | pray | palms together, head down, eyes shut 18 after the start; nothing moves for 3 s |
 | Tuck hair behind the ear | hair | one hand up the side of the head in 20, along the ear in 15, down in 25; the other arm hangs |
 | Present, "here you are" | present | one arm sweeps out, the other follows 8 later and lower; the eyes go to the viewer, not to the hands |
+| Laugh out loud | laugh | head back by 10 and eyes shut within 8; mouth wide for 2.5 s, the shoulders shake; the eyes open first, the smile goes last |
+| Sigh | sigh | shoulders up with the breath for 1.5 s, then everything sinks: head to the side, hands apart and down, eyes shut for 1.2 s |
+| Sneeze | sneeze | eyes shut, head far back for 1 s with the hands before the face; then the whole upper body forward in 8, down there for half a second, up slowly |
+| Too hot | hot | one hand fans beside the cheek, 7 frames a stroke and small, the other at the collar; two goes with a breath between |
+| Photo, V sign | peace | head tipped 10 and eyes shut in a smile; two fingers beside the cheek, the other hand on the hip; held for 3 s |
+| Blow a kiss | kiss | fingertips on the lips for 1 s with shut eyes, then the arm goes out, palm up; the eyes open only when it is there |
+| Scold | scold | leaning forward, a hand on the hip, one finger up, six small shakes of 6 frames each |
+| Listen | listen | a hand behind the ear, the trunk leans 15 toward the sound and stays; the eyes move, nothing else |
 | Walk | walk, walk_formal, walk_carry | 1.1 to 1.4 s for two steps, 2 s with a load; the heel lands with the leg straight, the knee bends to 50-90 deg as it passes; hips up and down 13 to 20, sideways 15 to 26; head level and still (2 to 4 deg); arms from the shoulder, 20 to 100 |
 | Run, jog | jog_fwd, sprint | 0.7 to 0.9 s; each foot down for only 5 frames; hips 90 up and down, chest turning against them, elbows at 90 |
 | Jump | jump_start, jump, jump_land | crouch of 130 to 180 in 8 to 10 frames, off in 2 to 3; the trunk straightens before the legs; landing as deep as the crouch, up again in 20 to 25 with the arms last |
 | Sit down, get up | sitting_enter, sitting_exit, sitting_idle | the trunk leans 140 forward before the hips go back and down (90 back, 125 down in 25 frames); up: lean first, then rise |
 | Lie, get up | laytoidle | 1.5 s: elbow, hip, knee, then up; never in one go |
 
-## What her clothes allow
+## What her body and clothes allow
+
+A chibi's arm ends at her cheek: a hand over the eyes, on the crown or stretched above the head does not work (a film will show it all the same), one at the mouth, the ear or the cheek does. Arms crossed on the chest collide.
 
 A floor-length skirt: standing actions, walks (the stride is shortened by itself), small hops. Not: running, sitting, deep crouches, lunges, throws with a step. A short skirt or trousers: everything. Wide sleeves with `walk_formal`: its arms hang so close that the sleeve bunches against the hip; take `walk`. Wide sleeves: everything slow; a hand that whips (throw, punch)
 turns them over. Long hair: anything but lying down. A red check on such a clip is the clothes talking: choose another clip, do not fight it.
