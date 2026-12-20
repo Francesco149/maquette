@@ -21,15 +21,30 @@ Read the general part once and only your action's line. **Play a library clip be
 | Talk | idle_talking, idle_talkingphone, sitting_talking | hands close to the body, small beats of 15 to 35 on the stressed words, 3 or 4 in 3 s, each 5 to 8 frames and then rest; the head nods with them (30), the chest 6 deg |
 | Nod yes | yes | a hand up in 10 frames, held; four nods of 8 to 10 frames each, the first the largest; hand down in 20 |
 | Shake no | idle_no | the head alone, 25 deg to a side, three or four turns, smaller each time; shoulders almost still |
-| Call over, beckon | idle_rail_call | one hand, 80 up and down at the mouth or from the wrist, the trunk leans 10 toward them |
+| Call out to somebody far | idle_rail_call | one hand, 80 up and down at the mouth or from the wrist, the trunk leans 10 toward them |
 | Give, press, take | interact, chest_open, pickup_table | the hand straight there in 10 to 12 (120 to 190), eyes on it before it leaves; 5 to 8 frames at it; back slower. From the waist: the chest turns 50 deg, the head only 30 |
 | Eat, drink | consume | hand to the mouth, not the mouth to the hand: 150 up in 12, the head dips 20 to meet it, rest of 10 |
 | Pour, sprinkle | farm_watering, farm_plantseed | a slow swing of 160 fore and aft over 3 to 4 s, the weight going with it (13), the free hand keeps balance |
-| Greet, wave | (none: film it) | hand up 250 to 300 in 8 to 20, head tips 30 to 80 toward them a moment later, the weight onto one leg, the other hand at rest on the belt. Lively: two or three waves from the wrist, 1.5 to 2 s in all. Calm: five half swings of 55, 14 frames each, the forearm does it and the upper arm stands still |
+| Greet, wave | wave | hand up 250 to 300 in 8 to 20, head tips 30 to 80 toward them a moment later, the weight onto one leg, the other hand at rest on the belt. Lively: two or three waves from the wrist, 1.5 to 2 s in all. Calm (`wave`): five half swings of 55, 14 frames each, the forearm does it and the upper arm stands still |
 | Joy, victory | dance | the whole body for one second, then a held pose with one arm high (290), still; breath only |
-| Giggle behind the hands | (none: film it) | both hands to the mouth in 17 to 21, up one line and no detour; held there for 3 s while only the shoulders and head beat four times, each smaller; eyes shut 15 after the hands arrive; down in 24, slower than up |
+| Giggle behind the hands | giggle | both hands to the mouth in 17 to 21, up one line and no detour; held there for 3 s while only the shoulders and head beat four times, each smaller; eyes shut 15 after the hands arrive; down in 24, slower than up |
 | Hit | hit_head, hit_chest | 3 to 5 frames there, head last by 2, 15 to 25 back; nothing before it |
-| Startled | (none: film it) | a dip of 6 frames, then the hands fly apart and up (200 to each side) in 12, eyes wide and one blink on the way, hang for 8, come together at the chest in 12, held for 40 while the breath comes back; the sigh takes them home in 25 |
+| Startled | startle | a dip of 6 frames, then the hands fly apart and up (200 to each side) in 12, eyes wide and one blink on the way, hang for 8, come together at the chest in 12, held for 40 while the breath comes back; the sigh takes them home in 25 |
+| Bow | bow | from the hips, back and head one line, down in 24, the eyes closing on the way; still for 10; up in 24, slower at the end, the eyes open last |
+| Think | think | one hand to the chin in 13, the other arm under its elbow; then nothing moves for 3 s but the eyes; the idea: the fist lifts off the chin, a blink and a nod, home in 20 |
+| Shy | shy | hands clasped under the chin in 15, the head tips 8 to the side and stays down for 2 s; a blink, then she looks up with wide eyes and an open smile for 1 s |
+| Clap | clap | palms together, fingers up, before the chin; 13 frames a clap, apart by no more than a hand's width; eyes shut in a smile; the last one stays together for a second |
+| Cheer, victory | cheer | both fists high in 18, held for 1 s; one comes down to the chest, the other stays up for 1.5 s more: the pose one remembers |
+| Point the way | point | arm out level in 15, one finger, the head looks along it, held for 1.7 s; it sinks to her side, she looks back; only then the hands fold |
+| Sad, a tear | sad | shoulders and head sink first (12), then a fist to one eye, there for 1.7 s, taken off slowly; the other hand just hangs |
+| Offended | pout | hands to the hips in 14, elbows wide; eyes shut and chin up for 2 s; one look back from the side |
+| Yawn | yawn | a hand to the mouth in 22, the head goes back by 16 as the mouth opens wide; 2.5 s, most of it still; shoulders sink after it |
+| Shrug, "no idea" | shrug | both hands out, palms up, level with the waist in 20; the head tips to one side only when they are there; held for 2 s |
+| Refuse politely | refuse | both palms up before the shoulders in 12, small quick waves of 20 to 30 from the wrists, the head down and eyes shut at the end |
+| Call over | beckon | leans forward by 12 and stays there; the hand before the shoulder, the fingers call four times, 23 frames each, the last the smallest |
+| Pray | pray | palms together, head down, eyes shut 18 after the start; nothing moves for 3 s |
+| Tuck hair behind the ear | hair | one hand up the side of the head in 20, along the ear in 15, down in 25; the other arm hangs |
+| Present, "here you are" | present | one arm sweeps out, the other follows 8 later and lower; the eyes go to the viewer, not to the hands |
 | Walk | walk, walk_formal, walk_carry | 1.1 to 1.4 s for two steps, 2 s with a load; the heel lands with the leg straight, the knee bends to 50-90 deg as it passes; hips up and down 13 to 20, sideways 15 to 26; head level and still (2 to 4 deg); arms from the shoulder, 20 to 100 |
 | Run, jog | jog_fwd, sprint | 0.7 to 0.9 s; each foot down for only 5 frames; hips 90 up and down, chest turning against them, elbows at 90 |
 | Jump | jump_start, jump, jump_land | crouch of 130 to 180 in 8 to 10 frames, off in 2 to 3; the trunk straightens before the legs; landing as deep as the crouch, up again in 20 to 25 with the arms last |

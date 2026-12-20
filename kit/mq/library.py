@@ -16,10 +16,43 @@ def find(name, ws='.'):
     have = sorted({os.path.basename(f)[:-8] for d in (f'{ws}/motion', os.path.join(HERE, '..', 'library')) for f in glob.glob(f'{d}/**/*.clip.gz', recursive=True)}); raise SystemExit(f'no library clip {name}; there are: ' + ', '.join(have))
 
 MIRROR = {'L': 'R', 'R': 'L'}
+
+# ---- where a hand touches her, said so that it holds for anybody: a height along the bone, an angle round it, how far off the surface
+PART = dict(trunk=('chest', ('hips', 'spine', 'chest', 'upperChest')), head=('head', ('head',)))
+def hand_of(C): p = lambda b: C.B['left' + b].head_local; return 2 * (p('MiddleProximal') - p('Hand')).length      # a hand, the measure of every clearance
+def palm(C, sd): nm = C.SIDES[sd][0]; return (C.wpos(nm + 'Hand') + C.wpos(nm + 'MiddleProximal')) / 2
+def span(C, part):
+    if part == 'head': h = C.HULLS['head']; return h['z0'], h['z1'] - h['z0']
+    return 0., (C.B['neck'].head_local - C.B['hips'].head_local).length
+def place(C, p, part):
+    b, which = PART[part]; l = C.P[b].matrix.inverted() @ (C.arm.matrix_world.inverted() @ p); pen, _ = C.hull_pen(p, which); r = math.hypot(l.x, l.z); z0, L = span(C, part)
+    return None if pen <= -.9 or r < 1e-5 else ((l.y - z0) / L, l.x / r, l.z / r, -pen)
+def spot(C, u, c, s_, clear, part):
+    b, which = PART[part]; M = C.arm.matrix_world @ C.P[b].matrix; z0, L = span(C, part); k = max(math.hypot(c, s_), 1e-6); a = M @ Vector((0, z0 + u * L, 0)); d = M.to_3x3() @ Vector((c / k, 0, s_ / k)); f = lambda r: C.hull_pen(a + d * r, which)[0] + clear
+    hi = .36; lo = next((r for r in np.linspace(hi - .02, .02, 18) if f(r) >= 0), None)      # from outside in
+    if lo is None: return None
+    hi = lo + .02
+    for _ in range(8): m = (lo + hi) / 2; lo, hi = (m, hi) if f(m) >= 0 else (lo, m)
+    return a + d * lo
+def aims(C, S):
+    """Where the clip's touches want her wrists: side -> (how much, the wrist's place). Two hands that lie together keep lying together, each giving half."""
+    A = {}; hand = hand_of(C); m = {sd: palm(C, sd) for sd in 'LR'}
+    for sd in 'LR':
+        t = S.get('touch' + sd); q, ws = Vector(), 0.
+        if t is None: return {}
+        for part, k in (('trunk', 0), ('head', 5)):
+            x = spot(C, t[k], t[k + 1], t[k + 2], t[k + 3] * hand, part) if t[k + 4] > .01 else None
+            if x is not None: q += x * float(t[k + 4]); ws += float(t[k + 4])
+        A[sd] = [max(0., min(1., ws)), q / ws if ws > 0 else m[sd].copy()]
+    w = float(S['pair'][3])
+    if w > .01:
+        a, b = (m[sd].lerp(A[sd][1], A[sd][0]) for sd in 'LR'); e = a + C.delta('chest') @ Vector(S['pair'][:3]) * hand - b
+        for sd, x, g in (('L', a, -.5), ('R', b, .5)): A[sd] = [max(A[sd][0], w), x + e * g * w]
+    return {sd: (w_, x + C.wpos(C.SIDES[sd][0] + 'Hand') - m[sd]) for sd, (w_, x) in A.items() if w_ > .01}
 class Take:
     """A library clip on a time of its own: at(t) is its pose at frame t of the clip it plays in."""
     def __init__(s, path, frames=None, speed=1., amount=1., mirror=False, start=0., end=None):
-        J = json.load(gzip.open(path, 'rt')); s.name, s.loop, s.src = J['name'], J['loop'], path; T = {k: np.array([r if r is not None else 0. for r in v], float) if v[0] is not None and not isinstance(v[0], list) else np.array([r for r in v], float) if v[0] is not None else None for k, v in J['tracks'].items()}; n0 = J['frames']; s.ankle = J['ankle']; s.arm = J['arm']
+        J = json.load(gzip.open(path, 'rt')); s.name, s.loop, s.src = J['name'], J['loop'], path; s.own = bool(J.get('own')); s.face = {k: np.array(v, float) for k, v in J.get('face', {}).items()}; T = {k: np.array([r if r is not None else 0. for r in v], float) if v[0] is not None and not isinstance(v[0], list) else np.array([r for r in v], float) if v[0] is not None else None for k, v in J['tracks'].items()}; n0 = J['frames']; s.ankle = J['ankle']; s.arm = J['arm']
         if s.loop: T = {k: None if v is None else v[:-1] for k, v in T.items()}      # the last frame is the first again
         a, b = int(start), int(end if end is not None else n0); T = {k: None if v is None else v[a:b] for k, v in T.items()} if not s.loop else T; s.n = len(T['p']); s.down = {sd: np.zeros(n0, bool) for sd in 'LR'}
         for sd in 'LR':
@@ -29,11 +62,12 @@ class Take:
             if v is not None and v.ndim == 2 and v.shape[1] == 4:
                 for i in range(1, len(v)):
                     if v[i] @ v[i - 1] < 0: v[i] *= -1
+        if s.face: s.face = {k: v[:-1] if s.loop else v[a:b] for k, v in s.face.items()}
         s.T = T                                                          # corners rounded, as our own keys are: a hand made clip shuts a fist in one frame
         for k, v in T.items():
             if v is None or v.ndim < 2: continue
             v = s.blur(v, 2.2 if k.startswith('fing') else 1.6 if k.startswith('foot') else 1.1)
-            for a_, b_ in {4: ((0, 4),), 6: ((0, 3), (3, 6)), 7: ((0, 3), (3, 6)), 10: ((3, 7), (7, 10))}.get(v.shape[1], ()): v[:, a_:b_] /= np.maximum(np.linalg.norm(v[:, a_:b_], axis=1, keepdims=True), 1e-9)
+            for a_, b_ in {4: ((0, 4),), 6: ((0, 3), (3, 6)), 7: ((0, 3), (3, 6)), 10: ((3, 7), (7, 10))}.get(v.shape[1], ()) if not k.startswith('touch') else ((1, 3), (6, 8)): v[:, a_:b_] /= np.maximum(np.linalg.norm(v[:, a_:b_], axis=1, keepdims=True), 1e-9)
             T[k] = v
         if mirror: T = s.mirrored(T); s.down = {sd: s.down[MIRROR[sd]] for sd in 'LR'}; s.ankle = {sd: None if s.ankle[MIRROR[sd]] is None else -s.ankle[MIRROR[sd]] for sd in 'LR'}
         s.T = T; s.ground = None; s.frames = int(round(frames or (s.n if s.loop else s.n - 1) / speed)); s.rate = (s.n if s.loop else s.n - 1) / s.frames; s.walk()
@@ -47,6 +81,8 @@ class Take:
             elif k == 'p': v[:, 0] *= -1
             elif k.startswith('arm'): v[:, 0] *= -1; v[:, 4] *= -1; v[:, 5] *= -1
             elif k.startswith('hand'): v[:, 0] *= -1; v[:, 3] *= -1
+            elif k.startswith('touch'): v[:, 1] *= -1; v[:, 6] *= -1
+            elif k == 'pair': v[:, 1] *= -1; v[:, 2] *= -1
             elif k.startswith('foot'): v[:, 0] *= -1; v[:, 5] *= -1; v[:, 6] *= -1; v[:, 7] *= -1
             return v
         return {k: flip(k[:-1] + MIRROR[k[-1]] if k[-1] in 'LR' and k not in ('hips',) else k, T[k[:-1] + MIRROR[k[-1]] if k[-1] in 'LR' else k]) for k in T}
@@ -68,7 +104,7 @@ class Take:
     def more(s, k):
         """The same motion, larger (or smaller): every turn and direction further from its mean by k."""
         for nm, v in s.T.items():
-            if v is None or nm.startswith(('foot', 'low', 'p', 'fing')): continue
+            if v is None or nm.startswith(('foot', 'low', 'p', 'fing', 'touch')): continue
             c = v.shape[1]
             for a, b in ((0, 4),) if c == 4 else ((0, 3), (3, 6)): m = v[:, a:b].mean(0); x = m + (v[:, a:b] - m) * k; v[:, a:b] = x / np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-9)
     def at(s, t):
@@ -137,6 +173,7 @@ def pose(C, c, t, v, pad, ask, info):
         for ch_, ax in (('up', (0, -g, 0)), ('fwd', (0, 0, -g))):
             if v(f'shoulder{sd}.{ch_}'): C.rot(arm, nm + 'Shoulder', ax, v(f'shoulder{sd}.{ch_}'))
     upd(); Uc = U @ ch.inverted()                                          # what is keyed on her chest carries the arms along
+    held = {}
     for sd, (nm, g) in C.SIDES.items():
         A = S['arm' + sd]; d, h, bend = Uc @ v3(A[:3]), Uc @ v3(A[3:6]), float(A[6]) + v(f'elbow{sd}'); o, f = C.rest_angles(U.inverted() @ d, g)
         cu = S.get('fing' + sd)
@@ -152,7 +189,22 @@ def pose(C, c, t, v, pad, ask, info):
         if bo or bf: q = d.rotation_difference(U @ C.dir_of(o + bo, f + bf, g)); x, a_ = (U.inverted() @ q @ U).to_axis_angle(); base = Vector(x) * math.degrees(a_)
         k = ('turn', sd); e = C.curve(c, k, t); e = Vector(e) if e is not None else Vector()
         if ask: C.NEED.setdefault(k, {})[int(round(t))] = tuple(lacks(C, sd, base + e, U.inverted() @ d, g, pad, put))
-        put(base + e); info['fix'][sd] = e.length; C.hand_to(c, sd, t, v, pad, ask)
+        put(base + e); info['fix'][sd] = e.length
+    aim = aims(C, S)                                                       # both arms as the clip turns them; now what they touch
+    for sd, (nm, g) in C.SIDES.items():
+        if sd in aim:
+            q = C.delta(nm + 'Hand').copy(); w, T = aim[sd]; push = Vector()
+            def to(ask=False): C.hand_to(c, sd, t, v, pad, ask, (w, T + push)); C.set_world(arm, nm + 'Hand', q); upd()
+            to()
+            if ask and w > .3:                                             # fingers held as the clip holds them may meet a rounder chin: the skin of the hand says how far off it stays
+                for _ in range(3):
+                    deep = max(((C.hull_pen(arm.matrix_world @ P[b].matrix @ x), b) for b, x in C.hand_skin(sd)), key=lambda r: r[0][0], default=((-1, None), ''))[0]
+                    if deep[1] is None or deep[0] <= .003: break
+                    push += deep[1] * (deep[0] - .002); to()
+                to('elbow'); left = C.STUCK.get(sd, 0.)
+                if left > C.press(sd, 0, pad): push += C.delta('chest') @ Vector((0, -.93, .36)) * (left - .006)      # no swing of the elbow clears her: her arms are short for a belly like this, and the hand comes forward
+                C.NEED.setdefault(('hand', sd), {})[int(round(t))] = tuple(C.delta('chest').inverted() @ push)
+        C.hand_to(c, sd, t, v, pad, ask)
         hb, hs = v(f'hand{sd}.bend'), v(f'hand{sd}.side')
         if hb: C.rot(arm, nm + 'Hand', 'lx', -hb)
         if hs: C.rot(arm, nm + 'Hand', 'lz', hs)
