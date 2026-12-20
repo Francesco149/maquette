@@ -667,14 +667,15 @@ def measure_fold(moves):
     """Where her hands can lie folded (moves.fold): the pose is tried on her, and the hands go forward and up, the elbows out, by the least that takes both arms, wrist to fingertips, out of her clothes.
     None: no room (a wide skirt, short arms): they hang."""
     best = None
-    for e, fz, fy in sorted(((e, z, y) for e in (0, 8, 16, 24) for z in (0., .02, .04) for y in (0., -.01, -.02, -.03, -.045, -.06)), key=lambda q: q[0] / 8 + q[1] / .02 - q[2] / .012):
+    for e, fz, fy in sorted(((e, z, y) for e in (0, 8, 16, 24) for z in (0., .012, .02, .03, .045) for y in (0., -.012, -.024, -.036, -.05)), key=lambda q: q[0] / 10 + q[1] / .009 - q[2] / .015):      # up is the last resort: hands held high are not at rest
+       
         BODY['fold'] = (fy, fz, e); CURVE.clear(); c = Clip('_fold', 1); moves.settle(c, 0); pose_frame(c, 0); CLIPS.pop('_fold', None); p = 0.
         for nm, _ in SIDES.values():
             q = [(wpos(nm + b), wpos(nm + b, 'tail'), k * cap_of(nm + b)) for b, k in (('UpperArm', .9), ('LowerArm', .9), ('Hand', .7))] + [(wpos(nm + f + g), wpos(nm + f + g, 'tail'), .004) for f in FING[1:] for g in ('Intermediate', 'Distal') if nm + f + g in P]
             for a, b, r in q: p = max(p, *(hull_pen(a.lerp(b, t))[0] + r for t in (.55, 1.)))
         if best is None or p < best[0] - .0015: best = (p, BODY['fold'])
-        if p <= .003: break
-    BODY['fold'] = best[1] if best[0] <= .006 else None; CURVE.clear(); reset(arm); upd()
+        if p <= .006: break
+    BODY['fold'] = best[1] if best[0] <= .009 else None; CURVE.clear(); reset(arm); upd()
 
 def load_clips(ws):
     """Run clips.py, then clips/*.py, in one namespace: Clip, the body's measures (BODY, body heights) and the ready moves (mq/moves.py)."""

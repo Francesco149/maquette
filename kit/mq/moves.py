@@ -30,7 +30,8 @@ def walk(name='walk', frames=34, step=.75, bounce=.9, sway=.7, twist=2., lean=1.
     """Two steps. step: step length in leg lengths; out: how far the upper arms hang from the body; swing: how far they swing;
     In a professional's measure: long calm steps, the pelvis turning 15 to 18 degrees, the head almost still, small arms (short quick steps under a wobbling head and big arms read as a wind-up toy).
     narrow: how far the feet come toward the middle line (0..1); lift: of the swinging foot, in leg lengths."""
-    L = BODY['leg']; st = step * L; H = frames / 2; c = Clip(name, frames, loop=True, travel=(0, -2 * st, 0)); follow(c, 3.2, 2.4); e = lambda x: x * H / 14.
+    L = BODY['leg']; st = step * L; st = min(st, .235) if BODY.get('hem', .3) < .1 else st      # a floor-length skirt has only so much cloth, however long the legs
+    H = frames / 2; c = Clip(name, frames, loop=True, travel=(0, -2 * st, 0)); follow(c, 3.2, 2.4); e = lambda x: x * H / 14.
     for s, i, j in (('L', 0, 1), ('R', H, -1)):
         c.plant(s, i, i + e(17.2), at=(-j * narrow * BODY['ankle'], -st * i / H - st * .50), yaw=j * toe_out, strike=strike, off=off, roll=(e(3.2), e(5.5)), lift=lift * L, out=.08 * L)
         u = bounce
@@ -67,22 +68,23 @@ def march(name='march', frames=26, step=.57, bounce=1., sway=1., twist=1., out=4
     return c
 
 def fold(c, f, w=1., dy=0., dz=0., sides='LR'):
-    """Hands folded on the sash, the left over the right, fingers down and in: the wrists solved to it. w: how much (0: the keyed arms), dy forward (-), dz up. Where her
+    """Hands folded low on the sash, the left over the right one's wrist, fingers down and in, the arms a soft V (high and level they make a box, and read as held): the wrists solved to it. w: how much (0: the keyed arms), dy forward (-), dz up. Where her
     clothes leave no room for it (BODY['fold'] is None) the keyed arms stay."""
     if BODY.get('fold', 0) is None: w = 0.
     _, y, z = BODY.get('sash', (.035, -.08, -.02)); h = BODY.get('hand', .08); fy, fz, _ = BODY.get('fold') or (0, 0, 0); y = min(y, BODY.get('lap', y)) + fy; z += fz
-    for s, x, fw, up in (('L', .42, -.31, -.56), ('R', -.42, .02, -.66)):
+    for s, x, fw, up in (('L', .45, -.30, -.80), ('R', -.62, -.02, -.90)):
         if s in sides: c.hand_ik(s, 'chest'); c.key(f, {f'hand{s}.w': w, f'hand{s}.x': x * h, f'hand{s}.y': y + h * fw + dy, f'hand{s}.z': z + h * up + dz})
 
-FOLD = (37, 32, 40, 70, -20, 18, 16, 16, 5, 0, 6)                                # the arms of a hand folded on the sash (`arm`'s order): the elbows low and soft
-HANG_ = dict(L=(33, 7, 38, 32, -32, 9, -1, 24, 4, 0, 0), R=(34, 3, 40, 28, -34, 8, -2, 26, 4, 0, 0))
+FOLD = (43, 24, 40, 60, -20, 18, 16, 17, 5, -1, 12)                                # the arms of a hand folded on the sash (`arm`'s order): the elbows low and soft
+HANG_ = dict(L=(39, 7, 38, 32, -32, 9, -1, 24, 4, 0, 0), R=(40, 3, 40, 28, -34, 8, -2, 26, 4, 0, 0))
 def rest(s, a):
     """An arm at the fold or close to it, as keyed; beside a skirt too wide to fold hands before, it hangs."""
     return HANG_[s] if BODY.get('fold', 0) is None else a
 
-def settle(c, f, look=(-1, 2.4, 1), happy=.17):
-    """The resting stance the idle and both one-shots start and end in: hands folded on the sash (or hanging, beside a very wide skirt), weight even, head a little tilted."""
-    body(c, f, 0, 0, -9, (0, 0, 0), (1.2, -.6, .6), look); fold(c, f)
+STAND = dict(x=12, hip=(0, 2.6, -2), back=(1.5, -5, 4), look=(1, 5.4, 2))      # nobody stands like a figurine: the weight on one leg, the shoulders the other way, the head a little to the side
+def settle(c, f, look=STAND['look'], happy=.17):
+    """The resting stance the idle and both one-shots start and end in: hands folded on the sash (or hanging, beside a very wide skirt), the weight on her left leg, head a little tilted."""
+    body(c, f, STAND['x'], 0, -9, STAND['hip'], STAND['back'], look); fold(c, f)
     for s in 'LR': arm(c, f, s, *rest(s, (FOLD[0] + (BODY.get('fold') or (0, 0, 0))[2],) + FOLD[1:]))
     c.key(f, {'face.happy': happy})
 
@@ -96,8 +98,8 @@ def idle(name='idle', frames=None, breath=1., shift=1., gesture='look', tilt=1.,
     at = lambda q, t: next(((1 - u) * a + u * b for (t0, a), (t1, b) in zip(q, q[1:]) if t0 <= t <= t1 for u in [(t - t0) / (t1 - t0)]), 0.)
     for t in sorted({*L, .22, .40, .56, .72, .88}):                        # the weight, under whatever the head does
         x = at(((0, 0), (.22, 4.5), (.40, 4), (.56, -1), (.72, -4.5), (.88, -3), (1, 0)), t) * w; z = at(((0, -9), (.22, -9.6), (.40, -9.8), (.50, -10.4), (.56, -10.3), (.72, -9.6), (1, -9)), t); look = L.get(t)
-        if look is None: ks = sorted({0: (-1, 2.4, 1), 1: (-1, 2.4, 1), **L}.items()); look = tuple(at([(k, v[i]) for k, v in ks], t) for i in range(3))
-        nod = 3.2 * at(((0, 0), (.2, 0), (.37, .7), (.49, 1), (.535, -.7), (.6, 0), (1, 0)), t) if g == 'doze' else 0.; body(c, T(t), x, 0, z - .6 * max(0., nod), (0, x * .16, x * .1), (1.2 + nod, -.6 - x * .28, .6 - x * .1 + look[2] * .22), look)
+        if look is None: ks = sorted({0: STAND['look'], 1: STAND['look'], **L}.items()); look = tuple(at([(k, v[i]) for k, v in ks], t) for i in range(3))
+        nod = 3.2 * at(((0, 0), (.2, 0), (.37, .7), (.49, 1), (.535, -.7), (.6, 0), (1, 0)), t) if g == 'doze' else 0.; hp, bk = STAND['hip'], STAND['back']; body(c, T(t), STAND['x'] + x, 0, z - .6 * max(0., nod), (0, hp[1] + x * .16, hp[2] + x * .1), (bk[0] + nod, bk[1] - x * .28, bk[2] - x * .1 + (look[2] - STAND['look'][2]) * .22), look)
     l = c.layer('breath'); P = n / 2.; b = breath                           # one even wave a breath, in a little quicker than out; the hands ride on it
     for i in range(2):
         for t, v in ((0, 0), (.11, .16), (.22, .54), (.33, .88), (.44, 1), (.58, .84), (.72, .48), (.86, .14)): l.key((i + t) * P, {'chest.bend': -2.6 * b * v, 'upperChest.bend': -2. * b * v, 'neck.bend': 2.4 * b * v, 'shoulderL.up': 3.4 * b * v, 'shoulderR.up': 3.1 * b * v, 'root.z': .0025 * b * v * U(), 'handL.z': .003 * b * v * U(), 'handR.z': .003 * b * v * U(), 'handL.y': -.002 * b * v * U(), 'fingersL.curl': -4 * b * v, 'fingersR.curl': -3 * b * v})
@@ -138,12 +140,12 @@ def jump(name='jump', frames=45, height=1., squash=1., tuck=1., arms=1., land=No
         (35.2, -2, 12, -34 * q, (4, 2.4, 1), (11, -2, -5), (5, -2, 4)), (37.6, -2, -3, 4, (-1, 0, -1), (-4.5, -2, 2), (-7, 5, 1)), (40.6, -1, 0, -10, (.6, 0, 0), (3.4, -1.4, 2), (1.2, 4, 2))): body(c, K(f), x, y, z, hip, back, look)
     A = lambda f, s, *a: arm(c, K(f), s, *a); m = arms; fold(c, K(5.2), 0., dy=-.05, sides='L'); fold(c, K(5), 0., dy=-.05, sides='R'); fold(c, K(33.4), 0., dy=-.05, sides='L'); fold(c, K(34.6), 0., dy=-.05, sides='R'); fold(c, K(45))
     # the arms trail the body: swept back in the coil, low on the way up, they float to the top as she falls, and sink after she has landed
-    for f, a in ((2.4, rest('L', (33, 33, 38, 66, -24, 14, 10, 18, 5, 1.6, 5))), (4.6, (42, 14, 22, 48, -24, 0, 4, 20, 5, 1.4, 1)), (6.6, (49, -14, 6, 34, -18, -12, 6, 24, 4, 0, -5)), (8.8, (52, -38 * m, -12, 24, -12, -20, 10, 30, 3, -1, -9)), (10.8, (51, -24 * m, -14, 26, -8, 4, 8, 28, 4, 0, -5)), (13, (48, 2, -8, 38, -8, 22, 4, 22, 6, 1, 1)),
+    for f, a in ((2.4, rest('L', (43, 23, 38, 57, -24, 14, 10, 18, 5, 1.6, 4))), (4.6, (42, 14, 22, 48, -24, 0, 4, 20, 5, 1.4, 1)), (6.6, (49, -14, 6, 34, -18, -12, 6, 24, 4, 0, -5)), (8.8, (52, -38 * m, -12, 24, -12, -20, 10, 30, 3, -1, -9)), (10.8, (51, -24 * m, -14, 26, -8, 4, 8, 28, 4, 0, -5)), (13, (48, 2, -8, 38, -8, 22, 4, 22, 6, 1, 1)),
                  (15.6, (55, 13, -12, 46, -10, 24, 2, 18, 7, 3, 3)), (18.4, (67, 14, -20, 48, -12, 16, 2, 13, 9, 5, 3)), (21.2, (81, 9, -30, 45, -12, 2, 2, 8, 11, 7, 2)), (24, (93, 5, -38, 40, -10, -12, 0, 6, 12, 8, 1)), (26.4, (95, 6, -34, 36, -10, -19, -2, 8, 11, 7, 1)), (29.2, (82, 11, -18, 37, -14, -8, -2, 18, 7, 4, 3)),
-                 (32.8, (62, 19, 10, 43, -18, 12, 4, 28, 4, 1, 3)), (36.4, (46, 25, 29, 55, -24, 18, 8, 24, 4, 1, 4)), (40, rest('L', (34, 32, 38, 67, -22, 20, 14, 18, 5, 1, 6)))): A(f, 'L', *a)
-    for f, a in ((2.8, rest('R', (33, 32, 37, 64, -24, 14, 10, 18, 5, 1.4, 5))), (5, (43, 8, 18, 42, -20, -2, 5, 22, 4, 1, 0)), (7, (49, -22, 2, 26, -12, -14, 8, 27, 3, -1, -6)), (9, (51, -42 * m, -10, 18, -6, -20, 11, 32, 2, -1, -9)), (11, (51, -22 * m, -10, 26, -6, 2, 8, 28, 3, 0, -4)), (13.4, (49, 8, -6, 42, -10, 20, 4, 22, 6, 2, 2)),
+                 (32.8, (62, 19, 10, 43, -18, 12, 4, 28, 4, 1, 3)), (36.4, (46, 25, 29, 55, -24, 18, 8, 24, 4, 1, 4)), (40, rest('L', (43, 24, 38, 59, -22, 20, 14, 18, 5, .4, 4)))): A(f, 'L', *a)
+    for f, a in ((2.8, rest('R', (43, 22, 37, 56, -24, 14, 10, 18, 5, 1.4, 4))), (5, (43, 8, 18, 42, -20, -2, 5, 22, 4, 1, 0)), (7, (49, -22, 2, 26, -12, -14, 8, 27, 3, -1, -6)), (9, (51, -42 * m, -10, 18, -6, -20, 11, 32, 2, -1, -9)), (11, (51, -22 * m, -10, 26, -6, 2, 8, 28, 3, 0, -4)), (13.4, (49, 8, -6, 42, -10, 20, 4, 22, 6, 2, 2)),
                  (16, (59, 20, -12, 50, -14, 22, 2, 16, 7, 4, 4)), (18.9, (74, 21, -20, 49, -14, 12, 3, 11, 9, 6, 4)), (21.8, (88, 16, -28, 43, -12, -4, 5, 6, 11, 8, 3)), (24.6, (100, 13, -31, 38, -12, -16, 5, 5, 12, 9, 2)), (27, (99, 15, -26, 36, -14, -18, 2, 10, 10, 6, 3)), (29.8, (84, 19, -8, 38, -16, -6, 2, 20, 6, 3, 4)),
-                 (33.6, (62, 22, 16, 45, -20, 14, 4, 28, 3, 1, 3)), (37, (46, 27, 31, 57, -24, 18, 9, 24, 4, 1, 4)), (40, rest('R', (33, 32, 38, 67, -22, 20, 14, 18, 5, .6, 6)))): A(f, 'R', *a)
+                 (33.6, (62, 22, 16, 45, -20, 14, 4, 28, 3, 1, 3)), (37, (46, 27, 31, 57, -24, 18, 9, 24, 4, 1, 4)), (40, rest('R', (43, 24, 38, 59, -22, 20, 14, 18, 5, .2, 4)))): A(f, 'R', *a)
     for f, hp, b, sp, aa, o in ((3, .13, 0, .2, 0, .16), (6, 0, .12, 0, 0, .06), (8, 0, 1, 0, 0, 0), (10.2, 0, 1, 0, 0, 0), (12.8, 0, 0, .45, .12, .4), (16, .2, 0, .1, .5, .12), (19, .5, 0, 0, .6, 0), (23, .55, 0, 0, .46, 0), (26, .3, 0, 0, .27, 0), (28.4, .1, .1, 0, .1, 0), (30, 0, 1, 0, .04, 0), (32.6, 0, 1, 0, 0, 0), (35.4, .3, 0, 0, 0, 0), (38.5, .42, 0, 0, .12, 0), (43, .17, 0, 0, 0, 0)):
         c.key(K(f), {'face.happy': hp, 'face.blink': b, 'face.surprised': sp, 'face.aa': aa, 'face.oh': o})
     return c
@@ -157,14 +159,14 @@ def greet(name='greet', frames=72, size=1., waves=3, bow=1., tilt=1.):
         (26, 12, -5, -10, (0, -.5, 0), (3.4, 4, 11), (-1, 3, 7)), (33, 16, -3, -3.6, (0, -.2, 2), (-1.4, 5.8, 13), (-6, 8 * tilt, 5)), (39, 13, -4, -8, (0, -.3, 1), (2, 4.8, 11), (-3, 4, 7)), (45.5, 17, -3, -4.2, (0, -.3, 2), (0, 5.8, 12), (-6, 7 * tilt, 6)),
         (50, 14, -1, -8, (1, 0, 1), (4, 4.6, 10), (-1, 4, 6)), (54.5, 7, 5, -19 * bow, (3 * bow, .8, 0), (11 * bow, 3, 8), (6 * bow, -2, 5)), (57.4, 5, 5, -18 * bow, (2.6 * bow, .8, 0), (10 * bow, 2.4, 7), (6.6 * bow, -3.4, 5)), (60.5, 0, 2, -9, (1, .6, 0), (4, .6, 4), (2, -2, 3)), (63, -5, -2, -2, (0, .6, 0), (-1.5, -1.6, 2), (-4, 2, 2)), (66.5, -2, 0, -6, (0, .2, 0), (2, -.4, 1), (-1.6, 3, 1))): body(c, K(f), x, y, z, hip, back, look)
     fold(c, K(6), sides='L'); fold(c, K(14), 0., dy=-.03, sides='L'); fold(c, K(45), 0., dy=-.03, sides='L'); fold(c, K(54), sides='L'); fold(c, K(5.4), 0., dy=-.05, sides='R'); fold(c, K(58), 0., dy=-.05, sides='R'); fold(c, K(69), sides='R'); L = lambda f, *a: arm(c, K(f), 'L', *a); R = lambda f, *a: arm(c, K(f), 'R', *a); g = size
-    for f, a in ((5, rest('L', (31, 34, 40, 70, -21, 19, 15, 20, 4, 1.4, 6))), (12, (45, 24, 35, 52, -28, 0, 4, 18, 5, 3, 2)), (20, (46, 16, 32, 34, -12, 4, 2, 16, 6, 1.5, 0)), (32, (43, 12, 38, 29, -20, 12, -3, 26, 4, .4, 1)), (43, (40, 19, 41, 40, -10, 7, -1, 24, 4, 1, 2)), (52, rest('L', (32, 34, 39, 68, -21, 14, 13, 17, 5, 1.6, 6))),
-                 (57, rest('L', (31, 34, 40, 70, -20, 20, 16, 20, 4, 1.4, 6))), (63, rest('L', (30, 34, 40, 70, -20, 17, 16, 15, 5, .6, 6)))): L(f, *a)                     # the other arm: one long settling arc, back to the sash before the wave ends
-    R(3.6, *rest('R', (36, 27, 34, 58, -22, 20, 13, 24, 4, .6, 5))); R(6.6, 52, 14, 8, 32, -18, 22, 6, 36, 2, 1, 4); R(9.4, 70, 28, -13, 52, -12, 16, 12, 28, 5, 4, 5); R(12.8, 95, 12, -38, 50, -10, -2, 5, 12, 9, 8, 2)
+    for f, a in ((5, rest('L', (43, 24, 40, 60, -21, 19, 15, 20, 4, .4, 4))), (12, (45, 24, 35, 52, -28, 0, 4, 18, 5, 3, 2)), (20, (46, 16, 32, 34, -12, 4, 2, 16, 6, 1.5, 0)), (32, (43, 12, 38, 29, -20, 12, -3, 26, 4, .4, 1)), (43, (40, 19, 41, 40, -10, 7, -1, 24, 4, 1, 2)), (52, rest('L', (43, 24, 39, 59, -21, 14, 13, 17, 5, .6, 4))),
+                 (57, rest('L', (43, 24, 40, 60, -20, 20, 16, 20, 4, .4, 4))), (63, rest('L', (43, 24, 40, 60, -20, 17, 16, 15, 5, -.4, 4)))): L(f, *a)                     # the other arm: one long settling arc, back to the sash before the wave ends
+    R(3.6, *rest('R', (43, 20, 34, 52, -22, 20, 13, 24, 4, .2, 4))); R(6.6, 52, 14, 8, 32, -18, 22, 6, 36, 2, 1, 4); R(9.4, 70, 28, -13, 52, -12, 16, 12, 28, 5, 4, 5); R(12.8, 95, 12, -38, 50, -10, -2, 5, 12, 9, 8, 2)
     hi, lo = (104, 3, -50, 44, -9, -17, -8, 3, 13, 10, 1), (91, 20, -40, 30, -12, -5, 26, 9, 9, 8, 3); T = [16.5, 24, 29.6, 34.4, 39.2, 43.6, 48.6][:2 * waves + 1]
     for i, t in enumerate(T):                                              # out and in; between them the arm passes in front (out) and behind (in): an oval, not a line
         a = list(hi if i % 2 == 0 else lo); sh = (1.12, .92, .72, .6)[min(3, i // 2)] * g; mid = [(x + y) / 2 for x, y in zip(hi, lo)]; a = [m_ + (v - m_) * sh for v, m_ in zip(a, mid)]; R(t, *a)
         if i + 1 < len(T): b = [(x + y) / 2 for x, y in zip(hi, lo)]; b[1] += 6 * (1 if i % 2 == 0 else -1); b[5] += 9 * (1 if i % 2 == 0 else -1); b[7] += 5 * (1 if i % 2 == 0 else -1); R((t + T[i + 1]) / 2, *b)
-    R(53, 98, 32, -38, 48, -13, -12, 2, 10, 9, 7, 7); R(57, 84, 36, -24, 50, -13, 6, 8, 18, 6, 5, 6); R(60.5, 64, 26, 0, 45, -16, 16, 5, 27, 4, 2, 3); R(64, *rest('R', (45, 27, 28, 54, -22, 20, 10, 26, 3, .6, 4))); R(67.5, *rest('R', (33, 33, 38, 67, -21, 20, 15, 19, 4, 0, 6)))
+    R(53, 98, 32, -38, 48, -13, -12, 2, 10, 9, 7, 7); R(57, 84, 36, -24, 50, -13, 6, 8, 18, 6, 5, 6); R(60.5, 64, 26, 0, 45, -16, 16, 5, 27, 4, 2, 3); R(64, *rest('R', (47, 22, 28, 50, -22, 20, 10, 26, 3, .2, 4))); R(67.5, *rest('R', (43, 24, 38, 59, -21, 20, 15, 19, 4, -.6, 4)))
     for f, hp, b, sp, aa, o in ((2, .1, 0, .2, 0, .14), (5, 0, 0, .45, 0, .34), (7, 0, .36, 0, 0, .2), (8, 0, 1, 0, .1, .1), (9.6, 0, 1, 0, .25, 0), (12.4, .15, 0, .12, .52, 0), (16, .28, 0, 0, .65, 0), (22, .42, 0, 0, .44, 0), (27, .4, 0, 0, .25, 0), (32, .52, 0, 0, .58, 0), (38, .42, 0, 0, .34, 0), (44, .48, 0, 0, .5, 0),
                                 (49.5, .6, 0, 0, .3, 0), (53, 1, 0, 0, .16, 0), (57.5, 1, 0, 0, .1, 0), (61, .3, 0, 0, .04, 0), (65, .3, 0, 0, 0, 0)):
         c.key(K(f), {'face.happy': hp, 'face.blink': b, 'face.surprised': sp, 'face.aa': aa, 'face.oh': o})
