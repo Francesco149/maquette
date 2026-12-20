@@ -1,0 +1,195 @@
+"""Motion made by people, played on any body.   c = moves.play('walk_formal')   (clips.py; the library: kit/library/*.clip.gz, and your own in motion/)
+
+A library clip knows no body (tools/motion_ref.py writes it): where each limb points and which way it bends, how hips, chest and head are turned, where the feet stand in leg lengths, how the hands are held. Take puts it
+on her: the same directions, her own lengths; the feet on the ground where her legs and her skirt let them stand; what her big head, short arms and wide clothes do not allow is bent away by the slow curves of clip.py.
+On top of it everything an agent keys still works: the same channels, as offsets (`c.key(20, {'head.side': 4})`), layers, hand_ik, the face, cloth, checks."""
+import glob, gzip, json, math, os
+import numpy as np
+from mathutils import Quaternion, Vector, Matrix
+from mq.steady import sm
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+def find(name, ws='.'):
+    for d in (f'{ws}/motion', os.path.join(HERE, '..', 'library')):
+        for f in sorted(glob.glob(f'{d}/**/*.clip.gz', recursive=True)):
+            if os.path.basename(f)[:-8].lower() == name.lower(): return f
+    have = sorted({os.path.basename(f)[:-8] for d in (f'{ws}/motion', os.path.join(HERE, '..', 'library')) for f in glob.glob(f'{d}/**/*.clip.gz', recursive=True)}); raise SystemExit(f'no library clip {name}; there are: ' + ', '.join(have))
+
+MIRROR = {'L': 'R', 'R': 'L'}
+class Take:
+    """A library clip on a time of its own: at(t) is its pose at frame t of the clip it plays in."""
+    def __init__(s, path, frames=None, speed=1., amount=1., mirror=False, start=0., end=None):
+        J = json.load(gzip.open(path, 'rt')); s.name, s.loop, s.src = J['name'], J['loop'], path; T = {k: np.array([r if r is not None else 0. for r in v], float) if v[0] is not None and not isinstance(v[0], list) else np.array([r for r in v], float) if v[0] is not None else None for k, v in J['tracks'].items()}; n0 = J['frames']; s.ankle = J['ankle']; s.arm = J['arm']
+        if s.loop: T = {k: None if v is None else v[:-1] for k, v in T.items()}      # the last frame is the first again
+        a, b = int(start), int(end if end is not None else n0); T = {k: None if v is None else v[a:b] for k, v in T.items()} if not s.loop else T; s.n = len(T['p']); s.down = {sd: np.zeros(n0, bool) for sd in 'LR'}
+        for sd in 'LR':
+            for x, y in J['down'][sd]: s.down[sd][x:y + 1] = True
+        s.down = {sd: (v[:-1] if s.loop else v[a:b]) for sd, v in s.down.items()}
+        for k, v in T.items():                                           # turns on one hemisphere
+            if v is not None and v.ndim == 2 and v.shape[1] == 4:
+                for i in range(1, len(v)):
+                    if v[i] @ v[i - 1] < 0: v[i] *= -1
+        s.T = T                                                          # corners rounded, as our own keys are: a hand made clip shuts a fist in one frame
+        for k, v in T.items():
+            if v is None or v.ndim < 2: continue
+            v = s.blur(v, 2.2 if k.startswith('fing') else 1.6 if k.startswith('foot') else 1.1)
+            for a_, b_ in {4: ((0, 4),), 6: ((0, 3), (3, 6)), 7: ((0, 3), (3, 6)), 10: ((3, 7), (7, 10))}.get(v.shape[1], ()): v[:, a_:b_] /= np.maximum(np.linalg.norm(v[:, a_:b_], axis=1, keepdims=True), 1e-9)
+            T[k] = v
+        if mirror: T = s.mirrored(T); s.down = {sd: s.down[MIRROR[sd]] for sd in 'LR'}; s.ankle = {sd: None if s.ankle[MIRROR[sd]] is None else -s.ankle[MIRROR[sd]] for sd in 'LR'}
+        s.T = T; s.ground = None; s.frames = int(round(frames or (s.n if s.loop else s.n - 1) / speed)); s.rate = (s.n if s.loop else s.n - 1) / s.frames; s.walk()
+        if amount != 1.: s.more(amount)
+    @staticmethod
+    def mirrored(T):
+        def flip(k, v):
+            if v is None: return None
+            v = v.copy()
+            if k in ('hips', 'chest', 'head') or k.startswith('clav'): v[:, 2] *= -1; v[:, 3] *= -1      # a turn seen in a mirror
+            elif k == 'p': v[:, 0] *= -1
+            elif k.startswith('arm'): v[:, 0] *= -1; v[:, 4] *= -1; v[:, 5] *= -1
+            elif k.startswith('hand'): v[:, 0] *= -1; v[:, 3] *= -1
+            elif k.startswith('foot'): v[:, 0] *= -1; v[:, 5] *= -1; v[:, 6] *= -1; v[:, 7] *= -1
+            return v
+        return {k: flip(k[:-1] + MIRROR[k[-1]] if k[-1] in 'LR' and k not in ('hips',) else k, T[k[:-1] + MIRROR[k[-1]] if k[-1] in 'LR' else k]) for k in T}
+    def walk(s):
+        """Walks and runs are often made on the spot, the standing foot sliding back under her: how far she goes a frame is how fast it slides."""
+        T, n = s.T, s.n; nx = (np.arange(n) + 1) % n if s.loop else np.minimum(np.arange(n) + 1, n - 1); v = [T['foot' + sd][nx, :2] - T['foot' + sd][:, :2] for sd in 'LR']; on = [s.down[sd] & s.down[sd][nx] for sd in 'LR']; s.go = np.zeros(2)
+        if s.loop and sum(o.sum() for o in on) > 4:
+            m = np.median(np.concatenate([a[o] for a, o in zip(v, on)]), axis=0)
+            if np.hypot(*m) > .012: s.go = -m
+    def carry(s, k):
+        """How somebody holds himself is not how he moves: the mean lean of hips, chest and head is taken back to upright by k (1: hers alone), what moves round it stays."""
+        for nm in ('hips', 'chest', 'head'):
+            Q = s.T[nm]; m = Quaternion(nrm_(Q.mean(0))); e = m.to_euler('XYZ'); fix = Quaternion().slerp(Quaternion((1, 0, 0), -e.x) @ Quaternion((0, 1, 0), -e.y * (1. if s.loop else 0.)), k)
+            for i in range(len(Q)): Q[i] = fix @ Quaternion(Q[i])
+            for i in range(1, len(Q)):
+                if Q[i] @ Q[i - 1] < 0: Q[i] *= -1
+    def blur(s, X, sg):
+        w = int(math.ceil(sg * 3)); g = np.exp(-.5 * (np.arange(-w, w + 1) / sg) ** 2); g /= g.sum(); return np.stack([np.convolve(np.pad(X[:, i], w, mode='wrap' if s.loop else 'edge'), g, 'valid') for i in range(X.shape[1])], 1)
+    def more(s, k):
+        """The same motion, larger (or smaller): every turn and direction further from its mean by k."""
+        for nm, v in s.T.items():
+            if v is None or nm.startswith(('foot', 'low', 'p', 'fing')): continue
+            c = v.shape[1]
+            for a, b in ((0, 4),) if c == 4 else ((0, 3), (3, 6)): m = v[:, a:b].mean(0); x = m + (v[:, a:b] - m) * k; v[:, a:b] = x / np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-9)
+    def at(s, t):
+        x = t * s.rate; x = x % s.n if s.loop else max(0., min(s.n - 1., x)); i = int(x); f = x - i; j = (i + 1) % s.n if s.loop else min(i + 1, s.n - 1); R = {}
+        for k, v in s.T.items():
+            if v is None: continue
+            a, b = v[i], v[j]
+            if np.ndim(a) and len(a) == 4 and a @ b < 0: b = -b
+            R[k] = a * (1 - f) + b * f
+        for sd in 'LR':
+            R['down' + sd] = float(s.down[sd][i]) * (1 - f) + float(s.down[sd][j]) * f
+            if s.ground: A = s.ground[sd]; R['ank' + sd] = A[i] * (1 - f) + A[j] * f
+        return R
+
+def nrm_(a): return a / max(float(np.linalg.norm(a)), 1e-9)
+def v3(a): return Vector(a).normalized()
+def q4(a): return Quaternion(a).normalized()
+def axes(d, h): d = d.normalized(); h = (h - d * h.dot(d)).normalized(); return Matrix((d, h, d.cross(h))).transposed()
+
+class Body:
+    """What Take needs to know of her, measured once: how her own hand is held at rest, the width of her stance, how long a stride her skirt allows."""
+    def __init__(s, C):
+        s.C = C; B = C.B; s.hand = {}
+        for sd, (nm, g) in C.SIDES.items():
+            p = lambda b: B[nm + b].head_local; w = p('Hand'); m = p('MiddleProximal') - w; a = p('IndexProximal') - p('LittleProximal'); s.hand[sd] = axes(m, m.cross(a) * -g)
+        s.leg = C.BODY['leg']; s.hip = C.BODY['hip']; s.stance = {sd: C.FOOT[sd]['an'].x for sd in 'LR'}; s.cloth = .235 / s.leg if C.BODY.get('hem', .3) < .1 else 9.
+
+    def feet(s, K):
+        """Where her ankles go, frame by frame of the clip: a foot that stands is put down once, flat, at one place, and rolls over her own heel and her own toes; on its way it follows the clip's foot, from where it left to where it lands."""
+        C, L, st, n = s.C, s.leg, K.stride, K.n; K.ground = {}
+        for sd in 'LR':
+            F = K.T['foot' + sd]; w0 = K.ankle[sd]; side = (s.stance[sd] - (w0 if w0 is not None else s.stance[sd] / L) * L * st) * K.stance; go = np.arange(n)[:, None] * K.go * L * st; W = F[:, :2] * L * st + go + (side, C.FOOT[sd]['an'].y); E = np.full((n, 2), np.nan); H_, T_ = C.FOOT[sd]['heel'], C.FOOT[sd]['toe']; tilt = np.array([math.degrees(q4(q).to_matrix().col[2].angle(Vector((0, 0, 1)))) for q in F[:, 3:7]])
+            soft = K.blur(K.down[sd].astype(float)[:, None], 1.)[:, 0]      # a foot that stands is flat: the clip's few degrees of wobble are its maker's floor, not hers
+            for i in range(n):
+                q = q4(F[i, 3:7]); w = float((1 - sm(np.float64((tilt[i] - 5) / 8))) * sm(np.float64(soft[i] * 1.6 - .3))); q = q.slerp(Quaternion((0, 0, 1), q.to_euler('XYZ').z), w); F[i, 3:7] = q if F[i, 3:7] @ np.array(q) >= 0 else -q
+            d = K.down[sd]; ix = np.flatnonzero(d); runs = [x for x in np.split(ix, np.flatnonzero(np.diff(ix) > 1) + 1) if len(x) > 2] if len(ix) else []; cyc = n * K.go * L * st
+            if K.loop and len(runs) > 1 and runs[0][0] == 0 and runs[-1][-1] == n - 1: runs = runs[1:-1] + [np.r_[runs[-1], runs[0] + n]]      # a stance across the seam is one stance
+            for x in runs:
+                i = x % n; P_ = W[i] + (x // n)[:, None] * cyc; fl = tilt[i] < 9; S_ = np.median(P_[fl] if fl.any() else P_, 0)
+                for a, p in zip(i, P_):
+                    q = q4(F[a, 3:7]); e = q.to_euler('XYZ'); qy = Quaternion((0, 0, 1), e.z); u = float(sm(np.float64(((q @ H_).z - (q @ T_).z) / .012 + .5))); oh, ot = qy @ H_ - q @ H_, qy @ T_ - q @ T_; o = oh.lerp(ot, u); E[a] = S_ + (o.x, o.y) - p
+            ok = np.flatnonzero(~np.isnan(E[:, 0]))
+            if not len(ok): E[:] = 0.
+            else:
+                for i in np.flatnonzero(np.isnan(E[:, 0])):                # on its way: from the last stance's place over to the next one's
+                    if K.loop: a = max((o for o in np.r_[ok - n, ok] if o < i)); b = min((o for o in np.r_[ok, ok + n] if o > i))
+                    else: a = max((o for o in ok if o < i), default=None); b = min((o for o in ok if o > i), default=None)
+                    if a is None or b is None: E[i] = E[a if b is None else b]; continue
+                    x = float(sm(np.float64((i - a) / (b - a)))); E[i] = E[a % n] * (1 - x) + E[b % n] * x
+            K.ground[sd] = W + E - go
+
+def pose(C, c, t, v, pad, ask, info):
+    """clip.pose_frame for a clip that plays a library clip: her pose at frame t. v(channel): what is keyed on top."""
+    K = c.take; me = K.me = getattr(K, 'me', None) or Body(C)
+    if K.ground is None: me.feet(K)
+    S = K.at(t); arm, P, B = C.arm, C.P, C.B; upd = C.upd; L = me.leg; st = K.stride
+    cyc = (t // c.frames if c.loop else 0); tr = c.travel * ((t % c.frames) / c.frames) if c.loop else Vector(); gx, gy = K.go * t * K.rate * L * st if not c.loop else (0., 0.)
+    H = q4(S['hips']); ch = q4(S['chest']); hd = q4(S['head']); root = Vector((S['p'][0] * L * st + v('root.x') + gx, S['p'][1] * L * st + v('root.y') + gy, S['p'][2] * L + v('root.z') - C.hip_drop(c, t))) + tr + c.travel * C.CYCLE[0]
+    P['hips'].location = B['hips'].matrix_local.to_3x3().inverted() @ root; C.set_world(arm, 'hips', H); upd(); C.set_chain('hips', v('hips.turn'), v('hips.side'), v('hips.bend')); upd()
+    H = C.delta('hips'); rel = H.inverted() @ ch
+    for b, w in (('spine', .22), ('chest', .70), ('upperChest', 1.)): C.set_world(arm, b, H @ Quaternion().slerp(rel if rel.w >= 0 else -rel, w)); C.set_chain(b, v(b + '.turn'), v(b + '.side'), v(b + '.bend')); upd()
+    U = C.delta('upperChest'); rel = ch.inverted() @ hd; rel = rel if rel.w >= 0 else -rel
+    for b, w in (('neck', .27), ('head', 1.)): C.set_world(arm, b, U @ Quaternion().slerp(rel, w)); C.set_chain(b, v(b + '.turn'), v(b + '.side'), v(b + '.bend')); upd()
+    for sd, (nm, g) in C.SIDES.items():
+        if 'clav' + sd in S: C.set_world(arm, nm + 'Shoulder', U @ Quaternion().slerp(q4(S['clav' + sd]), .7))
+        for ch_, ax in (('up', (0, -g, 0)), ('fwd', (0, 0, -g))):
+            if v(f'shoulder{sd}.{ch_}'): C.rot(arm, nm + 'Shoulder', ax, v(f'shoulder{sd}.{ch_}'))
+    upd(); Uc = U @ ch.inverted()                                          # what is keyed on her chest carries the arms along
+    for sd, (nm, g) in C.SIDES.items():
+        A = S['arm' + sd]; d, h, bend = Uc @ v3(A[:3]), Uc @ v3(A[3:6]), float(A[6]) + v(f'elbow{sd}'); o, f = C.rest_angles(U.inverted() @ d, g)
+        cu = S.get('fing' + sd)
+        for i, fn in enumerate(C.FING):
+            a = (float(cu[i]) if cu is not None else 22.) + v(f'fingers{sd}.curl') + v(f'{fn.lower()}{sd}.curl')
+            for j, sg in enumerate(('Metacarpal', 'Proximal', 'Distal') if fn == 'Thumb' else ('Proximal', 'Intermediate', 'Distal')): C.rot(arm, nm + fn + sg, 'lx', -a * (.4 if fn == 'Thumb' and j == 0 else .8 if j == 2 else 1))
+        Wh = Uc @ (axes(Vector(S['hand' + sd][:3]), Vector(S['hand' + sd][3:6])) @ me.hand[sd].transposed()).to_quaternion() if 'hand' + sd in S else None
+        def put(rv):
+            """The arm with a turn rv (a vector, degrees, as her chest sees it) on top of the clip's."""
+            x = Vector(rv); r = Quaternion(U @ x.normalized(), math.radians(x.length)) if x.length > 1e-6 else Quaternion(); q = r @ d; C.set_limb('arm', sd, q, bend, hinge=(r @ h - q * (r @ h).dot(q)).normalized())
+            if Wh: C.set_world(arm, nm + 'Hand', r @ Wh); upd()
+        bo, bf = v(f'arm{sd}.out') + K.out, v(f'arm{sd}.fwd'); base = Vector()
+        if bo or bf: q = d.rotation_difference(U @ C.dir_of(o + bo, f + bf, g)); x, a_ = (U.inverted() @ q @ U).to_axis_angle(); base = Vector(x) * math.degrees(a_)
+        k = ('turn', sd); e = C.curve(c, k, t); e = Vector(e) if e is not None else Vector()
+        if ask: C.NEED.setdefault(k, {})[int(round(t))] = tuple(lacks(C, sd, base + e, U.inverted() @ d, g, pad, put))
+        put(base + e); info['fix'][sd] = e.length; C.hand_to(c, sd, t, v, pad, ask)
+        hb, hs = v(f'hand{sd}.bend'), v(f'hand{sd}.side')
+        if hb: C.rot(arm, nm + 'Hand', 'lx', -hb)
+        if hs: C.rot(arm, nm + 'Hand', 'lz', hs)
+        # the leg: the foot where it stands, in her leg lengths; her own stance for the dancer's; never in the ground
+        T, qf, pole = foot(C, K, me, S, sd, gx, gy); T = T + tr + c.travel * C.CYCLE[0]; C.solve_limb_ik('leg', sd, T, None, axis=Quaternion((0, 0, 1), math.radians(v(f'knee{sd}.turn'))) @ pole); C.set_world(arm, nm + 'Foot', qf); upd(); fb = v(f'foot{sd}')
+        if fb: C.rot(arm, nm + 'Foot', tuple(C.REST['fhinge' + sd]), fb)
+        info.setdefault('plant', {})[sd] = S['down' + sd] > .99 and qf.to_matrix().col[2].z > .99985; info.setdefault('down', {})[sd] = S['down' + sd] > .5
+    upd(); C.motion.helpers(arm); return info
+
+def lacks(C, sd, now, d, g, pad, put):
+    """The smallest turn that takes arm and hand out of her, as a vector: tried eight ways round the arm, outward ones rather."""
+    put(now)
+    if C.arm_pen(sd, pad, True) <= 0: return Vector()
+    d = d.normalized(); a = d.cross(Vector((0, 0, 1))); a = (a if a.length > .1 else d.cross(Vector((0, 1, 0)))).normalized(); b = d.cross(a); best = None
+    for i in range(8):
+        x = a * math.cos(i * math.pi / 4) + b * math.sin(i * math.pi / 4); way = x.cross(d); cost = 1.6 - .6 * way.x * g - .25 * -way.y; lo, hi = 0., None
+        for r in (4., 9., 16., 26., 40.):
+            if best and r * cost > best[0] * 1.6: break
+            put(now + x * r)
+            if C.arm_pen(sd, pad, True) <= 0: hi = r; break
+            lo = r
+        if hi is None: continue
+        for _ in range(4):
+            m = (lo + hi) / 2; put(now + x * m); lo, hi = (lo, m) if C.arm_pen(sd, pad, True) <= 0 else (m, hi)
+        if best is None or hi * cost < best[0]: best = (hi * cost, x * hi)
+    return best[1] if best else Vector()
+
+def foot(C, K, me, S, sd, gx=0., gy=0.):
+    """Where her ankle goes: the clip's, in her leg lengths, on her own stance; the sole turned as the clip's, its lowest point on the ground when it stands and as far above it as the clip's when it does not."""
+    F = S['foot' + sd]; L = me.leg; qf = q4(F[3:7]); A = S['ank' + sd]; low = float(S['low' + sd]) * L; low = .003 * math.log1p(math.exp(min(60., low / .003))) if low > -.02 else 0.; low *= 1 - sm(np.float64(S['down' + sd])); z = -min((qf @ q).z for q in C.FOOT[sd]['sole']) + low
+    return Vector((A[0] + gx, A[1] + gy, z)), qf, v3(F[7:10])
+
+def reach(C, c):
+    """The drop of the hips a frame needs for her legs to reach (clip.solve_hips)."""
+    K = c.take; n = c.frames + (0 if c.loop else 1); D = np.zeros(n); Lm = {sd: sum(C.REST['llen' + sd]) * .975 for sd in C.SIDES}
+    for f in range(n):
+        C.pose_frame(c, f); S = K.at(f); g = K.go * f * K.rate * K.me.leg * K.stride if not c.loop else (0., 0.); tr = c.travel * (f / c.frames) if c.loop else Vector()
+        for sd, (nm, _) in C.SIDES.items():
+            T = foot(C, K, K.me, S, sd, *g)[0] + tr; H = C.wpos(nm + 'UpperLeg'); h2 = Lm[sd] ** 2 - (H.x - T.x) ** 2 - (H.y - T.y) ** 2; top = T.z + math.sqrt(max(h2, 1e-6)); D[f] = max(D[f], (H.z - top) * float(S['down' + sd]))
+    return D

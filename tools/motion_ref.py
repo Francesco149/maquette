@@ -107,6 +107,50 @@ for j, c in enumerate(COL):
 L += ['', '## Poses', '', '| channel | ' + ' | '.join(f'f{i}' for i in pick) + ' |', '|---' * (len(pick) + 1) + '|'] + [f'| {c} | ' + ' | '.join(f'{X[i, j]:.0f}' for i in pick) + ' |' for j, c in enumerate(COL)]
 open(f'{out}/{tag}.md', 'w').write('\n'.join(L) + '\n'); json.dump(dict(fps=30, channels=COL, rows=X.round(2).tolist(), down=spans), open(f'{out}/{tag}.json', 'w'))
 
+# ---- the clip without a body (kit/mq/library.py plays it on any): limbs as directions, the trunk as turns, the feet where they stand in leg lengths, the hands as they are held
+def clip_of():
+    from mathutils import Quaternion
+    q4 = lambda q: [round(x, 4) for x in q]; v3 = lambda v: [round(x, 4) for x in v]; sh = {s: next((b for b in [P[B['upperArm' + s]].parent] if b and b.name != B['chest']), None) for s in 'LR'}; fing = {}
+    for s in 'LR':                                                        # her fingers, by what hangs on the hand: three bones each, from the thumb's side to the little one's
+        hb = P[B['hand' + s]]; ch = []
+        for k in hb.children:
+            c = [k]
+            while c[-1].children and len(c) < 4: c.append(c[-1].children[0])
+            if len(c) >= 3: ch.append([b.name for b in c])
+        nm = {f: next((c for c in ch if f in c[-1].lower() or f in c[0].lower()), None) for f in ('thumb', 'index', 'middle', 'ring')}; nm['little'] = next((c for c in ch if 'pinky' in c[0].lower() or 'little' in c[0].lower()), None); fing[s] = {f: c for f, c in nm.items() if c}
+    wrist_up = {}; F = []; axis = {}
+    def knuck(s, f): return now(fing[s][f][0] if not re.search('meta', fing[s][f][0], re.I) else fing[s][f][1])
+    for s in 'LR':                                                        # the elbow's and the knee's hinge, fixed in the upper bone: seen where they are well bent
+        for up, lo, en in (('upperArm', 'lowerArm', 'hand'), ('upperLeg', 'lowerLeg', 'foot')):
+            a = Vector()
+            for i in range(0, n, max(1, n // 24)):
+                go(i); u = (now(B[lo + s]) - now(B[up + s])).normalized(); l = (now(B[en + s]) - now(B[lo + s])).normalized(); x = u.cross(l)
+                if x.length > .2: a += Rw(P[B[up + s]].matrix).transposed() @ x
+            axis[up + s] = a.normalized() if a.length > 1e-3 else None
+    gz = min((Ci @ rest(B['foot' + s])).z for s in 'LR'); hr = (Ci @ rest(B['hips'])).z - gz if upright else leg; tz = {s: (Ci @ rest(B['toes' + s])).z - gz if B.get('toes' + s) else 0. for s in 'LR'}
+    for i in range(n):
+        go(i); H, K, D = delta('hips'), delta('chest'), delta('head'); hp = Ci @ now(B['hips']); r = dict(p=v3([(hp.x - h0.x) / leg, (hp.y - h0.y) / leg, (hp.z - gz - hr) / leg]), hips=q4(H.to_quaternion()), chest=q4(K.to_quaternion()), head=q4(D.to_quaternion()))
+        for s, g in (('L', 1), ('R', -1)):
+            pt = {k: Ci @ now(B[k + s]) for k in ('upperArm', 'lowerArm', 'hand', 'upperLeg', 'lowerLeg', 'foot')}; u, l = (pt['lowerArm'] - pt['upperArm']).normalized(), (pt['hand'] - pt['lowerArm']).normalized()
+            hg = lambda up, fall: (Ci @ (Rw(P[B[up + s]].matrix) @ axis[up + s])).normalized() if axis[up + s] else Vector(fall)
+            r['arm' + s] = v3(u) + v3(hg('upperArm', u.cross(Vector((0, -1, 0))))) + [round(math.degrees(u.angle(l)), 1)]
+            if sh[s]: r['clav' + s] = q4((K.transposed() @ (Ci @ (Rw(sh[s].matrix) @ (Rw(sh[s].bone.matrix_local if upright else sh[s].matrix)).transposed()) @ C)).to_quaternion())
+            f = fing[s]
+            if {'index', 'little', 'middle'} <= set(f):
+                w = now(B['hand' + s]); m_ = Ci @ (knuck(s, 'middle') - w); across = Ci @ (knuck(s, 'index') - knuck(s, 'little')); pal = (m_.cross(across) * -g).normalized(); r['hand' + s] = v3(m_.normalized()) + v3(pal); cu = []
+                for k in ('thumb', 'index', 'middle', 'ring', 'little'):
+                    if k not in f: cu.append(0.); continue
+                    seg = f[k][-3:] if len(f[k]) < 4 or not re.search('meta', f[k][0], re.I) else f[k][1:4]; d = [(Ci @ (now(b, 'tail') - now(b))).normalized() for b in seg]; pts = [Ci @ now(b) for b in seg]; d = [(pts[1] - pts[0]).normalized(), (pts[2] - pts[1]).normalized(), d[2] if d[2].dot((pts[2] - pts[1]).normalized()) > .2 else (pts[2] - pts[1]).normalized()]; m1 = m_.normalized(); cu.append(round(sum(math.degrees(a.angle(b)) for a, b in (((m1, d[0]), (d[0], d[1])) if k != 'thumb' else ((d[0], d[1]), (d[1], d[2])))) / 2, 1))
+                r['fing' + s] = cu
+            a = pt['foot']; kn = pt['lowerLeg'] - pt['upperLeg']; ln = (pt['foot'] - pt['upperLeg']).normalized(); kp = kn - ln * kn.dot(ln); kp = kp.normalized() if kp.length > .02 * leg else (Ci @ (Rw(P[B['upperLeg' + s]].matrix) @ axis['upperLeg' + s])).cross(-ln) if axis['upperLeg' + s] else Vector((0, -1, 0))
+            r['foot' + s] = v3([(a.x - h0.x) / leg, (a.y - h0.y) / leg, (a.z - gz) / leg]) + q4(delta('foot' + s).to_quaternion()) + v3((Ci @ (Rw(P[B['upperLeg' + s]].matrix) @ axis['upperLeg' + s])).normalized() if axis['upperLeg' + s] else ln.cross(kp).normalized()); toe = Ci @ (now(B['toes' + s]) if B.get('toes' + s) else now(B['foot' + s], 'tail')); r['low' + s] = round(min(a.z - gz, toe.z - gz - tz[s]) / leg, 4)
+        F.append(r)
+    for k in F[0]:                                                        # one hemisphere, and a flat row a track
+        pass
+    wid = {s: round((Ci @ rest(B['foot' + s])).x / leg, 4) if upright else None for s in 'LR'}; return dict(name=tag, frames=n, fps=30, loop=loop, down=spans, ankle=wid, arm=round(sum((now(B['upperArm' + s]) - now(B['lowerArm' + s])).length + (now(B['lowerArm' + s]) - now(B['hand' + s])).length for s in 'LR') / 2 / leg, 3), tracks={k: [r.get(k) for r in F] for k in F[0]})
+import gzip
+with gzip.open(f'{out}/{tag}.clip.gz', 'wt') as fh: json.dump(clip_of(), fh, separators=(',', ':'))
+
 # ---- the pictures: her mesh, or a figure of sticks where the file has none
 mesh = [o for o in bpy.data.objects if o.type == 'MESH' and not o.hide_render and (o.find_armature() == arm or o.parent == arm)]
 for o in bpy.data.objects:

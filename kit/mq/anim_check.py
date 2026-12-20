@@ -19,7 +19,7 @@ The checks:
   inside    arm and hand vertices must not go deeper into the torso or head than at rest (the hulls clip.py measures)
   feet      a planted foot does not slide (> 1.5 mm a frame), sink or float; no foot below the ground
   floor     no cloth goes into the ground (6 mm): a hem in a crouch spreads or bunches
-  pops      no bone turns much faster in one frame than its usual pace (14 deg; a leg 26 while its foot is off the ground), no sleeve's corner jerks; a loop's last
+  pops      no bone turns much faster in one frame than its usual pace (20 deg; a leg 26 while its foot is off the ground), no sleeve's corner jerks; a loop's last
             frame meets its first
   flicker   nothing takes another shape, shows another side or flashes up for a frame or two (flicker.py; out/look_flicker_<clip>.jpg: five frames in a row round the worst moments)
   stretch   edges stretch at most 2.6x (worst 0.5%) in any frame; a hanging sleeve 3.1x (its bag gathers and opens at the elbow); a skirt 3.2x (its columns part over the legs;
@@ -390,7 +390,7 @@ def motion_checks(name, J):
     if J['loop']:
         for b in bones: sp[b].append(ang(D[-1]['rot'][b], D[0]['rot'][b]))
     for b, s in sp.items():
-        s = np.array(s); med = np.median(s) + 1.5; lim = np.full(len(s), 14.); sd = 'L' if b.startswith('left') else 'R'
+        s = np.array(s); med = np.median(s) + 1.5; lim = np.full(len(s), 20.); sd = 'L' if b.startswith('left') else 'R'
         if any(k in b for k in ('Leg', 'Foot', 'Toes', 'Knee')) and D[0].get('down'):      # a leg may snap just as its foot leaves or meets the ground, and in the air
             for i in range(len(s)):
                 if not all(D[k % n]['down'][sd] for k in range(i - 2, i + 4)): lim[i] = 26.

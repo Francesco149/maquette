@@ -16,8 +16,8 @@ R=${MQ_RUNS:-$H/runs}; T=${MQ_TASKS:-$H/tasks}; BL=${BLENDER:-$(command -v blend
 die() { echo "$*" >&2; exit 1; }
 name() { case "$1" in ''|*[!a-zA-Z0-9_-]*) die "'$1': letters, digits, - and _ only";; esac; }
 kit() {                                                                # kit DIR GUIDE...: a workspace: its own copy of the kit, the guide as AGENTS.md, a git of its own
-  mkdir -p "$1/out"; cp -R "$H/kit/mq" "$1/mq"; rm -rf "$1/mq/__pycache__"; cp "$H/kit/mq.sh" "$1/mq.sh"; cp "$H/kit/$2" "$1/AGENTS.md"; echo '@AGENTS.md' > "$1/CLAUDE.md"; [ -n "${3:-}" ] && cp "$H/kit/$3" "$1/"
-  { for v in BLENDER MQ_AGENT MQ_LOOK MQ_THREADS MQ_JOBS; do [ -n "${!v:-}" ] && printf '%s=%q\n' "$v" "${!v}"; done; true; } > "$1/agent.env"; printf 'out/\nagent.env\n__pycache__/\n' > "$1/.gitignore"; }
+  mkdir -p "$1/out"; cp -R "$H/kit/mq" "$1/mq"; rm -rf "$1/mq/__pycache__"; cp "$H/kit/mq.sh" "$1/mq.sh"; cp -R "$H/kit/library" "$1/library"; if [ "$2" = ANIM.md ]; then cp "$H/kit/ACTIONS.md" "$1/"; fi; cp "$H/kit/$2" "$1/AGENTS.md"; echo '@AGENTS.md' > "$1/CLAUDE.md"; [ -n "${3:-}" ] && cp "$H/kit/$3" "$1/"
+  { for v in BLENDER MQ_AGENT MQ_VIDEO MQ_LOOK MQ_THREADS MQ_JOBS; do [ -n "${!v:-}" ] && printf '%s=%q\n' "$v" "${!v}"; done; true; } > "$1/agent.env"; printf 'out/\nagent.env\n__pycache__/\n' > "$1/.gitignore"; }
 commit() { (cd "$1" && git init -q . && git add -A && git -c user.name=maquette -c user.email=maquette@localhost commit -qm 'start') || true; }      # the guide search of most agents stops here, and every model.py can be brought back
 go() {                                                                 # go DIR UNIT PROMPT: a headless agent in DIR, in the background
   [ -n "${MQ_AGENT:-}" ] || die "No MQ_AGENT in config.env: work in $1 yourself (read its AGENTS.md), or set one (docs/models.md)"
@@ -41,6 +41,7 @@ doctor)
   if [ -n "${MQ_AGENT:-}" ]; then if command -v "${MQ_AGENT%% *}" >/dev/null; then say ok MQ_AGENT "$MQ_AGENT"; else say MISSING MQ_AGENT "${MQ_AGENT%% *} is not installed"; ok=0; fi
   else f=; for a in freehand codex claude gemini opencode; do command -v $a >/dev/null && f="$f $a"; done; say unset MQ_AGENT "the modelling agent and the blind reviewer; found here:${f:- none} (docs/models.md)"; fi
   if [ -n "${MQ_IMAGE:-}" ]; then say ok MQ_IMAGE "${MQ_IMAGE%% *} ..."; else say unset MQ_IMAGE 'only needed to draw a turnaround from a single picture (docs/models.md)'; fi
+  if [ -n "${MQ_VIDEO:-}" ]; then say ok MQ_VIDEO "${MQ_VIDEO%% *} ..."; else say unset MQ_VIDEO 'only needed to let a video model act out a new clip first (docs/animation.md)'; fi
   [ -n "${CODEX_SANDBOX:-}${CODEX_SANDBOX_NETWORK_DISABLED:-}" ] && say note sandbox "Codex's sandbox blocks the graphics card and uv: run ./maquette and ./mq.sh outside it (approve them, or start Codex with full access)"
   [ $ok = 1 ] && echo 'ready: ./maquette selftest proves the rest without any AI' || { echo 'install what is MISSING first'; exit 1; } ;;
 selftest)

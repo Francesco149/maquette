@@ -2,7 +2,8 @@
 then make it hers: change the parameters, add a `c.layer()`, or key over it. Sizes scale with her leg (U: 1 for the first character).
   c = moves.walk('walk')      (also march, idle, jump, greet) the feet, hips, spine, head and arms of a good walk, with no tuning of contacts
 Every function returns the Clip. Angles as in ANIM.md; `arm` mirrors twist, roll and side for the right arm."""
-Clip = None; BODY = {}; chan = None; ankle_up = None                                                        # set by clip.py
+import math
+Clip = None; WS = None; BODY = {}; chan = None; ankle_up = None                                                        # set by clip.py
 HANG = 34.                                                                   # the first character's: the angles below were keyed for it
 def U(): return BODY['leg'] / .305
 
@@ -25,6 +26,18 @@ def arm(c, f, s, out, fwd, twist=0, elbow=20, roll=0, bend=0, side=0, curl=24, s
     c.key(f, {f'arm{s}.out': out, f'arm{s}.fwd': fwd, f'arm{s}.twist': m * twist, f'elbow{s}': elbow, f'forearm{s}.twist': m * roll, f'hand{s}.bend': bend, f'hand{s}.side': m * side,
               f'fingers{s}.curl': curl, f'fingers{s}.spread': spread, f'thumb{s}.curl': .34 * curl + 1, f'index{s}.curl': curl * .68, f'ring{s}.curl': curl * 1.08,
               f'little{s}.curl': curl * 1.18, f'shoulder{s}.up': up, f'shoulder{s}.fwd': reach})
+
+def play(name, clip=None, frames=None, speed=1., amount=1., stride=1., out=None, stance=1., carriage=.85, mirror=False, start=0, end=None, blink=True, happy=.15, ws=None):
+    """Motion made by people, on her (mq/library.py; what there is: ./mq.sh library). play('talk', 'idle_talking'). speed or frames: its time; amount: larger or smaller about its mean pose; stride: of the steps; out: the arms further
+    from the body (deg; by itself 7 in wide sleeves); stance: how wide she stands; carriage: how far she holds herself as herself (1) or as the one who made it (0); start, end: a part of a one-shot. Then make it hers: every channel keyed on it is an offset, hand_ik and the face as always."""
+    from mq import library
+    K = library.Take(library.find(clip or name, ws or WS or '.'), frames, speed, amount, mirror, start, end); L = BODY['leg']; step = math.hypot(*K.go) * K.n / 2.
+    K.carry(carriage); K.stride = stride * (min(1., .205 / L / max(step, 1e-6)) if BODY.get('hem', .3) < .1 and step > 0 else 1.); K.out, K.stance = (7. if BODY.get('wide') else 0.) if out is None else out, stance      # a floor-length skirt has only so much cloth
+    c = Clip(name, K.frames, loop=K.loop, travel=(K.go[0] * K.n * L * K.stride, K.go[1] * K.n * L * K.stride, 0) if K.loop else (0, 0, 0)); c.take = K; n = K.frames; c.key(0, {'face.happy': happy})
+    if blink:
+        for t in ([n * .62] if n < 100 else [n * .31, n * .78]):
+            for d, b in ((-2, 0), (0, 1), (1, 1), (4, 0)): c.key(t + d, {'face.blink': b})
+    return c
 
 def walk(name='walk', frames=34, step=.75, bounce=.9, sway=.7, twist=2., lean=1.5, narrow=.12, out=27., swing=.65, elbow=1., head=.25, strike=20., off=36., lift=.15, toe_out=4., face=.2):
     """Two steps. step: step length in leg lengths; out: how far the upper arms hang from the body; swing: how far they swing;

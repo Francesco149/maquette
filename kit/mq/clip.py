@@ -15,11 +15,14 @@ import bpy, sys, os, json, math
 import numpy as np
 from mathutils import Vector, Quaternion, Matrix
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
-from mq import motion, sleeve, steady
+from mq import motion, sleeve, steady, library
 from mq.motion import set_world, rest_dir, reset, rot
 
 arm = bpy.data.objects['rig']; P = arm.pose.bones; B = arm.data.bones; RIGI = None
 SIDES = {'L': ('left', 1), 'R': ('right', -1)}
+class _NS:
+    def __getattr__(s, k): return globals()[k]
+NS = _NS()                                                                   # this file's names for library.py, whatever Blender calls it
 FING = ['Thumb', 'Index', 'Middle', 'Ring', 'Little']
 def upd(): bpy.context.view_layer.update()
 def wpos(b, end='head'): return arm.matrix_world @ getattr(P[b], end)
@@ -32,7 +35,7 @@ CLIPS = {}
 class Clip:
     def __init__(s, name, frames, loop=False, travel=(0, 0, 0), fps=30):
         s.name, s.frames, s.loop, s.travel, s.fps = name, int(frames), loop, Vector(travel), fps
-        s.keys = {}; s.drag = {}; s.ik = {}; s.contacts = {'L': [], 'R': []}; s.springs = {}; s.plants = {'L': [], 'R': []}; s.airs = []; s.layers = []; CLIPS[name] = s
+        s.keys = {}; s.drag = {}; s.ik = {}; s.contacts = {'L': [], 'R': []}; s.springs = {}; s.plants = {'L': [], 'R': []}; s.airs = []; s.layers = []; s.take = None; CLIPS[name] = s
     def key(s, frame, ch=None, ease='auto', root=None, **kw):
         ch = dict(ch or {}); ch.update({k.replace('__', '.'): v for k, v in kw.items()})
         if root is not None:
@@ -218,24 +221,46 @@ def ik2(S, T, a, b, pole):
     ca = max(-1, min(1, (a * a + dist * dist - b * b) / (2 * a * dist + 1e-9))); E = S + u * a * ca + w * a * math.sqrt(max(0, 1 - ca * ca))
     T2 = S + u * dist; return E, T2
 
-def solve_limb_ik(kind, sd, T, pole):
+def solve_limb_ik(kind, sd, T, pole, axis=None):
     nm, s = SIDES[sd]; up = nm + ('UpperArm' if kind == 'arm' else 'UpperLeg'); a, b = REST[('alen' if kind == 'arm' else 'llen') + sd]
-    S = wpos(up); E, T2 = ik2(S, T, a, b, pole); d1 = (E - S).normalized(); dl = (T2 - E).normalized()
+    S = wpos(up)
+    if axis is not None: u_ = (T - S).normalized(); ax = (axis - u_ * axis.dot(u_)).normalized(); pole = u_.cross(ax)      # the hinge itself is given (a clip's): the limb bends about it, nothing flips however it points
+    E, T2 = ik2(S, T, a, b, pole); d1 = (E - S).normalized(); dl = (T2 - E).normalized()
     bend = math.degrees(math.atan2(d1.cross(dl).length, d1.dot(dl)))
     wp = pole - d1 * pole.dot(d1); h1 = d1.cross(-wp)                    # the hinge from the pole: steady even with the limb straight
+    if axis is not None: h1 = d1.cross(dl) if d1.cross(dl).length > 1e-4 else ax; h1 = h1 if h1.dot(ax) >= 0 else -h1
     if h1.length < 1e-6: h1 = (delta('upperChest' if kind == 'arm' else 'hips') @ REST[('ehinge' if kind == 'arm' else 'khinge') + sd])
     set_limb(kind, sd, d1, bend, hinge=h1.normalized())
 
-def arm_points(sd):
+HANDS = {}
+def hand_skin(sd):
+    """Two dozen points spread over the skin of her hand, and as many over a tight sleeve (a jacket's is thicker than the arm in it), each in the frame of the bone that carries it."""
+    if sd not in HANDS:
+        HANDS[sd] = []; nm, g = SIDES[sd]
+        for o in HID_MESH():
+            tight = RIGI and RIGI['classes'].get(o.name) == 'sleeve' and o.name not in (RIGI.get('sheets') or {})
+            if not (o.name.startswith('hand') or tight) or sum(v.co.x for v in o.data.vertices) * g < 0: continue
+            gi = {x.index: x.name for x in o.vertex_groups}; V = np.array([v.co for v in o.data.vertices]); c = [int(V[:, 2].argmin())]; d = np.linalg.norm(V - V[c[0]], axis=1)
+            while len(c) < min(26, len(V)): c.append(int(d.argmax())); d = np.minimum(d, np.linalg.norm(V - V[c[-1]], axis=1))
+            for i in c:
+                gr = [x for x in o.data.vertices[i].groups if gi[x.group] in B]
+                b = gi[max(gr, key=lambda x: x.weight).group] if gr else ''
+                if b and not (tight and not any(q in b for q in ('LowerArm', 'Elbow', 'Forearm', 'Hand'))): HANDS[sd].append((b, B[b].matrix_local.inverted() @ o.data.vertices[i].co))
+    return HANDS[sd]
+def HID_MESH(): return [o for o in bpy.data.objects if o.type == 'MESH']
+
+def arm_points(sd, tips=False):
     nm, s = SIDES[sd]; pts = []
     for b, fr, rr in ((nm + 'UpperArm', (.45, .7, 1.), cap_of(nm + 'UpperArm')), (nm + 'LowerArm', (.33, .66, 1.), cap_of(nm + 'LowerArm')), (nm + 'Hand', (.5, 1., 1.8), cap_of(nm + 'Hand'))):
         h, t = wpos(b), wpos(b, 'tail')
         for f in fr: pts.append((h.lerp(t, f), rr))
+    if tips: pts += [(arm.matrix_world @ P[b].matrix @ q, .0015) for b, q in hand_skin(sd)]
+    if tips and not HANDS.get(sd): pts += [(wpos(nm + f + g, 'tail'), .005) for f in ('Index', 'Middle', 'Little') for g in ('Intermediate', 'Distal') if nm + f + g in P] + [(wpos(nm + 'Thumb' + g, 'tail'), .009) for g in ('Proximal', 'Distal') if nm + 'Thumb' + g in P]      # a hand hanging at her side curls into her skirt
     return pts
 
-def arm_pen(sd, pad):
+def arm_pen(sd, pad, tips=False):
     worst = 0.
-    for p, r in arm_points(sd):
+    for p, r in arm_points(sd, tips):
         pen, _ = hull_pen(p); worst = max(worst, pen + r + pad)
     return worst
 
@@ -257,19 +282,19 @@ def slow(c, X, HOLD=HOLD, EASE=EASE):
     if m.max() < 1e-9: return X
     m = np.max([np.pad(m, HOLD, mode=md)[i:i + n] for i in range(2 * HOLD + 1)], 0); d = blur(X, HOLD); d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-12); return blur(d * m[:, None], EASE)
 
-def need_arm(sd, out, fwd, twist, bend, pad, put):
+def need_arm(sd, out, fwd, twist, bend, pad, put, tips=False):
     """The smallest change of out and fwd that takes the arm out of body and head, found finely (degrees); (0, 0): none."""
     put(out, fwd)
-    if arm_pen(sd, pad) <= 0: return 0., 0.
+    if arm_pen(sd, pad, tips) <= 0: return 0., 0.
     sg = 1 if fwd - REST['arm' + sd][1] >= 0 else -1; best = None            # push the way the arm already swings: never flips front to back
     for do, df in ((1, 0), (.8, sg * .6), (.4, sg * .9), (0, sg)):
         lo, hi = 0., None
         for r in (4., 9., 16., 25., 38.):
             put(out + do * r, fwd + df * r)
-            if arm_pen(sd, pad) <= 0: hi = r; break
+            if arm_pen(sd, pad, tips) <= 0: hi = r; break
             lo = r
         if hi is None: continue
-        for _ in range(5): m = (lo + hi) / 2; put(out + do * m, fwd + df * m); lo, hi = (lo, m) if arm_pen(sd, pad) <= 0 else (m, hi)
+        for _ in range(5): m = (lo + hi) / 2; put(out + do * m, fwd + df * m); lo, hi = (lo, m) if arm_pen(sd, pad, tips) <= 0 else (m, hi)
         if best is None or hi * (1.15 if do < .5 else 1) < best[0]: best = (hi, do * hi, df * hi)
     return (best[1], best[2]) if best else (0., 0.)
 
@@ -280,12 +305,35 @@ def solve_arm(c, sd, out, fwd, twist, bend, pad, t, ask):
     if ask: NEED.setdefault(k, {})[int(round(t))] = need_arm(sd, out + do, fwd + df, twist, bend, pad, put)
     put(out + do, fwd + df); return math.hypot(do, df)
 
+def hand_to(c, sd, t, v, pad, ask, _=None):
+    """The hand to its target (Clip.hand_ik), starting from the arm as it is."""
+    nm, s = SIDES[sd]; w = v(f'hand{sd}.w') if sd in c.ik else 0
+    if w > 0:                                                        # the hand to its target, starting from that arm
+        ref = c.ik[sd]; T = wpos(ref) + delta(ref) @ Vector((v(f'hand{sd}.x'), v(f'hand{sd}.y'), v(f'hand{sd}.z')))
+        S0, E0, W0 = wpos(nm + 'UpperArm'), wpos(nm + 'LowerArm'), wpos(nm + 'LowerArm', 'tail')
+        ax = (W0 - S0).normalized(); fk = [delta(nm + b).copy() for b in ('UpperArm', 'LowerArm')]
+        pole = (E0 - S0) - ax * (E0 - S0).dot(ax)                       # the elbow points where the keyed arm's elbow points (armR.out/.fwd steer it)
+        if pole.length < 1e-4: pole = delta('upperChest') @ Vector((s, .5, -.5))
+        k = ('hand', sd); d = curve(c, k, t)
+        if d is not None: T = T + delta(ref) @ Vector(d)
+        if ask:                                                      # how far the target still sits in body, head or hair, as a push seen from the bone it rests on
+            T0 = T.copy()
+            for _ in range(3):
+                pen, od = hull_pen(T0); r = cap_of(nm + 'Hand') + pad
+                if od is None or pen + r <= 0: break
+                T0 = T0 + od * (pen + r)
+            NEED.setdefault(k, {})[int(round(t))] = tuple(delta(ref).inverted() @ (T0 - T) * min(1., w * 1.5))
+        solve_limb_ik('arm', sd, T, pole)                            # the target was already moved out of the body and head
+        if w < 1:                                                    # on the way there and back: between the keyed and the solved arm, rotation by rotation (the two define the elbow's hinge differently: a blended target would snap the roll)
+            for b, q0 in zip(('UpperArm', 'LowerArm'), fk): q1 = delta(nm + b); fk_ = q0.slerp(q1 if q0.dot(q1) >= 0 else -q1, w); set_world(arm, nm + b, fk_); upd()
+
 def pose_frame(c, t, ik=True, contact_lock=None, pad=.004, ask=False):
     def v(n, d=0.):
         x = chan(c, n, t - c.drag.get(n.split('.')[0], 0), d)
         for l in c.layers: x += chan(l, n, t, 0.)
         return x
     reset(arm)
+    if c.take: return library.pose(NS, c, t, v, pad, ask, {'fix': {}})     # motion from the library, keys on top of it
     tr = c.travel * ((t % c.frames) / c.frames if c.loop else t / max(1, c.frames)) if c.travel.length else Vector()
     root = Vector((v('root.x'), v('root.y'), v('root.z') - hip_drop(c, t))) + tr + c.travel * CYCLE[0]     # whole cycles walked so far: the springs never see a jump back
     P['hips'].location = B['hips'].matrix_local.to_3x3().inverted() @ root
@@ -298,25 +346,7 @@ def pose_frame(c, t, ik=True, contact_lock=None, pad=.004, ask=False):
     for sd, (nm, s) in SIDES.items():
         o0, f0 = REST['arm' + sd]; out, fwd, tw, bend = v(f'arm{sd}.out', o0), v(f'arm{sd}.fwd', f0), v(f'arm{sd}.twist'), v(f'elbow{sd}')
         info['fix'][sd] = solve_arm(c, sd, out, fwd, tw, bend, pad, t, ask)   # the keyed arm, kept out of the body
-        w = v(f'hand{sd}.w') if (ik and sd in c.ik) else 0
-        if w > 0:                                                        # the hand to its target, starting from that arm
-            ref = c.ik[sd]; T = wpos(ref) + delta(ref) @ Vector((v(f'hand{sd}.x'), v(f'hand{sd}.y'), v(f'hand{sd}.z')))
-            S0, E0, W0 = wpos(nm + 'UpperArm'), wpos(nm + 'LowerArm'), wpos(nm + 'LowerArm', 'tail')
-            ax = (W0 - S0).normalized(); fk = [delta(nm + b).copy() for b in ('UpperArm', 'LowerArm')]
-            pole = (E0 - S0) - ax * (E0 - S0).dot(ax)                       # the elbow points where the keyed arm's elbow points (armR.out/.fwd steer it)
-            if pole.length < 1e-4: pole = delta('upperChest') @ Vector((s, .5, -.5))
-            k = ('hand', sd); d = curve(c, k, t)
-            if d is not None: T = T + delta(ref) @ Vector(d)
-            if ask:                                                      # how far the target still sits in body, head or hair, as a push seen from the bone it rests on
-                T0 = T.copy()
-                for _ in range(3):
-                    pen, od = hull_pen(T0); r = cap_of(nm + 'Hand') + pad
-                    if od is None or pen + r <= 0: break
-                    T0 = T0 + od * (pen + r)
-                NEED.setdefault(k, {})[int(round(t))] = tuple(delta(ref).inverted() @ (T0 - T) * min(1., w * 1.5))
-            solve_limb_ik('arm', sd, T, pole)                            # the target was already moved out of the body and head
-            if w < 1:                                                    # on the way there and back: between the keyed and the solved arm, rotation by rotation (the two define the elbow's hinge differently: a blended target would snap the roll)
-                for b, q0 in zip(('UpperArm', 'LowerArm'), fk): q1 = delta(nm + b); fk_ = q0.slerp(q1 if q0.dot(q1) >= 0 else -q1, w); set_world(arm, nm + b, fk_); upd()
+        if ik: hand_to(c, sd, t, v, pad, ask)
         P[nm + 'LowerArm'].rotation_quaternion = P[nm + 'LowerArm'].rotation_quaternion @ Quaternion((0, 1, 0), math.radians(v(f'forearm{sd}.twist')))
         hb, hs = v(f'hand{sd}.bend'), v(f'hand{sd}.side')
         if hb: rot(arm, nm + 'Hand', 'lx', -hb)
@@ -373,7 +403,7 @@ def measure_feet():
         rest = sole if not flex else sole[sole[:, 1] >= ball.y - .002]
         FOOT[sd] = dict(an=an, h=-float(z0), heel=heel, toe=ball if flex else tip, flex=flex, sole=[Vector(p) for p in (rest if len(rest) else sole)])
     J = lambda b: B[b].head_local; hems = [v.co.z for n, k in cls.items() if k == 'skirt' and n in bpy.data.objects for v in bpy.data.objects[n].data.vertices]; BODY['hem'] = min(hems) if hems else .3
-    BODY.update(leg=sum(REST['llenL']), arm=sum(REST['alenL']), hip=J('hips').z, ankle=FOOT['L']['an'].x, foot=(FOOT['L']['heel'] - FOOT['L']['toe']).length, shoulder=J('leftUpperArm').x,
+    BODY['wide'] = bool(RIGI and RIGI.get('sheets')); BODY.update(leg=sum(REST['llenL']), arm=sum(REST['alenL']), hip=J('hips').z, ankle=FOOT['L']['an'].x, foot=(FOOT['L']['heel'] - FOOT['L']['toe']).length, shoulder=J('leftUpperArm').x,
                 head=B['head'].length, neck=J('head').z, armL=REST['armL'], legL=REST['legL'])
 
 def front_at(x, z, only=None):
@@ -462,6 +492,7 @@ def hip_drop(c, t):
 def solve_hips(c):
     """The drop per frame, held a frame either side and blurred, so the hips sink smoothly into a long step."""
     DROP.pop(c.name, None)
+    if c.take: D = library.reach(NS, c); DROP[c.name] = slow(c, np.stack([D], 1), 2, 2.)[:, 0]; return float(D.max())
     if not (c.plants['L'] or c.plants['R']): return 0.
     n = c.frames + (0 if c.loop else 1); D = np.zeros(n); Lm = {sd: sum(REST['llen' + sd]) * .975 for sd in SIDES}
     for f in range(n):
@@ -559,11 +590,11 @@ def solve_pass(c, conf):
         NEED.clear()
         for f in range(n): pose_frame(c, f, contact_lock=contact_locks(c, f), pad=pad, ask=True)
         left = {k: np.array([v.get(f, (0.,) * len(next(iter(v.values())))) for f in range(n)]) for k, v in NEED.items()}; big = {k: float(np.linalg.norm(x, axis=1).max()) for k, x in left.items()}
-        if all(b < (.8 if k[0] == 'arm' else .0012) for k, b in big.items()): break
+        if all(b < (.0012 if k[0] == 'hand' else .8) for k, b in big.items()): break
         for k, x in left.items():
             if big[k] > 1e-6: CURVE[k] = slow(c, CURVE.get(k, 0.) + x)
     for k, b in big.items():
-        if b > (4. if k[0] == 'arm' else .006): print(f'NOTE {c.name}: {"an arm" if k[0] == "arm" else "a hand"} ({k[1]}) stays {b * (1 if k[0] == "arm" else 1000):.0f} {"deg" if k[0] == "arm" else "mm"} inside her somewhere: key it further out')
+        if b > (.006 if k[0] == 'hand' else 4.): print(f'NOTE {c.name}: {"a hand" if k[0] == "hand" else "an arm"} ({k[1]}) stays {b * (1000 if k[0] == "hand" else 1):.0f} {"mm" if k[0] == "hand" else "deg"} inside her somewhere: key it further out')
 
 def steady_chains(c, D, UP):
     """The skirt's columns and the hanging hair over the whole clip, no frame on its own (steady.ease); back into REC as each bone's own rotation. D: where each bone points (a skirt's as seen from the
@@ -681,7 +712,7 @@ def load_clips(ws):
     """Run clips.py, then clips/*.py, in one namespace: Clip, the body's measures (BODY, body heights) and the ready moves (mq/moves.py)."""
     import glob
     from mq import moves
-    env = {'Clip': Clip, 'math': math, 'BODY': BODY}; moves.Clip, moves.BODY, moves.chan, moves.ankle_up = Clip, BODY, chan, lambda pitch: sole_at('L', (0, 0), 0., pitch).z; env['moves'] = moves
+    env = {'Clip': Clip, 'math': math, 'BODY': BODY}; moves.WS = ws; moves.Clip, moves.BODY, moves.chan, moves.ankle_up = Clip, BODY, chan, lambda pitch: sole_at('L', (0, 0), 0., pitch).z; env['moves'] = moves
     measure_fold(moves)
     for f in [ws + '/clips.py'] + sorted(glob.glob(ws + '/clips/*.py')):
         if os.path.exists(f): exec(compile(open(f).read(), os.path.basename(f), 'exec'), env)

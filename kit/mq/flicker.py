@@ -73,6 +73,15 @@ class Flicker:
         def deep(P): h = [s.tree['t'].ray_cast(Vector(o + R * ((x + .5) / px - WIDE / 2) + U * ((y + .5) / px - WIDE / 2) + D * 3), Vector(-D), 6.) for y, x in P[::max(1, len(P) // 16)]]; return np.array([6. if q[0] is None else q[3] for q in h])
         return float(np.median(deep(pts)) - np.percentile(deep(ring), 30)) > GAP
 
+    def rests(s):
+        """How much of the time hands and head are nearly still (a gesture: go there, stay, come back)."""
+        X = np.array(s.M3) * 1000; out = []
+        if s.loop and s.n < 50: return []
+        for nm, b in (('head', 'head'), ('left hand', 'leftHand'), ('right hand', 'rightHand')):
+            v = np.linalg.norm(np.diff(X[:, 2 * s.body.index(b)], axis=0), axis=1)
+            if v.max() > 4: out.append(f'{nm} {100 * (v < .15 * v.max()).mean():.0f}% in {int((np.diff(np.r_[0, (v > .25 * v.max()).astype(int)]) == 1).sum())} moves')
+        return ['nearly still (a professional gesture: hands 60 to 70%, head 55 to 75%, one to three moves each): ' + ', '.join(out)] if out else []
+
     def ends(s, f, i): h = np.linalg.inv(s.Hm[f]); return h[:3, :3] @ s.M3[f][i] + h[:3, 3]
 
     def joints(s, nm): b = s.by[nm]; return [(b.replace('LowerArm', 'UpperArm'), 'head'), (b, 'head'), (b, 'tail')] if 'Arm' in b else []
@@ -142,7 +151,7 @@ class Flicker:
         for nm in {k_[0] for k_ in got}:
             fr = sorted(f for a, f in got if a == nm); w = max(fr, key=lambda f: got[(nm, f)][0]); z, k, at = got[(nm, w)]; faults.append((f'{nm} flashes up for a frame or two where it is not before and after, {say(fr)}, worst at {w + 1}: {z / (RES / WIDE) ** 2 * 1e6:.0f} mm2 seen from {VIEWS[k][0]} deg', [f + 1 for f in fr]))
             for f in sorted(fr, key=lambda f: -got[(nm, f)][0])[:3]: moments.append((1 + got[(nm, f)][0] / 400, f, got[(nm, f)][2], f'{nm} flash', got[(nm, f)][1]))
-        worst = {nm: float((p / l).max()) for nm, (p, l) in pace.items()}; tw = sorted(s.twitch.items(), key=lambda x: -x[1][0]); notes = ['most sudden (a professional idle .6 to 2.5, any clip under 3): ' + ', '.join(f'{nm} {v:.1f} at {f + 1}' for nm, (v, f) in tw[:5]), 'steadiness (worst change of pace against its limit, 1 is a fault): ' + ', '.join(f'{nm} {r:.2f} at {int((pace[nm][0] / pace[nm][1]).argmax()) + 1}' for nm, r in sorted(worst.items(), key=lambda x: -x[1])[:4])]; return faults, notes, moments
+        worst = {nm: float((p / l).max()) for nm, (p, l) in pace.items()}; tw = sorted(s.twitch.items(), key=lambda x: -x[1][0]); notes = s.rests() + ['most sudden (a professional idle .6 to 2.5, any clip under 3): ' + ', '.join(f'{nm} {v:.1f} at {f + 1}' for nm, (v, f) in tw[:5]), 'steadiness (worst change of pace against its limit, 1 is a fault): ' + ', '.join(f'{nm} {r:.2f} at {int((pace[nm][0] / pace[nm][1]).argmax()) + 1}' for nm, r in sorted(worst.items(), key=lambda x: -x[1])[:4])]; return faults, notes, moments
 
     def tracks(s, name):
         import json; json.dump(dict(frames=s.n, rows=s.rows), open(f'{s.K.OUT}/anim/{name}.tracks.json', 'w'))
