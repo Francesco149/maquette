@@ -226,7 +226,7 @@ class Rig:
             X, F, hole, tube = s.sew(n, a0); at, D = SL.bones(X, F, hole, int(s.conf.get('cloth', {}).get('bones', SL.K_BONES))); nm = f'sleeve_{sd}' + ('' if not any(v['side'] == sd for v in s.sheets.values()) else 'b'); y, z = SL.frame(X, F, at); names = [f'{nm}{k + 1:02d}' for k in range(len(at))]
             for k, i in enumerate(at): p = Vector(X[i]); near = lambda q, r: (p - q - (r - q) * max(0., min(1., (p - q).dot(r - q) / (r - q).length_squared))).length; s.add(names[k], p, p + Vector(y[k]) * .025, sd + ('UpperArm' if near(a0, el) < near(el, wr) else 'LowerArm'), Vector(z[k]))
             edge = [i for L in SL.loops_of(F) if not set(L) & set(hole) for i in L] or list(range(len(X))); s.chains[nm] = names; s.sheet_w[n] = SL.weights(D); s.sheet_D[n] = D; s.sheets[n] = dict(side=sd, name=nm, tube=tube, bones=names, cloth=len(X), quads=F, pins=list(hole), corner=int(min(edge, key=lambda i: X[i][2])), cuff=int(max(edge, key=lambda i: X[i][2])), watch=[int(i) for i in sorted(edge)[::max(1, len(edge) // 12)]] + [int(i) for i in at[::3]],
-                arm=[s.R['shoulder' + sx] * 1.08, s.R['elbow' + sx] * .96, s.R['wrist' + sx] * 1.15])
+                arm=[s.R['shoulder' + sx] * 1.08, s.R['elbow' + sx] * .96, s.R['wrist' + sx] * 1.4])
 
     def skirt_chains(s, N=8):
         s.skirt = {}

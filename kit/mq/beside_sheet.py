@@ -25,9 +25,10 @@ def across(im, e, w_, px):
     if l < .06 * px: return None                                            # it points at the camera
     x = (w_ - e) / l; y = np.array([-x[1], x[0]]); k = np.arange(-45, 45.1, .5); r = []
     for s in (-14, 0, 26):
-        q = np.round((w_ + x * s / 1000 * px)[None] + y[None] * (k / 1000 * px)[:, None]).astype(int); ok = (q >= 0).all(1) & (q[:, 0] < im.shape[1]) & (q[:, 1] < im.shape[0]); m = np.zeros(len(k), bool); m[ok] = np.abs(im[q[ok, 1], q[ok, 0]].astype(int) - SKIN).max(1) < 46; b = np.flatnonzero(np.diff(np.r_[0, m, 0])); g = [(k[i], k[j - 1]) for i, j in zip(b[::2], b[1::2]) if k[i] < 12 and k[j - 1] > -12]; g = max(g, key=lambda z: z[1] - z[0], default=None); r.append(g[1] - g[0] if g and g[0] > -44 and g[1] < 44 else np.nan)
+        q = np.round((w_ + x * s / 1000 * px)[None] + y[None] * (k / 1000 * px)[:, None]).astype(int); ok = (q >= 0).all(1) & (q[:, 0] < im.shape[1]) & (q[:, 1] < im.shape[0]); m = np.zeros(len(k), bool); m[ok] = np.abs(im[q[ok, 1], q[ok, 0]].astype(int) - SKIN).max(1) < 46; b = np.flatnonzero(np.diff(np.r_[0, m, 0])); g = max([(i, j - 1) for i, j in zip(b[::2], b[1::2]) if k[i] < 12 and k[j - 1] > -12], key=lambda z: z[1] - z[0], default=None); w = k[g[1]] - k[g[0]] if g else np.nan
+        cut = g and any(0 <= i < len(k) and ok[i] and np.ptp(im[q[i, 1], q[i, 0]].astype(int)) < 26 and im[q[i, 1], q[i, 0]].min() > 165 and np.abs(im[q[i, 1], q[i, 0]].astype(int) - AIR).max() > 16 for i in (g[0] - 5, g[1] + 5)); r.append(np.nan if cut or not w < (40 if s < 10 else 62) else w)      # cut off by a sleeve's edge, or run together with other skin behind it: says nothing
     return r
-if hand: q_ = [(v['box'], P[v['name'] + '_px'][np.array([str(P['objects'][i]) == 'face' for i in P[v['name'] + '_ob']])].astype(int)) for v in J['views'] if v.get('face')]; SKIN = np.median(np.array([V[0][y + b[1], x + b[0]] for b, q in q_ for x, y in q]), 0).astype(int) if q_ else np.array([250, 225, 208])
+if hand: AIR = V[0][6, 40].astype(int); q_ = [(v['box'], P[v['name'] + '_px'][np.array([str(P['objects'][i]) == 'face' for i in P[v['name'] + '_ob']])].astype(int)) for v in J['views'] if v.get('face')]; SKIN = np.median(np.array([V[0][y + b[1], x + b[0]] for b, q in q_ for x, y in q]), 0).astype(int) if q_ else np.array([250, 225, 208])
 for v in [q for q in J['views'] if q['name'] in views]:
     nm = v['name']; x0, y0 = v['box'][:2]; W, H = v['size']; top, low = [], []
     for f in F:
@@ -53,5 +54,5 @@ if S.width > 4200: S = S.resize((4200, round(S.height * 4200 / S.width)), Image.
 S.save(out, quality=90); print(out)
 if off: print(f'{what}: from the film by (thousandths of her height; 10 is hardly seen) ' + ', '.join(f'{nm} {f}: {x:.0f}' for f, nm, x in off if x > 12) or f'{what}: where the film has it, everywhere')
 if len(thick) == 2:
-    a, b = (np.nanmedian(np.array(thick[k]), 0) if len(thick[k]) else np.full(3, np.nan) for k in ('film', 'clip'))
-    if np.isfinite(a).any() and np.isfinite(b).any(): print(f'{what}: how wide it is drawn, film / yours (thousandths of her height): forearm just above the wrist {a[0]:.0f} / {b[0]:.0f}, wrist {a[1]:.0f} / {b[1]:.0f}, hand {a[2]:.0f} / {b[2]:.0f}. A third thinner than the film all along is the model, not the clip')
+    import warnings; warnings.simplefilter('ignore'); a, b = (np.nanmedian(np.array(thick[k], float), 0) if len(thick[k]) else np.full(3, np.nan) for k in ('film', 'clip')); t_ = lambda x: f'{x:.0f}' if np.isfinite(x) else '?'
+    if np.isfinite(a).any() and np.isfinite(b).any(): print(f'{what}: how wide it is drawn, film / yours (thousandths of her height): forearm just above the wrist {t_(a[0])} / {t_(b[0])}, wrist {t_(a[1])} / {t_(b[1])}, hand {t_(a[2])} / {t_(b[2])}. One clip can mislead (a sleeve's edge, a hand before her face); thinner in all of them is the model, not the clip')
