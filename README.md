@@ -45,7 +45,7 @@ git clone https://github.com/Francesco149/maquette && cd maquette
 | Modelling a chibi from a turnaround | works: two characters finished so far |
 | Full-size figures | the kit has the proportions, nobody has made one |
 | Starting a second character from a finished one | works, speed not measured |
-| **Rig and animation** | **work in progress.** Both run by themselves and pass their checks, and both need a person's hand afterwards. Motion reads stiff. Wide sleeves, hair and skirt are simulated and baked, and those hold up |
+| **Rig and animation** | **work in progress.** The ready moves are clean (nothing snaps, cloth included, each joint as steady as in professional clips) but not as natural as a good animator's. Next: a library of good motion to study and to fit to any body |
 
 For animation we recommend **bringing your own library as reference**: `./maquette motion clip.fbx` turns a clip into poses and timing the agent can key from. We are looking for a better way, and
 [suggestions are very welcome](https://github.com/Francesco149/maquette/issues). Where it stands: [docs/animation.md](docs/animation.md).

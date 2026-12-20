@@ -62,7 +62,7 @@ every `out/look_*.jpg` yourself**. Then show the person `look_turn.jpg`, `look_f
 
 ## 5. Rig and animation: work in progress
 
-Say this before you start: **rig and animation work, but need a person's hand afterwards.** Motion still reads stiff, weights may want painting. Wide sleeves are the part that works: simulated as cloth and baked.
+Say this before you start: **rig and animation work and come out clean, but not as natural as a good animator's clips.** Cloth, hair and steadiness hold up; the acting between the poses is the weak part, and weights may want painting.
 
 1. `./maquette rig FROM LABEL`: skeleton (VRM names), weights, four ready moves, checks. A few minutes, no AI.
 2. Ask whether they have an animation library they may use (Mixamo, mocap, a pack they bought: glb, fbx, bvh, vrm, blend). **Recommended.** `./maquette motion FILE [CLIP] --out runs/LABEL/motion` turns a

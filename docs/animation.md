@@ -1,6 +1,6 @@
 # Rig and animation: work in progress
 
-The model is the finished part of this project. Rig and animation run, pass their checks, and still need a person's hand. This page says what is there, what is weak, and where help is welcome.
+The model is the finished part of this project. Rig and animation run and come out clean: nothing snaps or flickers. They are not yet as natural as what a good animator makes. This page says what is there, what is weak, and where help is welcome.
 
 ## What is there
 
