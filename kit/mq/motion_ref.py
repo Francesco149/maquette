@@ -1,5 +1,5 @@
 """A reference animation, read the way the kit's clips are keyed: a picture sheet and a table of channels (kit/ANIM.md) at 30 fps.
-  blender -b --disable-autoexec -P tools/motion_ref.py -- FILE [CLIP] OUTDIR [--map role=bone ...]       (./maquette motion FILE [CLIP] [--out DIR])
+  blender -b --disable-autoexec -P mq/motion_ref.py -- FILE [CLIP] OUTDIR [--map role=bone ...]       (./maquette motion FILE [CLIP] [--out DIR])
 FILE: .glb .gltf .vrm .fbx .bvh .blend with a humanoid skeleton (VRM, Mixamo, Unreal, 3ds Max Biped, Rigify and most BVH names are known;
 --map tells it the rest). Without CLIP and with several in the file, it lists them. The reference stays yours: it is measured and drawn, never copied."""
 import bpy, sys, os, re, math, json

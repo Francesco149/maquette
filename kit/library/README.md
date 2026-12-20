@@ -1,6 +1,6 @@
 # The library
 
-Clips without a body: limbs as directions, the trunk as turns, the feet in leg lengths (`tools/motion_ref.py` writes them, `mq/library.py` plays them on any character). `./mq.sh study` lists them, `./mq.sh study NAME` shows one.
+Clips without a body: limbs as directions, the trunk as turns, the feet in leg lengths (`mq/motion_ref.py` writes them, `mq/library.py` plays them on any character). `./mq.sh study` lists them, `./mq.sh study NAME` shows one.
 
 ## Motion made by people
 

@@ -49,11 +49,15 @@ Whatever drew it: look at the turnaround hard before going on. The model can onl
 
 ## Acting out a new clip (optional)
 
-For an action the library does not have, the kit can let a video model act it out on a render of her, and reads the film back as timing and keys (`./mq.sh film-make`, [animation](animation.md)). Any **image-to-video** model will do that keeps
-the first frame, a still camera and five seconds; we used Wan 2.2 on our own graphics card, about six minutes a film. `MQ_VIDEO` in `config.env` is its command: `{image}` is her first frame, `{prompt}` the action, `{out}` the film to write.
+The best clips come from a film: a video model acts the action out on a render of her, and the kit reads it back as motion (`./mq.sh film-make`, [animation](animation.md)). It takes two things.
+
+**A video model** that takes a **first and a last frame** and holds a still camera for five seconds. We use MiniMax H3 (open weights) with the six-step Pika Flex LoRA in ComfyUI, on our own cards: 1600x896, 5 to 8 minutes a film on an RTX 3080 10 GB with 64 GB of memory. Wan 2.2 acts
+stiffer and softens the face. `MQ_VIDEO` in `config.env` is the command: `{image}` is her first frame, `{last}` the last (the same picture), `{prompt}` the action, `{out}` the film to write.
 
 ```sh
-MQ_VIDEO='my-video-tool --image {image} --prompt {prompt} --seconds 5 --out {out}'
+MQ_VIDEO='my-video-tool --first {image} --last {last} --prompt {prompt} --seconds 5 --out {out}'
 ```
 
-Without it the kit says which picture and which text to use, and you make the film wherever you like.
+Without it the kit says which picture and which text to use, and you make the film wherever you like: `./mq.sh film NAME FILE`.
+
+**A point tracker**, AllTracker, fetched by itself on first use (a few GB with PyTorch). It wants a graphics card with 6 GB or more, about a minute a view; on a processor it is slow. To run it on another machine, set `MQ_TRACK`: a command with `{film}`, `{out}` (an .npz) and `{box}` (x,y,width,height of the view), see `kit/mq/track.py`.
