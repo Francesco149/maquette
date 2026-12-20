@@ -150,10 +150,31 @@ EXPR = Expr(FACE, mouth=(.6542, .0085))</code></pre>
         <p>Then the whole clip is settled at once, every frame tied to the next, so no fold takes another shape for a single frame. The checks judge every take. A sleeve with a fault is taken again, up to five times, and the best one stays.</p>
       </div>
     </div>
-    <div class="cols">
-      <p>The clips are clean: no bone and no fold snaps, and every joint is held to the steadiness of professionally made clips. They are not yet as natural as a good animator's. She hits her poses, but what happens between them was written, not felt.</p>
-      <p>So the next step is a library: good motion, made by people, that an agent can study and fit to any body. Until then, give it yours. It reads a clip from your own animation library (FBX, GLB, VRM, BVH or Blender) as poses and timing, and fits them to her. If you know how to do this well, <a href="https://github.com/Francesco149/maquette/issues">tell us</a>.</p>
+    <h2 id="taught">She learns by watching</h2>
+    <p class="cap">Clean is not yet alive. Asked to wave, an agent moves every joint all the time. Measured on clips by professionals, the hands in a gesture are nearly still for two thirds of it. So now it copies before it invents.</p>
+    <div class="loops">
+      <figure><video src="vid/talk.mp4" muted loop playsinline preload="none" width="720" height="720"></video><figcaption>talk</figcaption></figure>
+      <figure><video src="vid/yes.mp4" muted loop playsinline preload="none" width="720" height="720"></video><figcaption>nod</figcaption></figure>
+      <figure><video src="vid/stroll.mp4" muted loop playsinline preload="none" width="720" height="720"></video><figcaption>stroll</figcaption></figure>
     </div>
+    <div class="cols">
+      <div>
+        <h3>From people</h3>
+        <p>The kit carries 38 clips made by an animator, <a href="https://quaternius.com">Quaternius</a>, who gave them to everyone. They are stored without a body: which way each limb points, when each foot is down. Played on her, the steps fit her legs and her skirt, and the hands stay out of her clothes.</p>
+        <p>Bring your own library too. It reads FBX, GLB, VRM, BVH and Blender files.</p>
+      </div>
+      <div>
+        <h3>From a film of herself</h3>
+        <p>Nobody has animated her giggle. So a video model acts it out, starting from a render of her. The kit knows her body, her first pose and the camera, so it can read the film: where the hands are, when they move, when they rest. The agent keys the rig from that.</p>
+        <p>The film is only the teacher. Its hands melt and its arms grow. The clip itself is bones and simulated cloth, and passes every check.</p>
+      </div>
+    </div>
+    <div class="loops pairs">
+      <figure><video src="vid/pair_giggle.mp4" muted loop playsinline preload="none" width="960" height="832"></video><figcaption>giggle: film, rig</figcaption></figure>
+      <figure><video src="vid/pair_startle.mp4" muted loop playsinline preload="none" width="960" height="832"></video><figcaption>startled: film, rig</figcaption></figure>
+      <figure><video src="vid/pair_wave.mp4" muted loop playsinline preload="none" width="960" height="832"></video><figcaption>wave: film, rig</figcaption></figure>
+    </div>
+    <p class="cap">Left, the video model's film. Right, the same moment on the rig, keyed by the agent. It is not finished: how a palm turns or a back bends is still read by eye, and running or sitting needs other clothes than these. If you know how to do this well, <a href="https://github.com/Francesco149/maquette/issues">tell us</a>.</p>
   </div>
 </section>
 

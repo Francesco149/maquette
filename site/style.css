@@ -43,7 +43,7 @@ header.stage { padding-bottom: clamp(2rem, 5vw, 3.5rem) }
 #ruler { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none }
 .tag { position: absolute; bottom: .4rem; font: 500 .8rem JBMono, monospace; background: var(--paper); padding: .1rem .4rem; z-index: 1 } .tag.l { left: 0 } .tag.r { right: 0 }
 
-.dark { background: var(--dark); color: #e6ebe0 } .dark .cols + .cols { margin-top: 2.2rem; padding-top: 2.2rem; border-top: 1px solid #2b3d34 } .loops + .cap { margin-bottom: 2.6rem }
+.dark { background: var(--dark); color: #e6ebe0 } #taught { margin-top: 4.5rem } .loops + .cols { margin-top: 2.6rem } .cols + .loops { margin-top: 2.6rem } .dark .cols + .cols { margin-top: 2.2rem; padding-top: 2.2rem; border-top: 1px solid #2b3d34 } .loops + .cap { margin-bottom: 2.6rem }
 pre { margin: 0; overflow-x: auto; font: 500 .86rem/1.65 JBMono, monospace; padding: 1.2rem 1.3rem; background: #16251d; border-radius: 6px; color: #d4e2d8 }
 pre i { color: #8fa598; font-style: normal } pre.paper { background: #f7f6ec; color: var(--ink) } pre.paper b { color: var(--red); font-weight: 500 }
 .pair img { margin-top: 1.6rem }
@@ -57,13 +57,14 @@ button:hover { background: #ffffff50 } button[aria-pressed=true] { background: v
 
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem clamp(2rem, 5vw, 4.5rem) }
 .time { display: flex; gap: 4px; margin: .4rem 0 2.2rem } .time div { background: var(--sage); min-height: 4.2rem; padding: .7rem .9rem; display: flex; align-items: flex-end; font-weight: 600; line-height: 1.25 } .time .late { background: var(--green); color: #f2f5ea }
-.loops { display: grid; grid-template-columns: repeat(6, 1fr); gap: 1rem; margin-top: 1.8rem } .loops figure { margin: 0; grid-column: span 2 } .loops .half { grid-column: span 3 } .loops .half video { aspect-ratio: 3 / 2; object-fit: cover; object-position: 50% 13% } .loops video { width: 100%; border-radius: 6px; background: #9cb2a6 } .loops figcaption { font: 500 .9rem JBMono, monospace; padding-top: .5rem; color: #b4c3b8 }
+.loops { display: grid; grid-template-columns: repeat(6, 1fr); gap: 1rem; margin-top: 1.8rem } .loops figure { margin: 0; grid-column: span 2 } .loops .half { grid-column: span 3 } .loops .half video { aspect-ratio: 3 / 2; object-fit: cover; object-position: 50% 13% } .loops video { width: 100%; border-radius: 6px; background: #9cb2a6 } .pairs video { aspect-ratio: 15 / 13; object-fit: cover } .loops figcaption { font: 500 .9rem JBMono, monospace; padding-top: .5rem; color: #b4c3b8 }
 .say { display: flex; gap: 1.2rem; align-items: center; background: var(--green); color: #f2f5ea; border-radius: 6px; padding: 1.3rem 1.5rem; margin: 0 0 2.8rem } .say p { font: 500 1.05rem/1.55 JBMono, monospace; margin: 0; max-width: none; flex: 1; overflow-wrap: anywhere } .say button:focus-visible { outline-color: #fff }
 .btn { display: inline-block; background: var(--ink); color: var(--paper); font: 800 1.45rem/1.15 Sofia, sans-serif; padding: .8rem 1.4rem; border-radius: 4px; text-decoration: none } .btn:hover { background: var(--green); color: #fff } .go { margin-top: 1.6rem }
 footer { border-top: 1px solid var(--line); padding-block: 2rem 3rem; color: var(--soft); font-size: .95rem }
 
 @media (max-width: 860px) {
   .two, .two.rev, .cols { grid-template-columns: minmax(0, 1fr) } .two.rev > .text { order: 0 } .board { max-width: 420px } .profile text { font-size: 21px }
+  .loops.pairs { grid-template-columns: 1fr } .loops.pairs figure:first-child { grid-column: auto } .loops.pairs figure:first-child video { aspect-ratio: 15 / 13 }
   .loops { grid-template-columns: 1fr 1fr } .loops figure, .loops .half { grid-column: auto } .loops .half video { aspect-ratio: 1 } .loops figure:first-child { grid-column: span 2 } .loops figure:first-child video { aspect-ratio: 3 / 2; object-fit: cover; object-position: 50% 40% } .say { flex-direction: column; align-items: stretch } .probe { min-height: 24em; font-size: .78rem }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } }
