@@ -313,6 +313,9 @@ class Rig:
             rhs = M * H * (near == k)
             if rhs.any(): Wt[:, k] = solve(rhs)
         Wt = np.clip(Wt, 0, None)
+        for sd in ('left', 'right'):                                       # fingers move the hand from the palm on; the wrist is the forearm's and the hand's: a thumb that curls does not dent it
+            if sd + 'Hand' not in bones: continue
+            a, b = (np.array(p) for p in s.bones[sd + 'Hand'][:2]); fi = [k for k, n_ in enumerate(bones) if n_.startswith(sd) and any(x in n_ for x in ('Thumb', 'Index', 'Middle', 'Ring', 'Little'))]; t = (V - a) @ (b - a) / ((b - a) @ (b - a)); f = np.clip((t - .04) / .34, 0, 1); f = f * f * (3 - 2 * f); lost = (Wt[:, fi] * (1 - f)[:, None]).sum(1); Wt[:, fi] *= f[:, None]; Wt[:, bones.index(sd + 'Hand')] += lost
         s.skin = dict(V=V, F=F, bones=bones, W=Wt, kd=kd)
         for nm in names:
             lo, hi = s.skin_index[nm]; s.weights[nm] = (bones, Wt[lo:hi])
@@ -733,8 +736,19 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
                 for c in cols: Wn[:, c] *= (1 - f)
                 s.weights[n] = (names + [hb], np.hstack([Wn, take[:, None]]))
 
+    def seam(s):
+        """Where a hand meets the forearm the two meshes share their points: the same point, the same bones, or the wrist opens as it bends."""
+        from scipy.spatial import cKDTree
+        nb, Wb = s.weights['body']; kd = cKDTree(s.V('body'))
+        for n, c in s.cls.items():
+            if c != 'skin' or n == 'body' or n not in s.weights: continue
+            nh, Wh = s.weights[n]; d, j = kd.query(s.V(n)); m = np.flatnonzero(d < .0015)
+            if not len(m): continue
+            more = [x for x in nh if x not in nb]; nb = list(nb) + more; Wb = np.hstack([Wb, np.zeros((len(Wb), len(more)))]); Wb[j[m]] = 0; Wb[np.ix_(j[m], [nb.index(x) for x in nh])] = Wh[m]
+        s.weights['body'] = (nb, Wb)
+
     def bind(s):
-        s.overrides()
+        s.overrides(); s.seam()
         for n, (names, W) in s.weights.items():
             if len(names) != W.shape[1]: raise RuntimeError(f'{n}: {len(names)} bone names for {W.shape[1]} weight columns')
             o = s.ob[n]; W = np.where(W > 0, W, 0); top = np.argsort(-W, axis=1)[:, :4]; Wk = np.take_along_axis(W, top, 1)

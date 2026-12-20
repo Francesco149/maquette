@@ -96,8 +96,8 @@ result, it is motion capture:
 **Expressions come from films too.** The mouths in `kit/mq/mouths.json` were traced (`mouthtrace.py`) from films of a face shouting, laughing, crying: lip outline, teeth, tongue. `Expr` gives them to any face, scaled by the distance of the eyes; teeth, tongue and ink are parts of their own behind the lips.
 A character may have her own: `Expr(FACE, mouth=..., shapes='mouths.json')`.
 
-**4. Look close.** What is left after that is small, and no check finds it: a fist with the thumb sticking out, a hand that stops short of the hair it should touch. Whole-body sheets hide it; an agent with sharp eyes sees it at once when it is shown large. So there are two tools for nothing but looking:
-`./mq.sh beside` puts the film above the clip through the film's own cameras, a hand or the face followed in both, and says how wide forearm, wrist and hand are drawn against hers, and `./mq.sh eye` shows one part at one moment from six sides and says what every fingertip touches or misses, and by how much. Hand shapes are solved for each hand (`hands.py`): how far its own fingers
+**4. Look close.** What is left after that is small, and no check finds it: a fist with the thumb sticking out, a hand that stops short of the hair it should touch. Whole-body sheets hide it; an agent with sharp eyes sees it at once when it is shown large. So there are three tools for nothing but looking:
+`./mq.sh hand` follows one hand through the whole clip, film above and clip below through every camera that sees it, then the clip's hand alone from its palm, its back, the thumb's edge and the fingertips, and says where the wrist bends or twists further than a wrist goes; `./mq.sh beside` does the same for body and face, and `./mq.sh eye` shows one part at one moment from six sides and says what every fingertip touches or misses, and by how much. Hand shapes are solved for each hand (`hands.py`): how far its own fingers
 reach, where its thumb lies across them.
 
 The idea of a video model as the animator is AnimaMimic's ([arXiv 2512.14133](https://arxiv.org/abs/2512.14133)).

@@ -21,6 +21,6 @@ for V in J['views']:
         if w == 'body': C, wide, size = c, max(W, H) / V['px'], (W * S['size'] // H, S['size'])
         else:
             b = {'handL': 'leftHand', 'handR': 'rightHand', 'face': 'head'}.get(w, w); p = arm.matrix_world @ (P[b].head.lerp(P[b].tail, 1.05 if 'Hand' in b else .34 if b == 'head' else .5)); q = p - c; C = c + r * q.dot(r) + u * q.dot(u); wide, size = S['wide'], (S['size'], S['size'])
-            on = lambda x: [W / 2 + (x - c).dot(r) * V['px'], H / 2 - (x - c).dot(u) * V['px']]; R.setdefault(V['name'], {})[f] = on(p) + (on(arm.matrix_world @ P[b.replace('Hand', 'LowerArm')].head) + on(arm.matrix_world @ P[b].head) if 'Hand' in b else [])      # and her forearm, elbow to wrist
+            R.setdefault(V['name'], {})[f] = [W / 2 + q.dot(r) * V['px'], H / 2 - q.dot(u) * V['px']]
         shots.camera([V['az'], V['el']], 100, [*C, wide]); sc.render.resolution_x, sc.render.resolution_y = size; sc.render.filepath = f"{out}/{V['name']}_{f:04d}.png"; bpy.ops.render.render(write_still=True)
 json.dump(R, open(out + '/where.json', 'w')); sys.stdout.flush(); os._exit(0)

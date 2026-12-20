@@ -30,6 +30,7 @@ Every call re-reads your whole context: at 120k tokens that is 25 seconds before
 | `./mq.sh watch CLIP [START END]` | the clip as ONE picture (3/4, front, side in each cell): 12 frames spread over it, or every frame from START to END seconds (at most 12). `watch CLIP close START END`: the same close to, from both sides, for sleeves and hair. Never attach video frames one by one |
 | `./mq.sh eye CLIP FRAME [handL \| handR \| face \| a bone]` | **your magnifying glass**: that part at that moment, large, from six sides (`out/look_eye_CLIP.jpg`), and the facts: which way the palm faces, how far each finger is bent, what every fingertip touches or how far it is from the nearest thing, and the line that would bring it there. `eye CLIP all`: what each hand touches through the whole clip |
 | `./mq.sh beside CLIP FILM [body \| face \| handL \| handR] [FRAMES]` | the film above, your clip below, through the film's own cameras, large; a hand or the face followed in both. FRAMES: `12`, `20,24,28` or `20-60` |
+| `./mq.sh hand CLIP FILM L [arm] [FRAMES]` | **one hand followed through the whole clip**, 5 s: `look_hand_CLIP_L.jpg` the film above, yours below, through every camera that sees it; `look_round_CLIP_L.jpg` the same moments on your hand alone, from its palm, its back, the thumb's edge, the fingertips; and in words, over every frame: where the wrist bends or twists further than a wrist goes, where hand or finger snap, how far it is from the film, how wide arm and hand are drawn in both. `arm`: the forearm. FRAMES as above |
 | `./mq.sh hands` | her hand in every named shape, from four sides |
 | `./mq.sh look FILE...` | still pictures at a size you can read: shown to you, or a path to open with your own picture tool |
 | `./mq.sh anim` | every clip side by side, then `out/anim.glb` |
@@ -46,9 +47,9 @@ A video model acts it out on her, seen by three cameras at once (front, side, he
 ./mq.sh film-make wave "She sees a friend, her face lights up, she lifts one hand beside her head, palm to the viewer, and waves three times, the other hand resting at her belt"
         # one action, with its reason; which hand; what the other does; what the face does. Not right? MQ_SEED=n, or other words. No MQ_VIDEO: it says how to make the film yourself, then ./mq.sh film wave FILE
         # -> out/look_film_wave.jpg the film; motion/wave.clip.gz body, arms, feet and face; clips/wave.py, which plays it
-./mq.sh anim wave --draft && ./mq.sh beside wave wave
+./mq.sh anim wave --draft && ./mq.sh beside wave wave && ./mq.sh hand wave wave R && ./mq.sh hand wave wave L
 ```
-Body, head, feet, timing and face come out close to the film by themselves. Do not re-key them: **what is left is small, and only your eyes find it.** Go through the clip beat by beat (each pose it rests in, and the way there) and answer for each, from `beside ... handL`, `handR`, `face` and `eye`, never from a whole-body sheet:
+Body, head, feet, timing and face come out close to the film by themselves. Do not re-key them: **what is left is small, and only your eyes find it.** Go through the clip beat by beat (each pose it rests in, and the way there) and answer for each, from `hand ... L`, `R` (first all through, then eight frames in a row over every fast stretch and every landing), `beside ... face` and `eye`, never from a whole-body sheet:
 
 | Ask | In the film | In the clip | If not the same |
 |---|---|---|---|
