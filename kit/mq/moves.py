@@ -26,8 +26,9 @@ def arm(c, f, s, out, fwd, twist=0, elbow=20, roll=0, bend=0, side=0, curl=24, s
               f'fingers{s}.curl': curl, f'fingers{s}.spread': spread, f'thumb{s}.curl': .34 * curl + 1, f'index{s}.curl': curl * .68, f'ring{s}.curl': curl * 1.08,
               f'little{s}.curl': curl * 1.18, f'shoulder{s}.up': up, f'shoulder{s}.fwd': reach})
 
-def walk(name='walk', frames=28, step=.58, bounce=1., sway=1., twist=1., lean=1.5, narrow=.12, out=27., swing=1., elbow=1., head=1., strike=20., off=36., lift=.15, toe_out=4., face=.2):
+def walk(name='walk', frames=34, step=.75, bounce=.9, sway=.7, twist=2., lean=1.5, narrow=.12, out=27., swing=.65, elbow=1., head=.25, strike=20., off=36., lift=.15, toe_out=4., face=.2):
     """Two steps. step: step length in leg lengths; out: how far the upper arms hang from the body; swing: how far they swing;
+    In a professional's measure: long calm steps, the pelvis turning 15 to 18 degrees, the head almost still, small arms (short quick steps under a wobbling head and big arms read as a wind-up toy).
     narrow: how far the feet come toward the middle line (0..1); lift: of the swinging foot, in leg lengths."""
     L = BODY['leg']; st = step * L; H = frames / 2; c = Clip(name, frames, loop=True, travel=(0, -2 * st, 0)); follow(c, 3.2, 2.4); e = lambda x: x * H / 14.
     for s, i, j in (('L', 0, 1), ('R', H, -1)):
@@ -53,7 +54,7 @@ def march(name='march', frames=26, step=.57, bounce=1., sway=1., twist=1., out=4
     apart: how far each foot stands outside its rest place, in leg lengths."""
     L = BODY['leg']; st = step * L; H = frames / 2; c = Clip(name, frames, loop=True, travel=(0, -2 * st, 0)); follow(c, 3.85, 2.45); e = lambda x: x * H / 13.; u = bounce
     for s, i, j in (('L', 0, 1), ('R', H, -1)):
-        c.plant(s, i + e(.4), i + e(14.6), at=(j * apart * L, -st * i / H - st * .58), yaw=j * 3, strike=9, off=31, roll=(e(1.6), e(2.8)), lift=lift * L, out=.02 * L, drop=24)
+        c.plant(s, i + e(.4), i + e(14.6), at=(j * apart * L, -st * i / H - st * .58), yaw=j * 3, strike=9, off=28, roll=(e(2.4), e(5)), lift=lift * L, out=.02 * L, drop=24)
         body(c, i, 0, 0, -21 * u, (0, 0, -4 * j * twist), (5, 1 * j, 13 * j * twist), (-5.2 * head, 2 * j * sway, 4 * j * twist))
         body(c, i + e(2.6), 13 * j * sway, 1, (-31 + 1.5 * j) * u, (0, 1.3 * j * sway, -3 * j * twist), (7, 1.7 * j, 10 * j * twist), (-2.7 * head, 2 * j * sway, 4.4 * j * twist))
         body(c, i + e(7), 20.8 * j * sway, -1, (-5.2 - .5 * j) * u, (0, 1.65 * j * sway, 0), (1.2, 2.35 * j, -1 * j * twist), (-2.8 * head, -3.6 * j * sway, -.4 * j * twist))
@@ -81,25 +82,25 @@ def rest(s, a):
 
 def settle(c, f, look=(-1, 2.4, 1), happy=.17):
     """The resting stance the idle and both one-shots start and end in: hands folded on the sash (or hanging, beside a very wide skirt), weight even, head a little tilted."""
-    body(c, f, 0, 0, -5, (0, 0, 0), (1.2, -.6, .6), look); fold(c, f)
+    body(c, f, 0, 0, -9, (0, 0, 0), (1.2, -.6, .6), look); fold(c, f)
     for s in 'LR': arm(c, f, s, *rest(s, (FOLD[0] + (BODY.get('fold') or (0, 0, 0))[2],) + FOLD[1:]))
     c.key(f, {'face.happy': happy})
 
 def idle(name='idle', frames=None, breath=1., shift=1., gesture='look', tilt=1., happy=.17, dart=1.):
-    """Standing with folded hands: two breaths, the weight from one foot to the other and back, and one gesture of head and eyes; the arms only breathe (a hand held up in an idle reads as a pose,
-    not as rest). A loop. gesture: 'look' (the eyes find something on her left, the head follows), 'doze' (the lids sink, the head nods, she catches herself and looks round whether anybody saw), 'none'."""
+    """Standing with folded hands: two even breaths, a shade of weight from one foot to the other and back, and one gesture of head and eyes; hands at rest stay at rest. Small: the idles of a professional
+    chibi move the hips by 3 to 5 thousandths of her height, the head by 1 to 4, the hands by 4 to 9, in one slow even wave; hair and cloth move most. A loop. gesture: 'look' (the eyes find something on her left, the head follows), 'doze' (the lids sink, the head nods, she catches herself and looks round whether anybody saw), 'none'."""
     n = frames or dict(look=120, doze=156).get(gesture, 96); T = lambda x: x * n; c = Clip(name, n, loop=True); follow(c, 2.4, 2.4); c.stand(); w = shift; g = gesture; settle(c, 0, happy=happy); d = dart; L = {}
     if g == 'doze': L = {.10: (0, 3, 1), .20: (4, 4.5, 0), .255: (3, 4, 0), .37: (13, 8 * tilt, -1), .47: (17, 9.5 * tilt, -2), .495: (17.5, 9.5 * tilt, -2), .535: (-5.5, 2, 1), .575: (-2, 1, 0), .64: (-2.6, 1, -1), .71: (-1, -4 * tilt, -13), .79: (-.4, -4.5 * tilt, -13.5), .88: (-1.6, .5, -2)}
     if g == 'look': L = {.10: (-1.6, 3, 1), .17: (-1.2, 2, 1.4), .27: (1, 8 * tilt, 12), .41: (2.4, 8.6 * tilt, 11), .53: (1.6, 3, 2), .68: (-2, -3.4, -4), .84: (-.6, -1, -1)}
     if g == 'none': L = {.2: (-1.6, 3.4, 2), .45: (.6, 1, -1), .7: (-1.6, -2.4, -2)}
     at = lambda q, t: next(((1 - u) * a + u * b for (t0, a), (t1, b) in zip(q, q[1:]) if t0 <= t <= t1 for u in [(t - t0) / (t1 - t0)]), 0.)
     for t in sorted({*L, .22, .40, .56, .72, .88}):                        # the weight, under whatever the head does
-        x = at(((0, 0), (.22, 17), (.40, 15), (.56, -4), (.72, -17), (.88, -11), (1, 0)), t) * w; z = at(((0, -5), (.22, -7.5), (.40, -8), (.50, -11), (.56, -10.5), (.72, -7), (1, -5)), t); look = L.get(t)
+        x = at(((0, 0), (.22, 4.5), (.40, 4), (.56, -1), (.72, -4.5), (.88, -3), (1, 0)), t) * w; z = at(((0, -9), (.22, -9.6), (.40, -9.8), (.50, -10.4), (.56, -10.3), (.72, -9.6), (1, -9)), t); look = L.get(t)
         if look is None: ks = sorted({0: (-1, 2.4, 1), 1: (-1, 2.4, 1), **L}.items()); look = tuple(at([(k, v[i]) for k, v in ks], t) for i in range(3))
-        nod = 3.2 * at(((0, 0), (.2, 0), (.37, .7), (.49, 1), (.535, -.7), (.6, 0), (1, 0)), t) if g == 'doze' else 0.; body(c, T(t), x, 0, z - .6 * max(0., nod), (0, x * .07, x * .05), (1.2 + nod, -.6 - x * .15, .6 - x * .05 + look[2] * .22), look)
-    l = c.layer('breath'); P = n / 2.; b = breath                           # in quicker than out, the hands riding on it
+        nod = 3.2 * at(((0, 0), (.2, 0), (.37, .7), (.49, 1), (.535, -.7), (.6, 0), (1, 0)), t) if g == 'doze' else 0.; body(c, T(t), x, 0, z - .6 * max(0., nod), (0, x * .16, x * .1), (1.2 + nod, -.6 - x * .28, .6 - x * .1 + look[2] * .22), look)
+    l = c.layer('breath'); P = n / 2.; b = breath                           # one even wave a breath, in a little quicker than out; the hands ride on it
     for i in range(2):
-        for t, v in ((0, 0), (.14, .25), (.40, 1), (.48, 1), (.80, .12)): l.key((i + t) * P, {'chest.bend': -2.6 * b * v, 'upperChest.bend': -2. * b * v, 'neck.bend': 2.4 * b * v, 'shoulderL.up': 3.4 * b * v, 'shoulderR.up': 3.1 * b * v, 'root.z': .003 * b * v * U(), 'handL.z': .005 * b * v * U(), 'handR.z': .005 * b * v * U(), 'handL.y': -.002 * b * v * U(), 'fingersL.curl': -4 * b * v, 'fingersR.curl': -3 * b * v})
+        for t, v in ((0, 0), (.11, .16), (.22, .54), (.33, .88), (.44, 1), (.58, .84), (.72, .48), (.86, .14)): l.key((i + t) * P, {'chest.bend': -2.6 * b * v, 'upperChest.bend': -2. * b * v, 'neck.bend': 2.4 * b * v, 'shoulderL.up': 3.4 * b * v, 'shoulderR.up': 3.1 * b * v, 'root.z': .0025 * b * v * U(), 'handL.z': .003 * b * v * U(), 'handR.z': .003 * b * v * U(), 'handL.y': -.002 * b * v * U(), 'fingersL.curl': -4 * b * v, 'fingersR.curl': -3 * b * v})
     if g == 'doze':                                                        # the fold loosens as she sinks, and grips when she wakes
         l = c.layer('grip')
         for t, v, z in ((0, 0, 0), (.22, 0, 0), (.40, -6, -.004), (.505, -8, -.006), (.545, 9, .002), (.60, 5, .001), (.68, 0, 0), (1, 0, 0)): l.key(T(t), {'fingersL.curl': v, 'fingersR.curl': .8 * v, 'thumbL.curl': .7 * v, 'handL.z': z * U(), 'handR.z': .8 * z * U(), 'shoulderL.up': .4 * v, 'shoulderR.up': .4 * v})
@@ -121,11 +122,11 @@ def jump(name='jump', frames=45, height=1., squash=1., tuck=1., arms=1., land=No
     ZK = ((12.8, 13), (15, 92 * h), (19.8, 146 * h), (22.6, 130 * h), (25.4, 74 * h), (27.6, 12), (29.4, -34 * q), (31.8, -66 * q))
     if land is None:                                                       # the moment the falling hips are a nearly straight leg above the pointed foot
         t = Clip('_land', 60); [t.key(f, {'z': z * .001 * U()}) for f, z in ZK]; land = 24.
-        while land < 29. and BODY['hip'] + chan(t, 'z', land) - ankle_up(-26) > .955 * BODY['leg']: land += .1
+        while land < 29. and BODY['hip'] + chan(t, 'z', land) - ankle_up(-26) > .94 * BODY['leg']: land += .1
         from sys import modules
         for m in ('__main__', 'mq.clip'): getattr(modules.get(m), 'CLIPS', {}).pop('_land', None)
     for s, j in (('L', 1), ('R', -1)):
-        c.plant(s, 0, K(12.4), off=36, roll=(0, K(4.8))); c.plant(s, K(land), frames + 1, strike=-26, roll=(K(3.4), 0))
+        c.plant(s, 0, K(12.4), off=36, roll=(0, K(6.4))); c.plant(s, K(land), frames + 1, strike=-26, roll=(K(5), 0))
         for f, a in ((11, (4, 8, -20)), (12.4, (9, 25, -36)), (13.4, (7, 20, -38)), (15.4, (7, 19, -33)), (18.2, (25 + 10 * j * tuck, 55 + 12 * j * tuck, -18 + 8 * j)), (21, (36 + 14 * j * tuck, 76 + 14 * j * tuck, -12 + 12 * j)), (23.4, (29 + 9 * j * tuck, 60 + 9 * j * tuck, -12 + 6 * j)),
                      (25.4, (11 + 3 * j, 24 + 3 * j, -25)), (land, (8, reach, -26)), (31, (10, 20, 0))):
             c.key(K(f), {f'leg{s}.fwd': a[0], f'knee{s}': a[1], f'foot{s}': a[2], f'leg{s}.out': BODY['legL'][0] + (2.4 + 1.4 * (j > 0)) * min(1., max(0., (f - 13) / 5.)) * min(1., max(0., (26.5 - f) / 4.))})

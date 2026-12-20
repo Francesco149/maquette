@@ -38,7 +38,7 @@ class Clip:
         if root is not None:
             for a, v in zip('xyz', root): ch['root.' + a] = v
         for k, v in ch.items(): s.keys.setdefault(k, {})[float(frame)] = (float(v), ease)
-        return s
+        s.soft = {}; return s
     def hand_ik(s, side, ref='chest'): s.ik[side] = ref; return s
     def contact(s, side, start, end): s.contacts[side].append((int(start), int(end))); return s
     def spring(s, kind, **kw): s.springs[kind] = kw; return s
@@ -61,9 +61,20 @@ class Clip:
         for k, v in ch.items(): l.keys[k] = {0.: (float(v), 'auto')}
         return s
 
+SOFT = 1.3                                                                   # frames: how far a key's corner is rounded
 def chan(c, name, t, default=0.):
+    """A channel at time t. The keys' own curve stops dead at every extreme and starts with a jolt (its speed is continuous, its acceleration is not); so it is sampled finely once and rounded a little.
+    The face is left crisp: a blink lasts three frames."""
     K = c.keys.get(name)
     if not K: return default
+    if name.startswith('face.') or len(K) < 2: return keyed(c, name, t)
+    T = c.__dict__.setdefault('soft', {}).get(name); H = 4
+    if T is None:
+        n = c.frames * H; pad = int(SOFT * H * 4); x = np.array([keyed(c, name, i / H) for i in range(-pad, n + pad + 1)]); g = np.exp(-.5 * (np.arange(-pad, pad + 1) / (SOFT * H)) ** 2); T = c.soft[name] = np.convolve(x, g / g.sum(), 'valid')
+    t = t % c.frames if c.loop else max(0., min(float(c.frames), t)); i = min(int(t * H), len(T) - 2); f = t * H - i; return float(T[i] * (1 - f) + T[i + 1] * f)
+
+def keyed(c, name, t):
+    K = c.keys[name]
     fs = sorted(K); n = len(fs)
     if c.loop:
         t %= c.frames; ext = [(f - c.frames, *K[f]) for f in fs[-2:]] + [(f, *K[f]) for f in fs] + [(f + c.frames, *K[f]) for f in fs[:2]]
@@ -168,8 +179,8 @@ def hull_pen(p, which=None):
         z = lp.y
         if z < h['z0'] - .004 or z > h['z1'] + .004: continue
         th = math.atan2(lp.z, lp.x); r = math.hypot(lp.x, lp.z)
-        zi = min(h['nz'] - 1, max(0, int((z - h['z0']) / (h['z1'] - h['z0'] + 1e-9) * h['nz']))); ti = int((th + math.pi) / (2 * math.pi) * h['nt']) % h['nt']
-        pen = h['H'][zi, ti] - r
+        u = max(0., min(h['nz'] - 1.001, (z - h['z0']) / (h['z1'] - h['z0'] + 1e-9) * h['nz'] - .5)); w = (th + math.pi) / (2 * math.pi) * h['nt'] - .5; zi, ti = int(u), math.floor(w); u -= zi; w -= ti; H_, n_ = h['H'], h['nt']      # between its cells, not cell by cell: a hand at rest must not feel their borders
+        pen = (H_[zi, ti % n_] * (1 - w) + H_[zi, (ti + 1) % n_] * w) * (1 - u) + (H_[zi + 1, ti % n_] * (1 - w) + H_[zi + 1, (ti + 1) % n_] * w) * u - r
         if pen > best[0]:
             out = (arm.matrix_world @ P[b].matrix).to_3x3() @ Vector((lp.x, 0, lp.z)).normalized() if r > 1e-6 else Vector((0, -1, 0))
             best = (pen, out.normalized())
@@ -201,7 +212,9 @@ def set_limb(kind, sd, d, bend, twist=0., hinge=None):
     P[lo].rotation_quaternion = Quaternion((1, 0, 0, 0)); rot(arm, lo, tuple(h0), bend); upd()
 
 def ik2(S, T, a, b, pole):
-    D = T - S; dist = min(D.length, (a + b) * .999); u = D.normalized(); w = (pole - u * pole.dot(u)); w = w.normalized() if w.length > 1e-6 else Vector((0, 0, 1))
+    D = T - S; L = a + b; ds = .03 * L; dist = D.length; u = D.normalized()
+    if dist > L - ds: dist = L - ds * math.exp(-(dist - L + ds) / ds)         # soft at full reach: the knee of a nearly straight leg turns ever faster the straighter it is, and pops
+    w = (pole - u * pole.dot(u)); w = w.normalized() if w.length > 1e-6 else Vector((0, 0, 1))
     ca = max(-1, min(1, (a * a + dist * dist - b * b) / (2 * a * dist + 1e-9))); E = S + u * a * ca + w * a * math.sqrt(max(0, 1 - ca * ca))
     T2 = S + u * dist; return E, T2
 
@@ -226,42 +239,48 @@ def arm_pen(sd, pad):
         pen, _ = hull_pen(p); worst = max(worst, pen + r + pad)
     return worst
 
-FIX = {}; FIXED = None; TOT = {}                                                # per (side, frame): the solve's (dout, dfwd); FIXED: smoothed, replayed
-def solve_arm(sd, out, fwd, twist, bend, pad, key=None):
-    """The arm as keyed; if any part of it is inside the body or head, the smallest change of out/fwd that clears it."""
+# Contacts. No frame decides anything by itself: where arm or hand would be inside her, a slow curve over the whole clip moves it (Gleicher's motion displacement maps: a correction may not be faster than
+# what it corrects). A curve cannot fit every frame to the millimetre, and need not: a millimetre in cloth nobody sees, a hand that jumps one everybody.
+CURVE = {}; NEED = {}; HOLD, EASE = 6, 3.2                                    # (what, side) -> frames x n; what a frame still lacks; frames a correction is held before and after it is needed, and eased
+
+def curve(c, k, t):
+    """The correction k at time t."""
+    C_ = CURVE.get(k)
+    if C_ is None: return None
+    n = len(C_); t = t % n if c.loop else max(0., min(n - 1., t)); i = int(t); f = t - i; return C_[i] * (1 - f) + C_[(i + 1) % n if c.loop else min(i + 1, n - 1)] * f
+
+def slow(c, X, HOLD=HOLD, EASE=EASE):
+    """The slowest curve that does what every frame asks for (X: frames x n, zero where nothing is asked): as far as the furthest within HOLD frames, in the direction they ask for together, eased."""
+    n = len(X); md = 'wrap' if c.loop else 'edge'
+    def blur(Y, sg): w = int(math.ceil(sg * 3)); g = np.exp(-.5 * (np.arange(-w, w + 1) / sg) ** 2); g /= g.sum(); return np.stack([np.convolve(np.pad(Y[:, i], w, mode=md), g, 'valid') for i in range(Y.shape[1])], 1)
+    m = np.linalg.norm(X, axis=1)
+    if m.max() < 1e-9: return X
+    m = np.max([np.pad(m, HOLD, mode=md)[i:i + n] for i in range(2 * HOLD + 1)], 0); d = blur(X, HOLD); d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-12); return blur(d * m[:, None], EASE)
+
+def need_arm(sd, out, fwd, twist, bend, pad, put):
+    """The smallest change of out and fwd that takes the arm out of body and head, found finely (degrees); (0, 0): none."""
+    put(out, fwd)
+    if arm_pen(sd, pad) <= 0: return 0., 0.
+    sg = 1 if fwd - REST['arm' + sd][1] >= 0 else -1; best = None            # push the way the arm already swings: never flips front to back
+    for do, df in ((1, 0), (.8, sg * .6), (.4, sg * .9), (0, sg)):
+        lo, hi = 0., None
+        for r in (4., 9., 16., 25., 38.):
+            put(out + do * r, fwd + df * r)
+            if arm_pen(sd, pad) <= 0: hi = r; break
+            lo = r
+        if hi is None: continue
+        for _ in range(5): m = (lo + hi) / 2; put(out + do * m, fwd + df * m); lo, hi = (lo, m) if arm_pen(sd, pad) <= 0 else (m, hi)
+        if best is None or hi * (1.15 if do < .5 else 1) < best[0]: best = (hi, do * hi, df * hi)
+    return (best[1], best[2]) if best else (0., 0.)
+
+def solve_arm(c, sd, out, fwd, twist, bend, pad, t, ask):
     nm, s = SIDES[sd]
     def put(o, f): set_limb('arm', sd, delta('upperChest') @ dir_of(o, f, s), bend, twist)
-    if FIXED is not None:                                                # replay: the blurred correction, topped up only outward where it is not enough
-        b0, b1 = FIXED.get((sd, key), (0., 0.)); out, fwd = out + b0, fwd + b1; put(out, fwd); r = 0
-        if arm_pen(sd, pad) > 0:
-            for r in range(1, 21):
-                put(out + r * 1.5, fwd)
-                if arm_pen(sd, pad) <= 0: break
-        TOT[(sd, key)] = (b0 + r * 1.5, b1); return math.hypot(b0 + r * 1.5, b1)
-    prev = FIX.get((sd, key - 1 if key is not None else None), (0., 0.)) if FIXED is None else (0., 0.)
-    put(out, fwd); pen0 = arm_pen(sd, pad)
-    if pen0 <= 0: FIX[(sd, key)] = (0., 0.); return 0.
-    best = (pen0, 0, 0, 1e9); sg = 1 if fwd - REST['arm' + sd][1] >= 0 else -1      # push the way the arm already swings: never flips front to back
-    for r in range(1, 16):
-        for do, df in ((r * 2.5, 0), (r * 2, sg * r * 1.5), (0, sg * r * 2.5), (r * 1.2, sg * r * 2.5), (r * 2.5, sg * r * .8)):
-            put(out + do, fwd + df); pen = arm_pen(sd, pad)
-            cost = do * do + df * df + 2 * ((do - prev[0]) ** 2 + (df - prev[1]) ** 2)      # small, and like the last frame's
-            if pen <= 0 and (best[0] > 0 or cost < best[3]): best = (pen, do, df, cost)
-            elif best[0] > 0 and pen < best[0]: best = (pen, do, df, cost)
-        if best[0] <= 0: break
-    put(out + best[1], fwd + best[2]); FIX[(sd, key)] = (best[1], best[2]); return math.hypot(best[1], best[2])
+    k = ('arm', sd); d = curve(c, k, t); do, df = (0., 0.) if d is None else (float(d[0]), float(d[1]))
+    if ask: NEED.setdefault(k, {})[int(round(t))] = need_arm(sd, out + do, fwd + df, twist, bend, pad, put)
+    put(out + do, fwd + df); return math.hypot(do, df)
 
-def smooth_fixes(c):
-    """The solve's corrections held a little longer and blurred over time, so the arm eases round the body, never snaps."""
-    out = {}; n = c.frames
-    for sd in SIDES:
-        H = np.array([FIX.get((sd, f), (0., 0.)) for f in range(n if c.loop else n + 1)])
-        k = np.exp(-np.arange(-4, 5) ** 2 / 4.5); k /= k.sum(); pd = np.pad(H, ((4, 4), (0, 0)), mode='wrap' if c.loop else 'edge')
-        S = np.stack([np.convolve(pd[:, i], k, 'valid') for i in range(2)], 1)
-        for f in range(len(H)): out[(sd, f)] = tuple(S[f])
-    return out
-
-def pose_frame(c, t, ik=True, contact_lock=None, pad=.004):
+def pose_frame(c, t, ik=True, contact_lock=None, pad=.004, ask=False):
     def v(n, d=0.):
         x = chan(c, n, t - c.drag.get(n.split('.')[0], 0), d)
         for l in c.layers: x += chan(l, n, t, 0.)
@@ -278,7 +297,7 @@ def pose_frame(c, t, ik=True, contact_lock=None, pad=.004):
     upd(); info = {'fix': {}}
     for sd, (nm, s) in SIDES.items():
         o0, f0 = REST['arm' + sd]; out, fwd, tw, bend = v(f'arm{sd}.out', o0), v(f'arm{sd}.fwd', f0), v(f'arm{sd}.twist'), v(f'elbow{sd}')
-        info['fix'][sd] = solve_arm(sd, out, fwd, tw, bend, pad, int(round(t)) % c.frames if c.loop else int(round(t)))   # the keyed arm, kept out of the body
+        info['fix'][sd] = solve_arm(c, sd, out, fwd, tw, bend, pad, t, ask)   # the keyed arm, kept out of the body
         w = v(f'hand{sd}.w') if (ik and sd in c.ik) else 0
         if w > 0:                                                        # the hand to its target, starting from that arm
             ref = c.ik[sd]; T = wpos(ref) + delta(ref) @ Vector((v(f'hand{sd}.x'), v(f'hand{sd}.y'), v(f'hand{sd}.z')))
@@ -286,10 +305,15 @@ def pose_frame(c, t, ik=True, contact_lock=None, pad=.004):
             ax = (W0 - S0).normalized(); fk = [delta(nm + b).copy() for b in ('UpperArm', 'LowerArm')]
             pole = (E0 - S0) - ax * (E0 - S0).dot(ax)                       # the elbow points where the keyed arm's elbow points (armR.out/.fwd steer it)
             if pole.length < 1e-4: pole = delta('upperChest') @ Vector((s, .5, -.5))
-            for _ in range(3):                                           # a target inside the body, head or hair moves out to its surface
-                pen, od = hull_pen(T); r = cap_of(nm + 'Hand') + pad
-                if od is None or pen + r <= 0: break
-                T = T + od * (pen + r)
+            k = ('hand', sd); d = curve(c, k, t)
+            if d is not None: T = T + delta(ref) @ Vector(d)
+            if ask:                                                      # how far the target still sits in body, head or hair, as a push seen from the bone it rests on
+                T0 = T.copy()
+                for _ in range(3):
+                    pen, od = hull_pen(T0); r = cap_of(nm + 'Hand') + pad
+                    if od is None or pen + r <= 0: break
+                    T0 = T0 + od * (pen + r)
+                NEED.setdefault(k, {})[int(round(t))] = tuple(delta(ref).inverted() @ (T0 - T) * min(1., w * 1.5))
             solve_limb_ik('arm', sd, T, pole)                            # the target was already moved out of the body and head
             if w < 1:                                                    # on the way there and back: between the keyed and the solved arm, rotation by rotation (the two define the elbow's hinge differently: a blended target would snap the roll)
                 for b, q0 in zip(('UpperArm', 'LowerArm'), fk): q1 = delta(nm + b); fk_ = q0.slerp(q1 if q0.dot(q1) >= 0 else -q1, w); set_world(arm, nm + b, fk_); upd()
@@ -413,14 +437,14 @@ def foot_goal(c, sd, t):
     if not prev or not nxt:
         p = (prev[-1:] or nxt[:1])[0]; return sole_at(sd, p['at'], p['yaw'], 0.), 0., p['yaw'], 1., True
     p, q = prev[-1], nxt[0]; x = (t - p['b']) / (q['a'] - p['b']); A0 = sole_at(sd, p['at'], p['yaw'], -p['off']); A1 = sole_at(sd, q['at'], q['yaw'], q['strike'])
-    e = .7 * eased(x) + .3 * x; T = A0.lerp(A1, e); pk = math.sin(math.pi * x ** .8) ; T.z += p['lift'] * pk; T.x += SIDES[sd][1] * p['out'] * math.sin(math.pi * x)
+    e = .85 * eased(x) + .15 * x; T = A0.lerp(A1, e); pk = math.sin(math.pi * x ** .8) ** 1.35;      # it slows before it lands
+    T.z += p['lift'] * pk; T.x += SIDES[sd][1] * p['out'] * math.sin(math.pi * x)
     K = [(0, -p['off']), (.22, -p['off'] * 1.12), (.62, -p['drop']), (1, q['strike'])]; pt = K[-1][1]   # the toe trails, hangs, then lifts for the heel
     for (x0, v0), (x1, v1) in zip(K, K[1:]):
         if x <= x1: pt = v0 + (v1 - v0) * eased((x - x0) / (x1 - x0)); break
     yw = p['yaw'] + (q['yaw'] - p['yaw']) * eased(x); w = 1.
     qq = Quaternion((0, 0, 1), math.radians(yw)) @ Quaternion(REST['fhinge' + sd], math.radians(pt)); low = T.z + min((qq @ s).z for s in FOOT[sd]['sole'])
-    want = .004 * min(1., 6 * x, 6 * (1 - x))
-    if low < want: T.z += want - low                                     # the swing never scrapes the ground
+    want = .004 * min(1., 6 * x, 6 * (1 - x)); up_ = (want - low) / .003; T.z += .003 * (math.log1p(math.exp(up_)) if up_ < 20 else up_) * min(1., 8 * x, 8 * (1 - x))      # the swing never scrapes the ground, and is not lifted off it with a jerk
     for a, b, r in c.airs:
         if a < t < b:                                                    # they leave with the speed of the body, then the keyed legs take over, and meet the landing the same way
             w0, w1 = 1 - eased((t - a) / r), 1 - eased((b - t) / r); w = max(w0, w1); T = (A0 + root_at(c, t) - root_at(c, a)) if w0 >= w1 else (A1 + root_at(c, t) - root_at(c, b)); pt = -p['off'] if w0 >= w1 else q['strike']
@@ -439,15 +463,14 @@ def solve_hips(c):
     """The drop per frame, held a frame either side and blurred, so the hips sink smoothly into a long step."""
     DROP.pop(c.name, None)
     if not (c.plants['L'] or c.plants['R']): return 0.
-    n = c.frames + (0 if c.loop else 1); D = np.zeros(n); Lm = {sd: sum(REST['llen' + sd]) * .992 for sd in SIDES}
+    n = c.frames + (0 if c.loop else 1); D = np.zeros(n); Lm = {sd: sum(REST['llen' + sd]) * .975 for sd in SIDES}
     for f in range(n):
         pose_frame(c, f)
         for sd, (nm, _) in SIDES.items():
             g = foot_goal(c, sd, f) if c.plants[sd] else None
             if not g or g[3] < .99 or not any(p['a'] <= f <= p['b'] for p in plants_of(c, sd)): continue
             S = wpos(nm + 'UpperLeg'); T = g[0]; h2 = Lm[sd] ** 2 - (S.x - T.x) ** 2 - (S.y - T.y) ** 2; top = T.z + math.sqrt(max(h2, 1e-6)); D[f] = max(D[f], S.z - top)
-    md = 'wrap' if c.loop else 'edge'; M = np.max([np.pad(D, 1, mode=md)[i:i + n] for i in (0, 1, 2)], 0); k = np.array([1, 3, 4, 3, 1]) / 12.
-    DROP[c.name] = np.convolve(np.pad(M, 2, mode=md), k, 'valid'); return float(D.max())
+    DROP[c.name] = slow(c, np.stack([D], 1), 2, 2.)[:, 0]; return float(D.max())
 
 def face_parts(): return [o for o in bpy.data.objects if o.type == 'MESH' and o.data.shape_keys and 'fit' not in o.data.shape_keys.key_blocks]   # `fit` (rig.py slim) is the body's, not an expression
 
@@ -529,15 +552,18 @@ def contact_locks(c, f):
 
 LOCKS = {}; REC = []; prevq = {}; CYCLE = [0]; SLV_OUT = {}
 def solve_pass(c, conf):
-    global FIXED
-    FIXED = None; FIX.clear(); LOCKS.clear(); d = solve_hips(c); FIX.clear()
+    """Where the arms and hands need help, worked out over the whole clip: every frame says what it lacks, the slowest curve that gives it is laid over them, and they are asked again."""
+    CURVE.clear(); LOCKS.clear(); c.soft = {}; d = solve_hips(c); n = c.frames + (0 if c.loop else 1); pad = conf.get('arm_pad', .004)
     if d > .004: print(f'NOTE {c.name}: the hips are up to {d * 1000:.0f} mm too high for the legs to reach their plants (lowered by the solve): key root.z lower or shorten the step')
-    for f in range(c.frames + (0 if c.loop else 1)): pose_frame(c, f, contact_lock=contact_locks(c, f), pad=conf.get('arm_pad', .004))
-    FIXED = smooth_fixes(c)
-    for _ in range(2):                                                   # replay; what still needed a top-up joins the corrections, smoothed again
-        TOT.clear()
-        for f in range(c.frames + (0 if c.loop else 1)): pose_frame(c, f, contact_lock=contact_locks(c, f), pad=conf.get('arm_pad', .004))
-        FIX.clear(); FIX.update(TOT); FIXED = smooth_fixes(c)
+    for i in range(5):
+        NEED.clear()
+        for f in range(n): pose_frame(c, f, contact_lock=contact_locks(c, f), pad=pad, ask=True)
+        left = {k: np.array([v.get(f, (0.,) * len(next(iter(v.values())))) for f in range(n)]) for k, v in NEED.items()}; big = {k: float(np.linalg.norm(x, axis=1).max()) for k, x in left.items()}
+        if all(b < (.8 if k[0] == 'arm' else .0012) for k, b in big.items()): break
+        for k, x in left.items():
+            if big[k] > 1e-6: CURVE[k] = slow(c, CURVE.get(k, 0.) + x)
+    for k, b in big.items():
+        if b > (4. if k[0] == 'arm' else .006): print(f'NOTE {c.name}: {"an arm" if k[0] == "arm" else "a hand"} ({k[1]}) stays {b * (1 if k[0] == "arm" else 1000):.0f} {"deg" if k[0] == "arm" else "mm"} inside her somewhere: key it further out')
 
 def steady_chains(c, D, UP):
     """The skirt's columns and the hanging hair over the whole clip, no frame on its own (steady.ease); back into REC as each bone's own rotation. D: where each bone points (a skirt's as seen from the
@@ -642,13 +668,13 @@ def measure_fold(moves):
     None: no room (a wide skirt, short arms): they hang."""
     best = None
     for e, fz, fy in sorted(((e, z, y) for e in (0, 8, 16, 24) for z in (0., .02, .04) for y in (0., -.01, -.02, -.03, -.045, -.06)), key=lambda q: q[0] / 8 + q[1] / .02 - q[2] / .012):
-        BODY['fold'] = (fy, fz, e); FIX.clear(); c = Clip('_fold', 1); moves.settle(c, 0); pose_frame(c, 0); CLIPS.pop('_fold', None); p = 0.
+        BODY['fold'] = (fy, fz, e); CURVE.clear(); c = Clip('_fold', 1); moves.settle(c, 0); pose_frame(c, 0); CLIPS.pop('_fold', None); p = 0.
         for nm, _ in SIDES.values():
             q = [(wpos(nm + b), wpos(nm + b, 'tail'), k * cap_of(nm + b)) for b, k in (('UpperArm', .9), ('LowerArm', .9), ('Hand', .7))] + [(wpos(nm + f + g), wpos(nm + f + g, 'tail'), .004) for f in FING[1:] for g in ('Intermediate', 'Distal') if nm + f + g in P]
             for a, b, r in q: p = max(p, *(hull_pen(a.lerp(b, t))[0] + r for t in (.55, 1.)))
         if best is None or p < best[0] - .0015: best = (p, BODY['fold'])
         if p <= .003: break
-    BODY['fold'] = best[1] if best[0] <= .006 else None; FIX.clear(); reset(arm); upd()
+    BODY['fold'] = best[1] if best[0] <= .006 else None; CURVE.clear(); reset(arm); upd()
 
 def load_clips(ws):
     """Run clips.py, then clips/*.py, in one namespace: Clip, the body's measures (BODY, body heights) and the ready moves (mq/moves.py)."""

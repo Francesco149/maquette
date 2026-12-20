@@ -17,13 +17,16 @@ for o in bpy.data.objects:
 shots.mode('tex'); sc = bpy.context.scene; sc.render.film_transparent = False; sc.world = sc.world or bpy.data.worlds.new('w'); sc.world.color = (.27, .31, .37)
 faces = C.face_parts()
 for i, (name, ch) in enumerate(env['TRY'].items()):
-    C.FIXED = None; C.FIX.clear(); C.LOCKS.clear(); C.DROP.clear(); c = C.Clip('_lab', 2, loop=False); t = 0
+    C.CURVE.clear(); C.LOCKS.clear(); C.DROP.clear(); c = C.Clip('_lab', 2, loop=False); t = 0
     if base:
         b = C.CLIPS[base[0]]; c = C.Clip('_lab', b.frames, loop=b.loop, travel=b.travel); c.keys = dict(b.keys); c.drag = dict(b.drag); c.plants = b.plants; c.airs = b.airs; c.contacts = b.contacts; c.ik = b.ik; c.layers = list(b.layers); t = base[1]
         for k in ch: c.layers = [l for l in c.layers if k not in l.keys]
     else: c.stand()
     for k, v in ch.items(): c.keys[k] = {0.: (float(v), 'auto')}
-    C.solve_hips(c); C.FIX.clear(); C.CYCLE[0] = 0; info = C.pose_frame(c, t, contact_lock=C.contact_locks(c, t), pad=pad); motion.follow(C.arm); motion.hang(C.arm, .85); C.upd(); sleeve.settle(C.arm, C.RIGI, bpy.data.objects); C.upd()
+    C.solve_hips(c); C.CYCLE[0] = 0
+    for _ in range(3):                                                    # one pose: what it lacks, given at once
+        C.NEED.clear(); info = C.pose_frame(c, t, contact_lock=C.contact_locks(c, t), pad=pad, ask=True); n_ = c.frames + (0 if c.loop else 1); C.CURVE.update({k: C.np.tile(C.np.array(list(v.values())[0], float) + (C.CURVE[k][0] if k in C.CURVE else 0.), (n_, 1)) for k, v in C.NEED.items()})
+    info = C.pose_frame(c, t, contact_lock=C.contact_locks(c, t), pad=pad); motion.follow(C.arm); motion.hang(C.arm, .85); C.upd(); sleeve.settle(C.arm, C.RIGI, bpy.data.objects); C.upd()
     gap = {sd: -C.arm_pen(sd, 0) * 1000 for sd in C.SIDES}
     print(f'LAB {name}: ' + ', '.join(f'{sd} moved {info["fix"][sd]:.0f} deg, gap {gap[sd]:.0f} mm' for sd in C.SIDES))
     C.deform(True)
