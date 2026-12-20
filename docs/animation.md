@@ -16,7 +16,7 @@ The model is the finished part of this project. Rig and animation run and come o
 
 - **The five ready moves are hand-written**: clean poses, less life between them than a good animator gives. Prefer the library, or a film of her.
 - **The library is small and half of it athletic.** Running, sitting and throwing need a short skirt or trousers. A floor-length one only walks, talks and gestures.
-- **Fingers are not read off a film**, and how a hand is rolled only roughly: the agent sets them, looking close (`./mq.sh eye`, `beside ... handL`). A hand hidden behind a sleeve in one view is guessed between the moments it was seen.
+- **Fingers are not read off a film**, and how a hand is rolled only roughly: the agent sets them, looking close (`./mq.sh hand`, `eye`). A hand hidden behind a sleeve in one view is guessed between the moments it was seen.
 - A deep crouch flares a floor-length skirt, unless a film shows it folding.
 - A film of a full turn keeps its three views in step all the way round, but the kit cannot read it yet: every point it follows goes behind her.
 - Clips made by separate agents can end in slightly different resting poses: blend between them.
