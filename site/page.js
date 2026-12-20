@@ -49,6 +49,6 @@ document.querySelectorAll('[name=layer]').forEach(r => r.addEventListener('chang
 
 // Clips play while they are in sight, unless the visitor asked for less motion (then they get controls)
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
-document.querySelectorAll('.loops video').forEach(v => { if (calm) { v.controls = true; v.preload = 'metadata'; return } new IntersectionObserver(e => e[0].isIntersecting ? v.play().catch(() => { v.controls = true }) : v.pause(), { threshold: .3 }).observe(v) })
+document.querySelectorAll('.loops video, .bodies video').forEach(v => { if (calm) { v.controls = true; v.preload = 'metadata'; return } new IntersectionObserver(e => e[0].isIntersecting ? v.play().catch(() => { v.controls = true }) : v.pause(), { threshold: .3 }).observe(v) })
 
 $('#copy').addEventListener('click', async e => { const b = e.currentTarget; try { await navigator.clipboard.writeText($('#say').textContent); b.textContent = 'Copied' } catch { getSelection().selectAllChildren($('#say')); b.textContent = 'Selected' } setTimeout(() => { b.textContent = 'Copy' }, 1800) })
