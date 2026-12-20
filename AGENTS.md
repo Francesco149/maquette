@@ -62,13 +62,13 @@ every `out/look_*.jpg` yourself**. Then show the person `look_turn.jpg`, `look_f
 
 ## 5. Rig and animation: work in progress
 
-Say this before you start: **rig and animation work and come out clean; how natural they are depends on where the motion comes from.** Library clips and clips keyed from a film of her read best, the hand-written ready moves less. Weights may want painting.
+Say this before you start: **rig and animation work and come out clean; how natural they are depends on where the motion comes from.** Clips read off a film of her come out best, then library clips, the hand-written ready moves last. Weights may want painting.
 
 1. `./maquette rig FROM LABEL`: skeleton (VRM names), weights, four ready moves, checks. A few minutes, no AI.
 2. Which actions do they want? `kit/ACTIONS.md` says which of the 38 library clips shows each and what her clothes allow; `moves.play` fits one to her. Ask too whether they have an animation library they may use (Mixamo, mocap, a pack
    they bought: glb, fbx, bvh, vrm, blend): `./maquette motion FILE [CLIP] --out runs/LABEL/motion` adds a clip under its name. Their files stay out of git.
-   For an action nobody has: an image-to-video model acts it out on a render of her and you key from the film (`./mq.sh film-make`; `MQ_VIDEO`, [models](docs/models.md)).
-3. `./maquette animate LABEL 'who she is, in two sentences'`: one agent a clip; or do a clip yourself by `runs/LABEL/AGENTS.md`. Then `./maquette join LABEL NAME`.
+   **Best of all: a film.** A video model with a first and a last frame acts it out on a render of her, seen by three cameras at once, and the kit reads body and face back (`./mq.sh film-make`; `MQ_VIDEO`, [models](docs/models.md)). Ask which video model they can use.
+3. `./maquette animate LABEL 'who she is, in two sentences'`: one agent a clip, with sharp eyes (**GPT-6.3 Astra**): what a film leaves open is fingers, touches and small things in the face; or do a clip yourself by `runs/LABEL/AGENTS.md`. Then `./maquette join LABEL NAME`.
 
 What is known to be weak and what would help: [docs/animation.md](docs/animation.md).
 
@@ -84,7 +84,7 @@ What is known to be weak and what would help: [docs/animation.md](docs/animation
 |---|---|
 | `maquette` | the commands (`./maquette help`) |
 | `kit/` | what every workspace gets a copy of: `GUIDE.md` and `CRAFT.md` (modelling), `ANIM.md` and `ACTIONS.md` (animation; what each action looks like, measured), `library/` (motion made by people, for any body), `mq.sh`, `mq/` (the code) |
-| `kit/mq/` | `geom` building blocks, `paint` textures, `expr` expressions, `build`, `gates` + `inspect_mesh` the checks, `rig`, `sleeve` cloth, `steady` (a whole clip at once) and `takes`, `library` plays a library clip on her, `study` shows one, `still` and `film` (her first frame for a video model, its film read back as keys), `moves` ready moves, `clip` the solver, `anim_check`, `flicker` and `slice` (what lasts one frame), `dress` mix finished characters |
+| `kit/mq/` | `geom` building blocks, `paint` textures, `expr` expressions, `build`, `gates` + `inspect_mesh` the checks, `rig`, `sleeve` cloth, `steady` (a whole clip at once) and `takes`, `library` plays a library clip on her, `study` shows one, `still` `filmpts` `track` `filmfit` `filmclip` (her first frame for a video model from three cameras, its film read back onto her bones), `facemap` `facedict` `faceread` (and onto her face), `mouthtrace` (mouth shapes from a film), `beside` and `eye` (looking close), `hands` (a hand's shapes, solved for that hand), `moves` ready moves, `clip` the solver, `anim_check`, `flicker` and `slice` (what lasts one frame), `dress` mix finished characters |
 | `tools/` | pictures into tasks, reference motion, background runs |
 | `examples/doll/` | the test doll: the building blocks in 80 lines |
 | `docs/` | [models](docs/models.md), [animation](docs/animation.md), [how it works](docs/how-it-works.md) |

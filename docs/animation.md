@@ -1,6 +1,6 @@
 # Rig and animation: work in progress
 
-The model is the finished part of this project. Rig and animation run and come out clean: nothing snaps or flickers. Natural is harder than clean: there the kit now copies instead of inventing, from a small library of clips by a professional animator and from films of her made by a video model. This page says what is there, what is weak, and where help is welcome.
+The model is the finished part of this project. Rig and animation run and come out clean: nothing snaps or flickers. Natural is harder than clean: there the kit copies instead of inventing. A video model acts a clip out on her, seen by three cameras at once; the kit reads the film back onto her bones and face; an agent with sharp eyes puts right what is left, finger by finger. This page says what is there, what is weak, and where help is welcome.
 
 ## What is there
 
@@ -16,7 +16,8 @@ The model is the finished part of this project. Rig and animation run and come o
 
 - **The five ready moves are hand-written**: clean poses, less life between them than a good animator gives. Prefer the library, or a film of her.
 - **The library is small and half of it athletic.** Running, sitting and throwing need a short skirt or trousers. A floor-length one only walks, talks and gestures.
-- **Films say nothing about fingers and palms**: the reader gets hands, head, back, weight and face, and the draft mostly passes the checks as it is; the shape of a hand is still the agent's. Video models also drift: about one film in five does something else than it was asked, and is made again.
+- **Fingers are not read off a film**, and how a hand is rolled only roughly: the agent sets them, looking close (`./mq.sh eye`, `beside ... handL`). A hand hidden behind a sleeve in one view is guessed between the moments it was seen.
+- A deep crouch flares a floor-length skirt; in the film the cloth folds.
 - Clips made by separate agents can end in slightly different resting poses: blend between them.
 - About 140 bones with hair and two wide sleeves (24 a sleeve); some game engines want fewer: `RIG = dict(cloth=dict(bones=16))` carries the cloth less closely.
 - Hanging hair gives way to an arm in its sleeve, but the two are not simulated together: tips can still touch a sleeve that flies.
@@ -74,17 +75,28 @@ allows, her cloth and hair, and the same checks as for any clip. What you key on
 **2. Read what an action is.** `./mq.sh study CLIP` draws a clip as twelve moments from three sides with the speed of hands, head and hips, and gives its sizes and rests as numbers. `kit/ACTIONS.md` holds the result for forty kinds of
 action: how far, how fast, what leads, what stays still, and what her clothes allow. Every clip you bake is measured the same way, so the agent reads how much hers fidgets.
 
-**3. Let her act it out.** For what no library has, `./mq.sh film-make giggle "she hears something funny ..."` renders her, as rigged, and has an image-to-video model act from that picture. Such models are poor at bodies and very good at acting:
-beats, weight, what the face does when. The film itself is never the result: its hands melt and its arms grow. It is read, in three steps that need no trained model:
+**3. Let her act it out.** `./mq.sh film-make cheer "she has won ..."` renders her as rigged and has an image-to-video model act from that picture. Such models are poor at bodies and very good at acting: beats, weight, what the face does when. So the film is not the
+result, it is motion capture:
 
-- **She is her own key.** With the first picture the kit renders her again with one small change at a time: the head nodded by 12 degrees, the back bent, the eyes shut, the mouth open. How her picture changes then is how it will change in the film. Where skin appears as
-  she blinks are her eyes; colours the blinking picture lacks are her irises; so it works for whoever was rendered. Head, back, weight, lids, smile or blink, mouth: solved frame by frame from a handful of such measurements, smoothed, reduced to the few keys a curve needs.
-- **Hands are patches of skin**, followed together: a patch may be one hand, both, one at her chin, or an ear. What cannot be seen is called hidden, not guessed.
-- **The clip writes itself**: hands to the places the film has them, with the arm that goes with each place (found once, on finished clips), within her reach and no faster than cloth can follow. Then `./mq.sh film-beside` lays it under the film, same camera, same moments, and the agent corrects what it sees.
+- **Three cameras in one picture.** The first frame shows her from the front, from the side and her face close to, three renders of one body at one moment; it is also the last frame. A good model (we use MiniMax H3) then keeps all three in step for the whole film. We tried
+  four ways to say so in the prompt, a split screen, two viewports of a 3D program, a mirror, and nothing at all, on a slow and a fast action: no difference. One rigid head explains both body views to within two thousandths of her height in the slow film. The picture does it, not the words.
+- **Every pixel of the first frame is a known point of her.** It is a render, so the kit knows which bones carry the skin or cloth under each pixel (`filmpts.py`). A point tracker, [AllTracker](https://github.com/aharley/alltracker) (MIT), says where each goes. Then one pose a frame is sought,
+  for all frames at once, whose points land where the film has them, in every view (`filmfit.py`). Two views give depth. Bones keep their length: a film's arms grow, hers do not.
+- **What went wrong and what helped.** Points slide off a fast hand onto her cheek, and stay there, sure of themselves: so hands are also sought as patches of skin where none of her own skin is, one path for both over the whole film, and points that travel with her face no longer count. Hair swings and
+  slides over a drawn face: the head is fitted on the face. A point that is seen must look at the camera: that says which way a palm faces.
+- **The face is unrolled.** The head's pose is known, so the film's face can be laid out on her own, from dead ahead, whatever the head does (`faceread.py`). There the outline of the mouth is taken apart into her mouth shapes, her eyes are compared with pictures of her own eyes in every state, and her
+  brows follow their points.
+
+**Expressions come from films too.** The mouths in `kit/mq/mouths.json` were traced (`mouthtrace.py`) from films of a face shouting, laughing, crying: lip outline, teeth, tongue. `Expr` gives them to any face, scaled by the distance of the eyes; teeth, tongue and ink are parts of their own behind the lips.
+A character may have her own: `Expr(FACE, mouth=..., shapes='mouths.json')`.
+
+**4. Look close.** What is left after that is small, and no check finds it: a fist with the thumb sticking out, a hand that stops short of the hair it should touch. Whole-body sheets hide it; an agent with sharp eyes sees it at once when it is shown large. So there are two tools for nothing but looking:
+`./mq.sh beside` puts the film above the clip through the film's own cameras, a hand or the face followed in both, and `./mq.sh eye` shows one part at one moment from six sides and says what every fingertip touches or misses, and by how much. Hand shapes are solved for each hand (`hands.py`): how far its own fingers
+reach, where its thumb lies across them.
 
 The idea of a video model as the animator is AnimaMimic's ([arXiv 2512.14133](https://arxiv.org/abs/2512.14133)).
 
-**4. Keep it for everybody.** `./maquette keep LABEL CLIP` puts a finished clip into the library. Directions alone would lose what matters in a gesture: on a rounder head a hand at the mouth ends in the cheek. So a touch is stored as a place on her surface (height along the bone,
+**5. Keep it for everybody.** `./maquette keep LABEL CLIP` puts a finished clip into the library. Directions alone would lose what matters in a gesture: on a rounder head a hand at the mouth ends in the cheek. So a touch is stored as a place on her surface (height along the bone,
 angle round it, clearance in hands), two hands by how they lie against each other, and whoever plays the clip finds the same places on herself, from her own resting stance and back to it. All of it as slow curves over the whole clip, like every correction here.
 
 ## Bring your own motion
@@ -100,5 +112,5 @@ It draws twelve frames from three sides, writes ranges, timing and poses as numb
 
 ## Suggestions welcome
 
-Open an issue if you know this craft, or have tried something: free clips worth adding, above all small everyday gestures; reading fingers and palms off a film; a motion model whose output survives chibi proportions; the same cloth at run time
+Open an issue if you know this craft, or have tried something: free clips worth adding, above all small everyday gestures; reading fingers off a film; a motion model whose output survives chibi proportions; the same cloth at run time
 instead of baked; what makes a two-second idle feel alive. A clip that looks right beats an argument.

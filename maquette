@@ -18,7 +18,7 @@ die() { echo "$*" >&2; exit 1; }
 name() { case "$1" in ''|*[!a-zA-Z0-9_-]*) die "'$1': letters, digits, - and _ only";; esac; }
 kit() {                                                                # kit DIR GUIDE...: a workspace: its own copy of the kit, the guide as AGENTS.md, a git of its own
   mkdir -p "$1/out"; cp -R "$H/kit/mq" "$1/mq"; rm -rf "$1/mq/__pycache__"; cp "$H/kit/mq.sh" "$1/mq.sh"; cp -R "$H/kit/library" "$1/library"; if [ "$2" = ANIM.md ]; then cp "$H/kit/ACTIONS.md" "$1/"; fi; cp "$H/kit/$2" "$1/AGENTS.md"; echo '@AGENTS.md' > "$1/CLAUDE.md"; [ -n "${3:-}" ] && cp "$H/kit/$3" "$1/"
-  { for v in BLENDER MQ_AGENT MQ_VIDEO MQ_LOOK MQ_THREADS MQ_JOBS; do [ -n "${!v:-}" ] && printf '%s=%q\n' "$v" "${!v}"; done; true; } > "$1/agent.env"; printf 'out/\nagent.env\n__pycache__/\n' > "$1/.gitignore"; }
+  { for v in BLENDER MQ_AGENT MQ_VIDEO MQ_TRACK MQ_LOOK MQ_THREADS MQ_JOBS; do [ -n "${!v:-}" ] && printf '%s=%q\n' "$v" "${!v}"; done; true; } > "$1/agent.env"; printf 'out/\nagent.env\n__pycache__/\n' > "$1/.gitignore"; }
 commit() { (cd "$1" && git init -q . && git add -A && git -c user.name=maquette -c user.email=maquette@localhost commit -qm 'start') || true; }      # the guide search of most agents stops here, and every model.py can be brought back
 go() {                                                                 # go DIR UNIT PROMPT: a headless agent in DIR, in the background
   [ -n "${MQ_AGENT:-}" ] || die "No MQ_AGENT in config.env: work in $1 yourself (read its AGENTS.md), or set one (docs/models.md)"
@@ -69,7 +69,7 @@ animate)
   [ $# -ge 3 ] || die "maquette animate LABEL 'who she is'"; W=$R/$2; [ -f "$W/out/rig.blend" ] || die "$W is not rigged (./maquette rig)"
   for f in "$W"/clips/*.py; do c=$(basename "$f" .py); X=$W-$c; [ -e "$X" ] && { echo "$X exists, skipped"; continue; }
     kit "$X" ANIM.md; mkdir -p "$X/out/anim" "$X/clips"; cp "$W/clips.py" "$X/"; cp "$f" "$X/clips/"; [ -d "$W/ref" ] && cp -R "$W/ref" "$X/ref"; [ -d "$W/motion" ] && cp -R "$W/motion" "$X/motion"
-    cp "$W/out/rig.blend" "$W/out/rig.json" "$W/out/build.json" "$X/out/"; cp "$W"/out/look_*_"$c".jpg "$X/out/" 2>/dev/null || true; cp "$W/out/anim/$c".* "$X/out/anim/" 2>/dev/null || true; commit "$X"
+    cp "$W/out/rig.blend" "$W/out/rig.json" "$W/out/build.json" "$X/out/"; if [ -d "$W/out/film" ]; then mkdir -p "$X/out/film"; cp -R "$W"/out/film/{cams.json,pts.npz,face.npz,eyes.json,eyes,start.png} "$W/out/film/$c".{mp4,fit.npz,face.json} "$X/out/film/" 2>/dev/null || true; fi; cp "$W"/out/look_*_"$c".jpg "$X/out/" 2>/dev/null || true; cp "$W/out/anim/$c".* "$X/out/anim/" 2>/dev/null || true; commit "$X"
     go "$X" "mq-$2-$c" "Read AGENTS.md once. Your one clip is '$c', in clips/$c.py: a ready move. Make it hers and finish it. Who she is: $3. If there is a motion/ folder, it holds reference motion: use it. Only this clip, in this folder; leave clips.py and the rig alone. Finish when ./mq.sh anim $c passes every check, you have watched it once all through and one ./mq.sh review-anim is dealt with. Do not ask questions."; done ;;
 join)
   [ $# -ge 2 ] || die 'maquette join LABEL [NAME]'; W=$R/$2
