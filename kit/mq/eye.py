@@ -12,12 +12,12 @@ A = sys.argv[sys.argv.index('--') + 1:]; OUT = A.pop(A.index('--out') + 1) if '-
 for ad, suf in [(arm.animation_data, '')] + [(o.data.shape_keys.animation_data, '_' + o.name) for o in bpy.data.objects if o.type == 'MESH' and o.data.shape_keys and o.data.shape_keys.animation_data]:
     for t in ad.nla_tracks: t.mute = True
     ad.action = bpy.data.actions.get(clip + suf)
-obs = [o for o in bpy.data.objects if o.type == 'MESH' and o.get('face_mode') != 'swap' and o.name != 'mq_ground']
+END = int(bpy.data.actions[clip].frame_range[1]) if clip in bpy.data.actions else int(sc.frame_end); obs = [o for o in bpy.data.objects if o.type == 'MESH' and o.get('face_mode') != 'swap' and o.name != 'mq_ground']
 def group(n):
     for k, g in (('hair', 'her hair'), ('ear', 'her ear'), ('face', 'her face'), ('mouth', 'her face'), ('hand.', 'the other hand'), ('sleeve', 'a sleeve'), ('body', 'her skin'), ('hakama', 'her skirt'), ('skirt', 'her skirt'), ('obi', 'her sash'), ('bow', 'her sash'), ('belt', 'her belt')):
         if n.startswith(k): return g
     return n.split('.')[0]
-def go(f): sc.frame_set(min(max(1, f + 1), int(sc.frame_end))); bpy.context.view_layer.update()
+def go(f): sc.frame_set(min(max(1, f + 1), END)); bpy.context.view_layer.update()
 SIDE = {'L': 'left', 'R': 'right'}; FI = ('Thumb', 'Index', 'Middle', 'Ring', 'Little'); H = lambda n: arm.matrix_world @ P[n].head; T = lambda n: arm.matrix_world @ P[n].tail
 rad = {}
 def tips(s): return [(f, T(SIDE[s] + f + 'Distal')) for f in FI if SIDE[s] + f + 'Distal' in P] + [('palm', (H(SIDE[s] + 'Hand') + H(SIDE[s] + 'MiddleProximal')) / 2)]
@@ -31,6 +31,9 @@ def trees(s):
         if any(c[i] < lo[i] - .09 or c[i] > hi[i] + .09 for i in range(3)): continue
         R.append((o.name, BVHTree.FromPolygons(V, [tuple(p.vertices) for p in me.polygons])))
     return R
+def free(p, B):
+    """Nothing between this point and the open air on at least one side: then it is not in anything, whatever the nearest surface's back says (thin cloth, bows)."""
+    return any(all(t.ray_cast(p + Vector(d) * .001, Vector(d), .5)[0] is None for _, t in B) for d in ((0, -1, 0), (.6, -.8, 0), (-.6, -.8, 0), (1, 0, 0), (-1, 0, 0), (0, -.6, -.8), (0, -.6, .8)))
 def near(s, B):
     """For every fingertip and the palm: the nearest part, how far its skin is from it (below 0: in it), and the way there."""
     out = []
@@ -40,10 +43,10 @@ def near(s, B):
             q = t.find_nearest(p, .12)
             if q[0] is not None and (best is None or q[3] < best[2]): best = (n, group(name), q[3], q[0] - p, q[1])
         if best:
-            skin = .0045 if n != 'palm' else .012; inside = best[3].dot(best[4]) > 0 and best[2] < .03; d = -best[2] - skin if inside else best[2] - skin; out.append((best[0], best[1], d, best[3]))
+            skin = .0045 if n != 'palm' else .012; inside = best[3].dot(best[4]) > 0 and best[2] < .03 and not free(p, B); d = -best[2] - skin if inside else best[2] - skin; out.append((best[0], best[1], d, best[3]))
     return out
 if fr == 'all':
-    n = int(sc.frame_end) - 1
+    n = END - 1
     for s in 'LR':
         seq = []
         for f in range(0, n + 1, 3):

@@ -73,6 +73,7 @@ def loss(hard=0.):
     for n, k, sg, ac in VAR:
         x = X[n]; p = p + .02 * ((x / sg) ** 2).sum() / T + .12 * (((x[2:] - 2 * x[1:-1] + x[:-2]) / ac) ** 2).sum() / T + 2. * ((x[0] / 2) ** 2).sum() / 10
         if back: p = p + 2. * ((x[-1] / 2) ** 2).sum() / 10
+    for s in ('left', 'right'): p = p + .02 * (G[:, ix[s + 'LowerArm'], 2, 3] * 1000).sum() / T      # an elbow hidden in a sleeve hangs: of all the ways a hand can be where it is seen, the lowest elbow
     for s in ('left', 'right'): f = flex0[s] + X[s + 'Elbow'][:, 0]; p = p + (torch.relu(6 - f) ** 2 + torch.relu(f - 148) ** 2).sum() / T * .02
     return e + p, e, G
 def run(N, h0, h1, k=1.):

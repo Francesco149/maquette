@@ -15,6 +15,7 @@ cz, mw = info['mouth']; unit = info.get('unit') or float(np.abs(ZF['iris.L|v'][:
 # ---- mouth
 J = {k: v for k, v in json.load(open(mouths)).items() if k[0] != '_'}; S = 1800; x0, x1, z0, z1 = -.062, .062, cz - .058, cz + .042; X = U.grid(x0, x1, z0, z1, S); sk = U.at(0, U.grid(-.05, .05, cz + .03, cz + .042, 800)); skin = np.median(sk.reshape(-1, 3), 0); names = list(J); vec = lambda u, l: np.r_[np.asarray(u).ravel(), np.asarray(l).ravel()]
 rest = trace(U.at(0, X), skin, S, x0, z1, cz, .0018); w0 = np.linspace(-1, 1, N)[:, None] * [mw / unit, 0]; r0 = vec(w0, w0); B = np.stack([vec(J[n]['upper'], J[n]['lower']) - r0 for n in names], 1); op = np.array([J[n]['open'] for n in names]); C = np.full((T, len(names)), np.nan); tall = np.full(T, np.nan); err = np.full(T, np.nan)
+SH = np.zeros((len(r0), 4)); SH[0::2, 0], SH[0::2, 1], SH[1::2, 2], SH[1::2, 3] = 1, -1, 1, -1
 teeth = np.array([max(J[n]['teeth']) + max(J[n]['low']) for n in names])
 for t in range(T):
     m = trace(U.at(t, X), skin, S, x0, z1, cz, .0018)
@@ -22,7 +23,7 @@ for t in range(T):
     off = 0. if rest is None else (rest['upper'].mean(0)[0]); v = vec((m['upper'] - [off, cz]) / unit, (m['lower'] - [off, cz]) / unit) - r0; tall[t] = (m['upper'][:, 1].max() - m['lower'][:, 1].min()) / unit; best = None
     use = op if m['open'] else ~op; tt = (m['teeth'].max() + m['low'].max()) / unit
     def fit(ix):                                                           # few shapes mixed: a mixture of everything is nobody's mouth
-        A = np.vstack([B[:, ix], .12 * np.ones((1, len(ix))), .35 * teeth[ix][None]]); y = np.r_[v, 0, .35 * tt]; c, _ = nnls(A, y); e = np.linalg.norm(B[:, ix] @ c - v) / np.sqrt(len(v)) + .05 * abs(teeth[ix] @ c - tt); return c, e
+        n_ = len(ix); A = np.vstack([np.c_[B[:, ix], SH], np.r_[.12 * np.ones(n_), np.zeros(4)][None], np.r_[.35 * teeth[ix], np.zeros(4)][None], np.c_[np.zeros((4, n_)), .9 * np.eye(4)]]); y = np.r_[v, 0, .35 * tt, np.zeros(4)]; c, _ = nnls(A, y); e = np.linalg.norm(A[:len(v)] @ c - v) / np.sqrt(len(v)) + .05 * abs(teeth[ix] @ c[:n_] - tt) + .04 * c[n_:].sum(); return c[:n_], e      # where the mouth sits may slide a little (the head's pose is never exact): its shape counts
     I = np.flatnonzero(use); one = sorted(I, key=lambda i: fit([i])[1])[:6]
     for i in one:
         c, e = fit([i]); e += .012 if c.sum() > 1.15 else 0
@@ -31,7 +32,9 @@ for t in range(T):
             if j != i:
                 c, e = fit([i, j]); e += .006 + (.012 if c.sum() > 1.15 else 0)
                 if e < best[0]: best = (e, [i, j], c)
-    C[t] = 0.; C[t, best[1]] = np.minimum(best[2], 1.1); err[t] = best[0]
+    err[t] = best[0]
+    if best[0] > .085: tall[t] = np.nan; continue                         # nobody's mouth: a hand is before it
+    C[t] = 0.; C[t, best[1]] = np.minimum(best[2], 1.1)
 ok = ~np.isnan(tall); i = np.arange(T)
 if ok.sum() > 3: C = np.stack([np.interp(i, i[ok], C[ok, k]) for k in range(len(names))], 1); C = median_filter(C, (3, 1), mode='nearest'); C = gaussian_filter1d(C, .55, axis=0, mode='nearest')
 else: C[:] = 0.
