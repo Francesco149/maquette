@@ -56,7 +56,7 @@ What the library does not have is not invented: see it on her, then take it over
 ```
 Most drafts pass the checks as they are. What is left is yours:
 - **Look at the film first.** A hand with six fingers is fine; an action you do not believe is not: make another (`MQ_SEED`). Ask for **one** action, with its reason ("she sees a friend"), which hand, what the other does.
-- **The shape of a hand is not read**: `moves.shape(c, 15, 70, 'R', 'point')` (fist, point, flat, open, cup, soft), after the hands are keyed. Nor which way the palm faces: `moves.hand(c, f, 'R', .25, .15, roll=-40, side=10)` adds to the arm that goes with that place (try eight at once: `./mq.sh lab`).
+- **The shape of a hand is not read**: `moves.shape(c, 15, 70, 'R', 'point')` (fist, point, v, flat, open, cup, soft), after the hands are keyed. Nor which way the palm faces: `moves.hand(c, f, 'R', .25, .15, roll=-40, side=10)` adds to the arm that goes with that place (try eight at once: `./mq.sh lab`).
 - `not seen` in the `.md`: the hand was behind something; the draft goes straight from the last place to the next. Look at the picture and put it where it is.
 - **Keep its rests.** Between two beats the same pose twice, nothing in between but breath. Delete keys that only follow the film's wobble.
 - The film knows nothing of her rig, and its arms grow: where a check and the film disagree, the check wins.

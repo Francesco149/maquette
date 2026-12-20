@@ -53,10 +53,10 @@ def hand(c, f, s, x, z, y=None, w=1., **more):
     if r > far: T = S + (T - S) * (far + .11 * L * (1 - math.exp(-(r - far) / (.11 * L)))) / r      # a film's arms grow; hers do not, and one pulled straight whips
     c.key(f, {f'hand{s}.w': w, f'hand{s}.x': g * float(T[0]), f'hand{s}.y': float(T[1]), f'hand{s}.z': float(T[2])}); return c
 
-SHAPE = dict(fist=dict(fingers=88, index=86, thumb=46, spread=0), point=dict(fingers=86, index=3, thumb=40, spread=0), flat=dict(fingers=6, index=4, thumb=10, spread=3), open=dict(fingers=8, index=5, thumb=4, spread=15), cup=dict(fingers=34, index=26, thumb=16, spread=3), soft=dict(fingers=24, index=16, thumb=9, spread=5))
-def shape(c, a, b, s, name, ease=4):
-    """The shape of a hand from frame a to b: fist, point, flat, open (fingers apart), cup, soft. It closes and opens within `ease` frames, over whatever is keyed there; before and after, the hand as keyed. After the hands of the clip are keyed."""
-    h = SHAPE[name]; g = {f'fingers{s}.curl': h['fingers'], f'middle{s}.curl': h['fingers'], f'ring{s}.curl': h['fingers'] * 1.04, f'little{s}.curl': h['fingers'] * 1.06, f'index{s}.curl': h['index'], f'thumb{s}.curl': h['thumb'], f'fingers{s}.spread': h['spread']}
+SHAPE = dict(v=dict(fingers=88, index=4, middle=4, thumb=82, spread=14), fist=dict(fingers=88, index=86, thumb=46, spread=0), point=dict(fingers=86, index=3, thumb=40, spread=0), flat=dict(fingers=6, index=4, thumb=10, spread=3), open=dict(fingers=8, index=5, thumb=4, spread=15), cup=dict(fingers=34, index=26, thumb=16, spread=3), soft=dict(fingers=24, index=16, thumb=9, spread=5))
+def shape(c, a, b, s, name, ease=6):
+    """The shape of a hand from frame a to b: fist, point, v, flat, open (fingers apart), cup, soft. It closes and opens within `ease` frames, over whatever is keyed there; before and after, the hand as keyed. After the hands of the clip are keyed."""
+    h = SHAPE[name]; g = {f'fingers{s}.curl': h['fingers'], f'middle{s}.curl': h.get('middle', h['fingers']), f'ring{s}.curl': h['fingers'] * 1.04, f'little{s}.curl': h['fingers'] * 1.06, f'index{s}.curl': h['index'], f'thumb{s}.curl': h['thumb'], f'fingers{s}.spread': h['spread']}
     for k, v in g.items():
         K = c.keys.get(k)
         if K:

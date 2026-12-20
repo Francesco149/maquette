@@ -3,7 +3,7 @@ What moves by how much in those pictures turns the film's pixels into degrees; t
 import os
 import numpy as np
 from PIL import Image
-from scipy.ndimage import label, gaussian_filter1d, binary_dilation
+from scipy.ndimage import label, gaussian_filter1d, binary_dilation, map_coordinates
 
 def outline(a, R):
     out = np.abs(a.astype(int) - np.median(a[:12].reshape(-1, 3), 0)).max(-1) > 45; y = int(np.argmax(out.sum(1) > 6)); hx = np.nonzero(out[y:y + int(R)])[1]; return (hx.mean() if len(hx) else np.nan), float(y)
@@ -84,7 +84,10 @@ class Face:
         return float((~s.isskin(c)).sum()) if c.size else 0.
     def lids(s, a, f):
         """Shut: as in a blink (the lashes a bowl) or in a smile (an arch)? The picture of the two it resembles more."""
-        sc = {}
+        sc = {}; t = float(f[2] - s.f0[2]) / s.R if len(f) > 2 and not np.isnan(f[2]) else 0.; g = a.astype(float).mean(-1)
+        if abs(t) > .03:                                                 # her head is tilted: the picture is turned back round the middle of her eyes before it is compared
+            h_ = int(1.1 * s.R); Y, X = np.mgrid[-h_:h_ + 1, -h_:h_ + 1]; c_, s_ = np.cos(t), np.sin(t); x0_, y0_ = int(f[0]) - h_, int(f[1]) - h_; W = map_coordinates(g, [f[1] + X * s_ + Y * c_, f[0] + X * c_ - Y * s_], order=1, mode='nearest'); g = g.copy()
+            yy, xx = np.arange(y0_, y0_ + 2 * h_ + 1), np.arange(x0_, x0_ + 2 * h_ + 1); iy, ix = (yy >= 0) & (yy < g.shape[0]), (xx >= 0) & (xx < g.shape[1]); g[np.ix_(yy[iy], xx[ix])] = W[np.ix_(iy, ix)]
         for q in ('blink', 'happy'):
             if q not in s.P: continue
             r, at = 0., []
@@ -94,7 +97,7 @@ class Face:
                     for dx in range(-14, 15, 2):
                         x, y = int(x0 - 3 + f[0] - s.f0[0] + dx), int(y0 - 3 + f[1] - s.f0[1] + dy)
                         if x < 0 or y < 0: continue
-                        C = a[y:y + T.shape[0], x:x + T.shape[1]].astype(float).mean(-1)
+                        C = g[y:y + T.shape[0], x:x + T.shape[1]]
                         if C.shape == T.shape: C = C - C.mean(); best = max(best, (float((C * T).sum() / (np.sqrt((C ** 2).sum() * (T ** 2).sum()) + 1e-6)), dx, dy))
                 r += best[0] / 2; at.append(best[1:])
             sc[q] = (r, np.array([f[0], f[1]]) + np.mean(at, 0))
@@ -104,7 +107,7 @@ class Face:
         n = len(V); F = np.array([s.feat(a) for a in V]); shut = np.isnan(F[:, 0]); i = np.arange(n); how = [''] * n; W_ = np.ones((n, 7)); rel = (s.f0[:3] - [s.f0[3], s.f0[4], 0])
         for k in range(n):                                               # lids shut: their lashes still say where the eyes are; hidden by a fringe or a hand, they say nothing
             if not shut[k]: rel = F[k, :3] - [F[k, 3], F[k, 4], 0]; continue
-            q, sc, at = s.lids(V[k], (rel[0] + F[k, 3], rel[1] + F[k, 4]))
+            q, sc, at = s.lids(V[k], (rel[0] + F[k, 3], rel[1] + F[k, 4], rel[2]))
             if sc > .42: F[k, :3] = (*at, rel[2]); how[k] = q; W_[k, :3] = .6
             else: how[k] = 'hidden'; W_[k, :3] = 0.
         ch = [s.chest(a) for a in V]; G = np.c_[F[:, :5], [c[0] for c in ch]]; W_[:, 5:] = np.clip((np.array([c[1] for c in ch]) - .72) / .15, 0, 1)[:, None]

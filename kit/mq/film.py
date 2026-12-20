@@ -116,11 +116,17 @@ if E:
     for k, q, m in (('aa', E['mouth'], 1.), ('surprised', E['wide'], .8)):
         for i in thin(q, .16): kf.setdefault(round(t30[i]), {})['face.' + k] = round(float(min(1, q[i] * m)), 2) if q[i] > .12 else 0.; kf[round(t30[i])].update({'face.happy': round(.17 * (1 - min(1., float(q[i]))), 2)} if k == 'surprised' else {})
     shut = [(a, b, 'happy' if 'happy' in E['shut'][a:b] else 'blink') for a, b in runs(np.array([h in ('blink', 'happy') for h in E['shut']]))]
+    long_ = []                                                          # shut, a frame or three misread (or her eyes out of sight), shut: still shut
+    for x in shut: long_ = long_[:-1] + [(long_[-1][0], x[1], 'happy' if 'happy' in (x[2], long_[-1][2]) and x[2] == long_[-1][2] else long_[-1][2] if long_[-1][1] - long_[-1][0] > x[1] - x[0] else x[2])] if long_ and (t30[x[0]] - t30[long_[-1][1] - 1] < 9 or all(E['shut'][k] for k in range(long_[-1][1], x[0]))) else long_ + [x]
+    shut = long_
     if calm: kf = {f: d for f, d in kf.items() if f < nf - 4}; kf[nf] = {'face.aa': 0., 'face.surprised': 0., 'face.happy': .17}
     for f in kf:
         if any(t30[x] - 6 < f < t30[min(y, n - 1)] + 5 for x, y, q in shut): kf[f] = {k: v for k, v in kf[f].items() if k == 'face.aa'}      # shut lids have the last word
     for f, d in sorted(kf.items()): dr.append(f"c.key({f}, {d})") if d else None
-    for a, b, q in shut: a, b = t30[a], t30[min(b, n - 1)]; z = .17 if q == 'happy' else 0; dr.append(f"c.key({max(1, a - 3):.0f}, {{'face.{q}': {z}}}).key({a:.0f}, {{'face.{q}': 1}}).key({max(a + 1, b - 1):.0f}, {{'face.{q}': 1}}).key({b + 3:.0f}, {{'face.{q}': {z}}})")
+    for a, b, q in shut:
+        a, b = t30[a], t30[min(b, n - 1)]; z = .17 if q == 'happy' else 0
+        if q == 'blink': dr.append(f"c.key({max(1, a - 3):.0f}, {{'face.happy': .12}}).key({a:.0f}, {{'face.happy': 0}}).key({max(a + 1, b - 1):.0f}, {{'face.happy': 0}}).key({b + 3:.0f}, {{'face.happy': .12}})")      # a smile, even a small one, holds the lids up
+        dr.append(f"c.key({max(1, a - 3):.0f}, {{'face.{q}': {z}}}).key({a:.0f}, {{'face.{q}': 1}}).key({max(a + 1, b - 1):.0f}, {{'face.{q}': 1}}).key({b + 3:.0f}, {{'face.{q}': {z}}})")
 if os.path.isdir('clips') and not os.path.exists(f'clips/{name}.py'): open(f'clips/{name}.py', 'w').write('\n'.join(dr) + '\n'); md += ['', f'A draft with these hands and arms to match: clips/{name}.py (./mq.sh anim {name} --fast, then ./mq.sh film-beside {name} {name}).']
 open(f'{D}/{name}.md', 'w').write('\n'.join(md) + '\n'); v_ = np.maximum(sp['L'], sp['R']); c0 = int(np.convolve(v_, np.ones(max(3, int(fps / 2))), 'same').argmax()); near = [i for i in range(max(0, c0 - 10), min(n, c0 + 10))]; cw, ch = 190, int(190 * H / W); show = Image.new('RGB', (240 * len(pick), 416)); [show.paste(Image.fromarray(V[i]).resize((240, 416), Image.LANCZOS), (240 * k, 0)) for k, i in enumerate(pick)]; show.save(f'{D}/{name}_show.png'); json.dump(dict(show=[round(t30[i]) for i in pick]), open(f'{D}/{name}.json', 'w')); im = Image.new('RGB', (cw * 10, (ch + 18) * 4), '#2a2f36'); d = ImageDraw.Draw(im)
 for k, i in enumerate(pick + near): x, y = (k % 10) * cw, (k // 10) * (ch + 18); im.paste(Image.fromarray(V[i]).resize((cw, ch), Image.LANCZOS), (x, y)); d.text((x + cw / 2, y + ch + 2), f'{t30[i]:.0f}' , fill='white' if k < 20 else '#8fd0ff', font=F(13), anchor='ma')
