@@ -15,7 +15,7 @@ import bpy, sys, os, json, math
 import numpy as np
 from mathutils import Vector, Quaternion, Matrix
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
-from mq import motion, sleeve
+from mq import motion, sleeve, steady
 from mq.motion import set_world, rest_dir, reset, rot
 
 arm = bpy.data.objects['rig']; P = arm.pose.bones; B = arm.data.bones; RIGI = None
@@ -352,12 +352,12 @@ def measure_feet():
     BODY.update(leg=sum(REST['llenL']), arm=sum(REST['alenL']), hip=J('hips').z, ankle=FOOT['L']['an'].x, foot=(FOOT['L']['heel'] - FOOT['L']['toe']).length, shoulder=J('leftUpperArm').x,
                 head=B['head'].length, neck=J('head').z, armL=REST['armL'], legL=REST['legL'])
 
-def front_at(x, z):
-    """How far forward (y) her clothes reach at (x, z) at rest."""
+def front_at(x, z, only=None):
+    """How far forward (y) her clothes (or only those of one class) reach at (x, z) at rest."""
     from mathutils.bvhtree import BVHTree
     best = None
     for o in bpy.data.objects:
-        if o.type != 'MESH' or o.get('face_mode') == 'swap' or o.get('mat') in ('hair', 'face', 'eye', 'mouth') or o.name.startswith('sleeve'): continue
+        if o.type != 'MESH' or o.get('face_mode') == 'swap' or o.get('mat') in ('hair', 'face', 'eye', 'mouth') or o.name.startswith('sleeve') or only and RIGI['classes'].get(o.name) != only: continue
         T = BVHTree.FromPolygons([v.co for v in o.data.vertices], [tuple(p.vertices) for p in o.data.polygons]); h = T.ray_cast(Vector((x, -1, z)), Vector((0, 1, 0)), 1.)
         if h[0] is not None and (best is None or h[0].y < best): best = h[0].y
     return best
@@ -382,7 +382,8 @@ def measure_hang():
     # places a hand can go to (offsets from a bone, for hand_ik): the lapel, halfway between the chin's shadow and the breastbone and a little to her left; the hand's own length
     b = P['upperChest'].head; z = B['head'].head_local.z - (B['head'].head_local.z - B['upperChest'].head_local.z) * .5; h = HULLS.get('upperChest') or HULLS.get('chest')
     y = min((r_ for r_ in (front_at(x_, z) for x_ in (.012, .02, .028)) if r_ is not None), default=b.y - .07)
-    cb = P['chest'].head; BODY['lapel'] = (.02, y - cb.y, z - cb.z); zs = B['spine'].tail_local.z; ys = min((q_ for q_ in (front_at(x_, zs) for x_ in (.02, .035, .05)) if q_ is not None), default=cb.y - .07); BODY['sash'] = (.035, ys - cb.y, zs - cb.z); hd = B['leftHand']; BODY['hand'] = hd.length * 1.75
+    cb = P['chest'].head; BODY['lapel'] = (.02, y - cb.y, z - cb.z); zs = B['spine'].tail_local.z; ys = min((q_ for q_ in (front_at(x_, zs) for x_ in (.02, .035, .05)) if q_ is not None), default=cb.y - .07); BODY['sash'] = (.035, ys - cb.y, zs - cb.z); hd = B['leftHand']; h_ = BODY['hand'] = hd.length * 1.75
+    BODY['lap'] = min([ys] + [y_ for y_ in (front_at(x_, zs - k_ * h_, 'skirt') for x_ in (.01, .03) for k_ in (.6, .9, 1.2)) if y_ is not None]) - cb.y      # how far forward her skirt comes where folded hands lie, wrist to fingertips
 
 def eased(x): x = max(0., min(1., x)); return x * x * (3 - 2 * x)
 
@@ -453,10 +454,13 @@ def face_parts(): return [o for o in bpy.data.objects if o.type == 'MESH' and o.
 def face(c, t, objs):
     for o in objs:
         for kb in o.data.shape_keys.key_blocks[1:]:
-            kb.value = chan(c, 'face.' + kb.name, t, 0.)
+            v = chan(c, 'face.' + kb.name, t, 0.)
+            if kb.name.startswith('blink'): v = min(v, 1. - max(0., min(1., chan(c, 'face.happy', t, 0.))))      # a smile shuts the lids too: shut twice they fold out past the eye
+            kb.value = v
 
 # ------------------------------------------------------------ springs
 SPR = {'hair': dict(stiff=.05, damp=.1, grav=1., pad=.008, limit=35), 'sleeve': dict(stiff=.1, damp=.12, grav=.8, pad=.018, limit=50), 'skirt': dict(stiff=.3, damp=.2, grav=.5, pad=.006, limit=25)}
+DRESSED = .034                                                               # a sleeve round an arm, for the hair
 def kind_of(ch): return 'skirt' if ch.startswith('skirt') else ch.split('_')[0]
 
 def chains():
@@ -470,6 +474,7 @@ class Springs:
     def step(s, dt):
         g = Vector((0, 0, -9.8))
         legs = [(wpos(SIDES[sd][0] + b), wpos(SIDES[sd][0] + b, 'tail'), cap_of(SIDES[sd][0] + b)) for sd in SIDES for b in ('UpperLeg', 'LowerLeg')]
+        worn = {n for n, k in RIGI['classes'].items() if k == 'sleeve'}; arms = [(wpos(SIDES[sd][0] + b), wpos(SIDES[sd][0] + b, 'tail'), cap_of(SIDES[sd][0] + b) + (DRESSED if worn else 0.)) for sd in SIDES for b in ('UpperArm', 'LowerArm')]
         for c, bs in CH.items():
             k = kind_of(c); cf = s.conf[k]; tg = [wpos(bs[0])] + [wpos(b, 'tail') for b in bs]
             if c not in s.x: s.x[c] = [q.copy() for q in tg]; s.p[c] = [q.copy() for q in tg]
@@ -485,6 +490,10 @@ class Springs:
                         X[i] = X[i - 1] + dd.normalized() * L
                     pen, out = hull_pen(X[i], None if k != 'skirt' else ('head',))
                     if out is not None and pen + cf['pad'] > 0: X[i] = X[i] + out * (pen + cf['pad'])
+                    for a, b, r in (arms if k == 'hair' else []):       # hair gives way to an arm in its sleeve: halfway along each bone and at its end
+                        for q, gain in (((X[i] + X[i - 1]) / 2, 1.6), (X[i], 1.)):
+                            ab = b - a; tt = max(0, min(1, (q - a).dot(ab) / max(ab.length_squared, 1e-9))); dd = q - a - ab * tt; ln = dd.length
+                            if 1e-7 < ln < r + cf['pad']: dd.y = max(dd.y, 0.); X[i] = X[i] + (dd.normalized() if dd.length > 1e-6 else Vector((0, 1, 0))) * (r + cf['pad'] - ln) * gain      # always backward, never through her
                     for a, b, r in (legs if k != 'hair' else []):
                         ab = b - a; tt = max(0, min(1, (X[i] - a).dot(ab) / max(ab.length_squared, 1e-9))); cc = a + ab * tt; dd = X[i] - cc
                         if dd.length < r + cf['pad']: X[i] = cc + (dd.normalized() if dd.length > 1e-7 else Vector((0, -1, 0))) * (r + cf['pad'])
@@ -530,16 +539,29 @@ def solve_pass(c, conf):
         for f in range(c.frames + (0 if c.loop else 1)): pose_frame(c, f, contact_lock=contact_locks(c, f), pad=conf.get('arm_pad', .004))
         FIX.clear(); FIX.update(TOT); FIXED = smooth_fixes(c)
 
+def steady_chains(c, D, UP):
+    """The skirt's columns and the hanging hair over the whole clip, no frame on its own (steady.ease); back into REC as each bone's own rotation. D: where each bone points (a skirt's as seen from the
+    hips), UP: how the bone it hangs from is turned."""
+    bs = list(D[0]) if D else []; N = max(1, len({b.split('.')[0] for b in bs if b.startswith('skirt')})); E = {}
+    for k in ('skirt', 'hair'):
+        q = [b for b in bs if b.startswith(k)]
+        if not q: continue
+        th = [2 * math.pi * int(b[5:].split('.')[0]) / N for b in q] if k == 'skirt' else None; X = steady.ease(np.array([[list(d[b]) for b in q] for d in D]), None if th is None else np.array([(math.sin(t), -math.cos(t), 0) for t in th]), c.loop, .045 if k == 'skirt' else .08); E.update({b: X[:, i] for i, b in enumerate(q)})
+    for f, r in enumerate(REC):
+        Q = {b: rest_dir(arm, b).rotation_difference(Vector(e[f])) for b, e in E.items()}
+        for b in E: p = P[b].parent.name; rl = B[b].matrix_local.to_3x3().to_quaternion(); r[b] = (rl.inverted() @ (Q[p] if p in Q else UP[f][b]).inverted() @ Q[b] @ rl, r[b][1])
+
 def bake(c, conf, springs=True, data=None):
     name = c.name + ('' if springs else '_lod'); arm.animation_data_create(); arm.animation_data.action = None   # no action while simulating: it would be played back over the pose
     sp = Springs(conf.get('springs', {}) | {k: v for k, v in c.springs.items()}); LOCKS.clear(); sub = 3; n = c.frames + (0 if c.loop else 1)
-    pre = 2 * c.frames if c.loop else 12; faces = face_parts(); MS = []; rest_i = {b.name: b.matrix_local.inverted() for b in B}
+    pre = c.frames * (1 if c.frames >= 120 else 2) if c.loop else 12; faces = face_parts(); MS = []; HIPS, UPS = [], []; SK = [b.name for b in B if b.name.startswith(('skirt', 'hair')) and '.' in b.name and P[b.name].parent]; rest_i = {b.name: b.matrix_local.inverted() for b in B}
     for i in range(-pre, n):
         f = i % c.frames if c.loop else max(i, 0); CYCLE[0] = i // c.frames if c.loop else 0
         for k in range(sub if springs else 1):
             t = f + k / sub; cl = contact_locks(c, f); info = pose_frame(c, t, contact_lock=cl, pad=conf.get('arm_pad', .004)); motion.follow(arm)
             if springs: sp.step(1 / c.fps / sub)
             else: motion.hang(arm, .85)
+        if i >= 0: hq = {'skirt': delta('hips').inverted(), 'hair': Quaternion()}; HIPS.append({b: hq[b[:5] if b[0] == 's' else 'hair'] @ motion.world_dir(arm, b) for b in SK}); UPS.append({b: hq[b[:5] if b[0] == 's' else 'hair'] @ delta(P[b].parent.name) for b in SK})
         if SLV.on: MS.append([np.array(P[n_].matrix @ rest_i[n_]) for n_ in SLV.names])
         if i < 0: continue
         back = B['hips'].matrix_local.to_3x3().inverted() @ (c.travel * CYCLE[0])
@@ -554,12 +576,13 @@ def bake(c, conf, springs=True, data=None):
             w = (j + 1) / (K + 1); r = REC[len(REC) - K + j]
             for b, (q, l) in r.items():
                 if b.startswith(('hair', 'sleeve', 'skirt')): q0 = REC[0][b][0]; r[b] = (q.slerp(q0 if q.dot(q0) >= 0 else -q0, w), l)
+    steady_chains(c, HIPS, UPS)
     if SLV.on:                                                         # the sleeves, once everything they hang from and rest on is known
         if springs or c.name not in SLV_OUT: tf = f'{WS}/out/anim/{c.name}.takes.json'; SLV_OUT[c.name] = SLV.run(MS, c.fps, pre, c.frames if c.loop else 0, takes=json.load(open(tf))['now'] if os.path.exists(tf) else None)
         O = SLV_OUT[c.name]                                              # the simple version has the same body: the same sleeves
         for r, o, M in zip(REC, O, MS[pre:]):
             for n_, m in SLV.local(o, M).items(): l, q, _ = Matrix(m.tolist()).decompose(); r[n_] = (q, l)
-        if SLV.deep > .004: print(f'NOTE {c.name}: a sleeve still sits {SLV.deep * 1000:.0f} mm inside the robe or skirt: key that arm a little further out')
+        if SLV.deep > .03: print(f'NOTE {c.name}: a sleeve still sits {SLV.deep * 1000:.0f} mm inside the robe or skirt: key that arm a little further out')
     act = bpy.data.actions.new(name); arm.animation_data.action = act
     for i, r in enumerate(REC):
         for b, (q, l) in r.items():
@@ -614,11 +637,25 @@ def export(path, names):
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', export_yup=True, export_extras=True, export_morph=True, export_morph_normal=False,
                               export_skins=True, export_animations=True, export_animation_mode='NLA_TRACKS', export_force_sampling=True, export_anim_slide_to_zero=True)
 
+def measure_fold(moves):
+    """Where her hands can lie folded (moves.fold): the pose is tried on her, and the hands go forward and up, the elbows out, by the least that takes both arms, wrist to fingertips, out of her clothes.
+    None: no room (a wide skirt, short arms): they hang."""
+    best = None
+    for e, fz, fy in sorted(((e, z, y) for e in (0, 8, 16, 24) for z in (0., .02, .04) for y in (0., -.01, -.02, -.03, -.045, -.06)), key=lambda q: q[0] / 8 + q[1] / .02 - q[2] / .012):
+        BODY['fold'] = (fy, fz, e); FIX.clear(); c = Clip('_fold', 1); moves.settle(c, 0); pose_frame(c, 0); CLIPS.pop('_fold', None); p = 0.
+        for nm, _ in SIDES.values():
+            q = [(wpos(nm + b), wpos(nm + b, 'tail'), k * cap_of(nm + b)) for b, k in (('UpperArm', .9), ('LowerArm', .9), ('Hand', .7))] + [(wpos(nm + f + g), wpos(nm + f + g, 'tail'), .004) for f in FING[1:] for g in ('Intermediate', 'Distal') if nm + f + g in P]
+            for a, b, r in q: p = max(p, *(hull_pen(a.lerp(b, t))[0] + r for t in (.55, 1.)))
+        if best is None or p < best[0] - .0015: best = (p, BODY['fold'])
+        if p <= .003: break
+    BODY['fold'] = best[1] if best[0] <= .006 else None; FIX.clear(); reset(arm); upd()
+
 def load_clips(ws):
     """Run clips.py, then clips/*.py, in one namespace: Clip, the body's measures (BODY, body heights) and the ready moves (mq/moves.py)."""
     import glob
     from mq import moves
     env = {'Clip': Clip, 'math': math, 'BODY': BODY}; moves.Clip, moves.BODY, moves.chan, moves.ankle_up = Clip, BODY, chan, lambda pitch: sole_at('L', (0, 0), 0., pitch).z; env['moves'] = moves
+    measure_fold(moves)
     for f in [ws + '/clips.py'] + sorted(glob.glob(ws + '/clips/*.py')):
         if os.path.exists(f): exec(compile(open(f).read(), os.path.basename(f), 'exec'), env)
     return env

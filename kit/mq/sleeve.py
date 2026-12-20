@@ -11,8 +11,9 @@ place a point but never throw it."""
 import math
 import numpy as np
 from mq import deps                                                    # SciPy, where Blender has none
+from mq import steady
 
-K_BONES = 24; THICK = .0015; LEAN = .012; DEEP = .2; CROOK = .5; PIT = .05; FINE = .017                                # bones a sleeve; cloth to lining; the share of a sleeve by the shoulder whose lining is painted like the cloth; the longest edge (body heights) that still folds well
+K_BONES = 24; THICK = .0015; LEAN = .012; DEEP = .36; CROOK = .5; PIT = .05; FINE = .017                                # bones a sleeve; cloth to lining; the share of a sleeve by the shoulder whose lining is painted like the cloth; the longest edge (body heights) that still folds well
 def sm(x): x = np.clip(x, 0, 1); return x * x * (3 - 2 * x)
 def nrm(v): return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
 
@@ -164,13 +165,13 @@ def lbs(X, I, W, M):
     """Skinned points. M: bones x 3 x 4 (posed times rest inverse)."""
     A = M[I]; return np.einsum('nk,nkij,nj->ni', W, A[..., :3], X) + np.einsum('nk,nki->ni', W, A[..., 3])
 
-CF = dict(grav=9.8, sub=18, air=14., drag=1.6, shear=8e-6, bend=8e-6, crease=.82, rub=.35, slip=.028, sewn=.06, gap=.0075, pad=.0045, vmax=3.2, warm=64, pre=130, fit=10, snap=.008)      # weight (body heights a second squared), steps a frame, air against the
-# cloth's face and along it (1/s), softness of shear and bend (0 stiff), how far a point's two neighbours may fold together (of their distance when flat), friction, how far a sleeve slides up its arm before it holds, how far from the armhole its seam still guides it, cloth to cloth, cloth to arm and clothes, fastest, frames from the modelled pose into the clip, frames a loop runs before it counts, sweeps of the fit, the change of pace (body heights a frame, each frame) that counts as a snap
+CF = dict(grav=9.8, sub=18, air=14., drag=1.6, shear=8e-6, bend=8e-6, crease=.82, rub=.35, slip=.028, sewn=.06, gap=.0075, pad=.0045, vmax=3.2, warm=64, pre=130, fit=14)      # weight (body heights a second squared), steps a frame, air against the
+# cloth's face and along it (1/s), softness of shear and bend (0 stiff), how far a point's two neighbours may fold together (of their distance when flat), friction, how far a sleeve slides up its arm before it holds, how far from the armhole its seam still guides it, cloth to cloth, cloth to arm and clothes, fastest, frames from the modelled pose into the clip, frames a loop runs before it counts, sweeps of the fit
 DZ = .01; NTH = 56; TAKES = (1., 1.3, .75, 1.6, .9, 1.15)                  # cloth is chance: in air a little thicker or thinner it folds another way. A sleeve the checks find fault with is taken again (takes.py)
 
-def sharp(arm):
-    """Is this elbow bent by more than 55 degrees?"""
-    (a, b), (c, d) = arm[:2]; return nrm(b - a) @ nrm(d - c) < .57
+def bent(arm):
+    """How much this elbow counts as sharply bent: 0 below 45 degrees, 1 from 60 (a share, not a switch: a switch is a snap)."""
+    (a, b), (c, d) = arm[:2]; return float(sm((.71 - nrm(b - a) @ nrm(d - c)) / .21))
 
 def part_turn(R, w):
     """The share w of a rotation."""
@@ -235,16 +236,8 @@ def L_imp(V, F, pins):
     from scipy.spatial import cKDTree
     e = [i for L in loops_of(F) if not set(L) & set(int(p) for p in pins) for i in L]; return 1 + 2 * np.exp(-(cKDTree(V[e]).query(V)[0] / .02) ** 2) if e else np.ones(len(V))
 
-def eased(Z, snap, loop):
-    """A fold that snaps over in a frame or two is given the time it needs; the rest is left alone. Z: frames x points x 3, relative to what carries the cloth."""
-    n = len(Z); ix = lambda k: (np.arange(n) + k) % n if loop else np.clip(np.arange(n) + k, 0, n - 1)
-    for _ in range(12):
-        a = np.linalg.norm(Z[ix(1)] - 2 * Z + Z[ix(-1)], axis=2); a = np.maximum.reduce([a[ix(-1)], a, a[ix(1)]]); k = sm((a - snap) / snap)[..., None]
-        if k.max() < .05: break
-        Z = Z + .7 * k * ((Z[ix(1)] + Z[ix(-1)] + Z) / 3 - Z)
-    return Z
-
 class Sleeves:
+    DZ, bent = DZ, staticmethod(bent)
     def __init__(s, arm, info, objs):
         s.on = bool(info.get('sheets'))
         if not s.on: return
@@ -321,7 +314,7 @@ class Sleeves:
         pin = lambda M: lbs(L['V'][pins], L['I'][pins], L['W'][pins], M); ends = lambda M: [(M[b, :, :3] @ p + M[b, :, 3], M[c, :, :3] @ q + M[c, :, 3]) for b, p, c, q, _, _ in L['caps']]
         P = from_(Ms[0]); P[pins] = pin(Ms[0]); V = np.zeros_like(P); out = np.zeros((len(Ms),) + P.shape); p0, c0, hip = pin(Ms[0]), ends(Ms[0]), s.spine[0]; at = lambda M: M[hip, :, :3] @ s.rest[hip][:3, 3] + M[hip, :, 3]; 
         for f, M in enumerate(Ms):
-            p1, c1 = pin(M), ends(M); b1_ = s.by(L, M); b0_ = b1_ if f == 0 else b0_; go = (at(M) - at(Ms[max(0, f - 1)])) * fps; T0, T1 = TR[max(0, f - 1)], TR[f]
+            p1, c1 = pin(M), ends(M); b1_ = s.by(L, M); b0_ = b1_ if f == 0 else b0_; go = (at(M) - at(Ms[max(0, f - 1)])) * fps; T0, T1 = TR[max(0, f - 1)], TR[f]; bd0, bd1 = bent(c0), bent(c1)
             for k in range(sub):
                 x = (k + 1) / sub; xp = k / sub; N = C.normal(P) if k % 3 == 0 else N; rel = V - go; V = V - rel * min(1., cf['drag'] * air * h) - N * (np.einsum('ij,ij->i', rel, N) * min(1., cf['air'] * air * h))[:, None]; V[:, 2] -= cf['grav'] * h      # air: it moves with her
                 old = P.copy(); P = P + V * h * w; P[pins] = p0 + (p1 - p0) * x; C.pull(P, cf, h)
@@ -330,10 +323,11 @@ class Sleeves:
                 for nt, u0, wt in L['held']:                                  # it slides along the arm only so far, then holds on: the top of the cloth, the more the nearer to the fold over the arm
                     i_ = 0 if nt == 'up' else 1; A, B_ = c0[i_][0] + (c1[i_][0] - c0[i_][0]) * x, c0[i_][1] + (c1[i_][1] - c0[i_][1]) * x; ax = nrm(B_ - A); q = L['top' + nt]; back = u0 - cf['slip'] - (P[q] - A) @ ax; m = back > 0
                     if m.any(): P[q[m]] += ax * (np.minimum(back[m], .003) * wt[m])[:, None]
-                for q, i_ in (L['over'] if sharp(c1) else L['over'][1:]):        # cloth that lies over the forearm, or over a sharply bent elbow, and has slipped through it is led back the way its own outside points
-                    A, B_ = c0[i_][0] + (c1[i_][0] - c0[i_][0]) * x, c0[i_][1] + (c1[i_][1] - c0[i_][1]) * x; s.back(P, q, N, A, B_, L['caps'][i_], .004)
+                lost = np.zeros(C.n, bool)
+                for q, i_ in L['over']:        # cloth that lies over the forearm, or over a sharply bent elbow, and has slipped through it is led back the way its own outside points
+                    A, B_ = c0[i_][0] + (c1[i_][0] - c0[i_][0]) * x, c0[i_][1] + (c1[i_][1] - c0[i_][1]) * x; lost[s.back(P, q, N, A, B_, L['caps'][i_], .004 * (1. if i_ else bd0 + (bd1 - bd0) * x))] = True
                 for (_, _, _, _, ra, rb), (a0, b0), (a1, b1) in zip(L['caps'], c0, c1):      # the arm and the hand inside it
-                    A, A0, D, D0 = a0 + (a1 - a0) * x, a0 + (a1 - a0) * xp, (b0 + (b1 - b0) * x), (b0 + (b1 - b0) * xp); ab = D - A; t = np.clip((P - A) @ ab / (ab @ ab), 0, 1); c = A + t[:, None] * ab; d = P - c; l = np.linalg.norm(d, axis=1) + 1e-12; r = ra + (rb - ra) * t + cf['pad']; m = (l < r) & free
+                    A, A0, D, D0 = a0 + (a1 - a0) * x, a0 + (a1 - a0) * xp, (b0 + (b1 - b0) * x), (b0 + (b1 - b0) * xp); ab = D - A; t = np.clip((P - A) @ ab / (ab @ ab), 0, 1); c = A + t[:, None] * ab; d = P - c; l = np.linalg.norm(d, axis=1) + 1e-12; r = ra + (rb - ra) * t + cf['pad']; m = (l < r) & free & ~lost      # (on its way back it may pass: pushed out of the arm on the side it has slipped to, it would never get there)
                     if m.any(): n = d[m] / l[m, None]; dp = (r[m] - l[m])[:, None]; P[m] += n * dp; cm = (c - (A0 + t[:, None] * (D0 - A0)))[m]; s.rub(P, old, m, n, dp, cm, cf['rub']); touch.append((np.flatnonzero(m), n, cm / h))
                 p, d = s.pen(P, T0, T1, x); dp = p + cf['pad'] + cf['gap'] * sm(np.einsum('ij,ij->i', N, d) * 2) - L['allow']; m = (dp > 0) & free      # the robe, the sash, the skirt; the wall that looks away from them lies on the one that looks at them
                 if m.any(): q = np.minimum(dp[m], .004)[:, None]; P[m] += d[m] * q; s.rub(P, old, m, d[m], q, go * h, cf['rub'] * .6); touch.append((np.flatnonzero(m), d[m], go))
@@ -345,41 +339,16 @@ class Sleeves:
 
     def back(s, P, q, N, a, b, cap, most):
         ab = b - a; t = np.clip((P[q] - a) @ ab / (ab @ ab), 0, 1); c = a + t[:, None] * ab; ax = nrm(ab); n = N[q]; n = n - (n @ ax)[:, None] * ax; ln = np.linalg.norm(n, axis=1); n = n / np.maximum(ln, 1e-9)[:, None]; h = np.einsum('ij,ij->i', P[q] - c, n); r = cap[4] + (cap[5] - cap[4]) * t + s.cf['pad']; side = np.linalg.norm(P[q] - c - h[:, None] * n, axis=1)
-        m = (h < 0) & (ln > .5) & (side < r); P[q[m]] += n[m] * np.minimum(np.sqrt(r[m] ** 2 - side[m] ** 2) - h[m], most)[:, None]
+        m = (h < 0) & (ln > .5) & (side < r); P[q[m]] += n[m] * np.minimum(np.sqrt(r[m] ** 2 - side[m] ** 2) - h[m], most)[:, None]; return q[m] if most > .002 else q[:0]
 
     @staticmethod
     def rub(P, old, m, n, dp, go, mu):
         """Cloth drags on what it lies on: sideways slip against it, less up to friction times the push."""
         d = P[m] - old[m] - go; t = d - n * np.einsum('ij,ij->i', d, n)[:, None]; l = np.linalg.norm(t, axis=1, keepdims=True); P[m] -= t * np.minimum(1, mu * dp / np.maximum(l, 1e-12))
 
-    def fit(s, L, X, Ms=None, TR=None, loop=0):
-        """Bones that carry the mesh onto the cloth: every frame, each bone in turn the turn and shift that leave the least over (what the others already explain taken away); the open edge counts
-        more, it is what one sees. Then what the bones made of it is put right where it touches (arm, clothes, its own walls) and fitted again: no wall comes through another."""
-        C = L['C']; w, free, n = L['w'], L['free'], len(X); K = w.shape[1]; R = np.zeros((n, K, 3, 3)); T = np.zeros((n, K, 3)); m = len(free); N0 = C.normal(L['V']); both = lambda P, N: np.concatenate([P[free], P[free] - N[free] * LEAN])
-        V_, w_ = both(L['V'], N0), np.vstack([w[free]] * 2); imp = np.r_[L['imp'][free], .6 * L['imp'][free]]; idx = [np.flatnonzero(w_[:, k] > 1e-4) for k in range(K)]      # each point twice, the second a little way in along the normal: so the bones carry the cloth's direction too, and its lining stays on its own side
-        def solve(k, Y, ww, p):                                          # weighted Procrustes, all frames at once
-            S = ww.sum(); pc = (ww[:, None] * p).sum(0) / S; yc = np.einsum('v,fvi->fi', ww, Y) / S; H = np.einsum('v,fvi,vj->fij', ww, Y - yc[:, None], p - pc); U, _, Vt = np.linalg.svd(H); d = np.sign(np.linalg.det(U @ Vt)); U[:, :, 2] *= d[:, None]; r = U @ Vt; R[:, k] = r; T[:, k] = yc - np.einsum('fij,j->fi', r, pc)
-        part = lambda k, i: (np.einsum('fij,vj->fvi', R[:, k], V_[i]) + T[:, k][:, None]) * w_[i, k][:, None]
-        def sweep(Q, A, m):
-            for _ in range(m):
-                for k in range(K): i = idx[k]; wk = w_[i, k]; own = part(k, i); res = Q[:, i] - (A[:, i] - own); solve(k, res / wk[:, None], wk ** 2 * imp[i], V_[i]); A[:, i] += part(k, i) - own
-            return A
-        Q = np.array([both(P, C.normal(P)) for P in X]); [solve(k, Q[:, idx[k]], w_[idx[k], k] * imp[idx[k]], V_[idx[k]]) for k in range(K)]; A = sweep(Q, np.einsum('vk,fkij,vj->fvi', w_, R, V_) + np.einsum('vk,fki->fvi', w_, T), s.cf['fit'])
-        if Ms is not None:
-            lie = []                                                     # cloth that lies on the arm in the simulation stays on that side of it, clear of the skin
-            for b, p, c, q, ra, rb in L['caps'][:3]:
-                a_ = np.einsum('fij,j->fi', Ms[:, b, :, :3], p) + Ms[:, b, :, 3]; e_ = np.einsum('fij,j->fi', Ms[:, c, :, :3], q) + Ms[:, c, :, 3]; ab = (e_ - a_)[:, None]; t = np.clip(((X - a_[:, None]) * ab).sum(2) / (ab ** 2).sum(2), 0, 1)[..., None]; at = a_[:, None] + t * ab; d = X - at; l = np.linalg.norm(d, axis=2, keepdims=True) + 1e-12; r = ra + (rb - ra) * t; lie.append((at, d / l, r + s.cf['pad'] * .8, (l < r + .014) & (C.w > 0)[None, :, None]))
-            for _ in range(8):
-                Y = X.copy(); Y[:, free] = A[:, :m]; Z = Y.copy(); worst = 0.
-                for f in range(n):
-                    worst = max(worst, C.curtain(Z[f], 2 * THICK + .0025))
-                s.clear(L, Z, Ms, TR)
-                for at, nr, r, on in lie: h = ((Z - at) * nr).sum(2, keepdims=True); Z += nr * np.where(on, np.clip(r - h, 0, .02), 0)
-                d = (Z - Y)[:, free]; L['cross'] = worst
-                if np.abs(d).max() < 5e-4: break
-                e = np.concatenate([d[:1], d, d[-1:]]); e = (.25 * e[:-2] + .5 * d + .25 * e[2:]) * 1.8; Q += np.concatenate([e, e], 1); A = sweep(Q, A, 3)      # the same push a frame earlier and later: a contact never jitters
-            at = np.concatenate([s.above(L, Ms)[:, free]] * 2, 1); Q = eased(A - at, s.cf['snap'], loop) + at; A = sweep(Q, A, 4)      # the corrections may not snap either
-        e = np.linalg.norm(A[:, :m] - X[:, free], axis=2); L['err'] = (float(np.sqrt((e ** 2).mean())), float(np.percentile(e, 99)), float(e.max())); return np.concatenate([R, T[..., None]], 3)
+    def pinned(s, L, M): q = L['pins']; return lbs(L['V'][q], L['I'][q], L['W'][q], M)
+
+    def fit(s, L, X, film=None): G, L['made'] = steady.fit(L, X, LEAN, s.cf['fit'], film, THICK); return G
 
     def lead(s, M, n):
         """n frames from the modelled pose into pose M, every joint turning about itself (blended in a straight line an arm would cut through its own sleeve and leave it knotted)."""
@@ -407,37 +376,10 @@ class Sleeves:
             X = s.fall(L, A, TR, fps, TAKES[(takes or {}).get(L['part'], 0) % len(TAKES)])[warm:]; Y = X[pre:]; Mp = Ms[pre:]; tr = TR[warm + pre:]
             if loop and pre >= loop:                                    # the cycle before and this one differ by almost nothing once it has settled: one fades into the other, and the loop closes
                 b = s.spine[0]; hp = lambda M: M[b, :, :3] @ s.rest[b][:3, 3] + M[b, :, 3]; Z = X[pre - loop:pre] + hp(Ms[pre]) - hp(Ms[pre - loop]); s.drift = float(np.abs(Z - Y[:loop]).max()); w = np.linspace(0, 1, loop, endpoint=False)[:, None, None]; Y = Y[:loop] * (1 - w) + Z * w
-            n = len(Y); at = s.above(L, Mp[:n]); ix = lambda k: (np.arange(n) + k) % n if loop else np.clip(np.arange(n) + k, 0, n - 1); Z = Y - at; Z = sum(a * Z[ix(k)] for k, a in zip(range(-2, 3), (.06, .24, .4, .24, .06))); Y = eased(Z, cf['snap'], loop) + at
-            s.deep = max(s.deep, s.mend(L, Y, Mp, tr)); Z = Y - at; Y = at + .25 * Z[ix(-1)] + .5 * Z + .25 * Z[ix(1)]; s.X[L['part']] = Y; G = s.fit(L, Y, Mp, tr, loop)
+            n = len(Y); film = steady.Film(s, L, Mp[:n], tr[:n], bool(loop)); Y, d = film.settle(Y); s.deep = max(s.deep, d); s.X[L['part']] = Y; G = s.fit(L, Y, film)
             for f in range(len(Y)):
                 for k, b in enumerate(L['ib']): out[f][b] = G[f, k]
         s.cf = keep; return out
-
-    def mend(s, L, Y, Ms, TR):
-        """A mean of two good states of the cloth is not cloth: threads back to their length, each wall on the side it fell on, out of arm and clothes."""
-        C = L['C']; h = 1 / 540; worst = 0.
-        for f, P in enumerate(Y):
-            P[L['pins']] = lbs(L['V'][L['pins']], L['I'][L['pins']], L['W'][L['pins']], Ms[f])
-            for _ in range(10):
-                C.pull(P, s.cf, h)
-                C.curtain(P, s.cf['gap'])
-                worst = s.clear(L, P[None], Ms[f:f + 1], TR[f:f + 1], 1)
-            q, _, _, far = L['by']; d = P[q] - s.by(L, Ms[f]); l = np.linalg.norm(d, axis=1) + 1e-12; P[q] -= d * np.maximum(0, 1 - far / l)[:, None]
-        return worst
-
-    def clear(s, L, Y, Ms, TR, rounds=2):
-        """After the easing over neighbouring frames: out of the arm and the clothes once more. -> how deep a point still sits."""
-        free = L['C'].w > 0; worst = 0.
-        for f in range(len(Y)):
-            P = Y[f]; M = Ms[f]; P[L['pins']] = lbs(L['V'][L['pins']], L['I'][L['pins']], L['W'][L['pins']], M)
-            for _ in range(rounds):
-                N = L['C'].normal(P)
-                for q_, i_ in (L['over'] if sharp([(M[b, :, :3] @ p + M[b, :, 3], M[c, :, :3] @ q + M[c, :, 3]) for b, p, c, q, _, _ in L['caps'][:2]]) else L['over'][1:]): b, p, c, q, _, _ = L['caps'][i_]; s.back(P, q_, N, M[b, :, :3] @ p + M[b, :, 3], M[c, :, :3] @ q + M[c, :, 3], L['caps'][i_], .03)
-                for b, p, c, q, ra, rb in L['caps']:
-                    a, e = M[b, :, :3] @ p + M[b, :, 3], M[c, :, :3] @ q + M[c, :, 3]; ab = e - a; t = np.clip((P - a) @ ab / (ab @ ab), 0, 1); d = P - a - t[:, None] * ab; l = np.linalg.norm(d, axis=1) + 1e-12; m = (l < ra + (rb - ra) * t + s.cf['pad']) & free; P[m] += d[m] * ((ra + (rb - ra) * t + s.cf['pad'] - l) / l)[m, None]
-                p, d = s.pen(P, TR[f]); dp = p + s.cf['pad'] + s.cf['gap'] * sm(np.einsum('ij,ij->i', N, d) * 2) - L['allow']; m = (dp > 0) & free; P[m] += d[m] * np.minimum(dp[m], .006)[:, None]
-            worst = max(worst, float((p - L['allow'])[free].max()))
-        return worst
 
     def local(s, out, M):
         """The solved bones as their own pose channels: {name: 4 x 4 basis} against their posed parents."""

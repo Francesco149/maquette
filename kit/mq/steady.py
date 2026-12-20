@@ -1,0 +1,148 @@
+"""The cloth of a whole clip at once, so that nothing it needs (threads of one length, two walls in order, no arm or robe through it) is put right in one frame alone.
+
+Why: the falling cloth is smooth, but repairing and fitting it frame by frame is not. Each frame found its own answer, and a sleeve changed its shape for a frame or two: up to 100 mm for a
+point, 20 mm for a patch, in an idle whose cloth moved by 5. So time is one more thread here: every point is tied to itself a frame earlier and later (as seen from the arm that carries
+it), and all the frames are solved together, sweep by sweep. The same holds for the bones that carry the cloth: each is fitted with its neighbours in time.
+Arrays are points x frames x 3."""
+import math
+import numpy as np
+
+def sm(x): x = np.clip(x, 0, 1); return x * x * (3 - 2 * x)
+def nrm(v): return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
+dot = lambda a, b: np.einsum('...i,...i->...', a, b)
+
+PACE = .006; LOOSE = .12; SWEEPS = 70; TIE = .9; REACH = .022; MOST = .007; PITS = .06; FLIP = 50.                 # how much a point may change its pace from frame to frame as seen from its arm (body heights), and the share of the arm's own change it may have on top; sweeps;
+# a bone's tie to itself in the frames beside (against its cloth); the size of a bone for that; the furthest the fit is pushed off the cloth to clear a contact; how far from the armhole the
+# cloth is kept fair; degrees a bone may turn in a frame before it counts as having changed its mind
+
+class Film:
+    """One sleeve L of the Sleeves S over the frames Ms (trunks TR), a loop or not."""
+    def __init__(s, S, L, Ms, TR, loop):
+        from scipy import sparse
+        s.L, s.C, s.cf = L, L['C'], S.cf; n = s.n = len(Ms); V = L['V']; C = s.C; i = np.arange(n); s.pv, s.nx = ((i - 1) % n, (i + 1) % n) if loop else (np.maximum(i - 1, 0), np.minimum(i + 1, n - 1)); s.loop = loop
+        s.mid = np.ones(n) if loop else ((i > 0) & (i < n - 1)) * 1.                    # a clip's first and last frame have one neighbour: nothing to compare
+        s.at = S.above(L, Ms).transpose(1, 0, 2); s.free = (C.w > 0)[:, None, None] * 1.; s.allow = L['allow'][:, None]
+        turn = lambda b, p: np.einsum('fij,j->fi', Ms[:, b, :, :3], p) + Ms[:, b, :, 3]; s.caps = [(turn(b, p), turn(c, q), ra, rb) for b, p, c, q, ra, rb in L['caps']]
+        s.pin = np.array([S.pinned(L, M) for M in Ms]).transpose(1, 0, 2); q, _, _, far = L['by']; s.byq, s.byt, s.far = q, np.array([S.by(L, M) for M in Ms]).transpose(1, 0, 2), far[:, None]
+        s.bent = s.even(np.array([S.bent([(a[f], b[f]) for a, b, _, _ in s.caps[:2]]) for f in range(n)])[None, :, None], 2)[0, :, 0]
+        z = max(len(t['R']) for t in TR); R = np.zeros((n, z) + TR[0]['R'].shape[1:]); c = np.zeros((n, z, 2)); s.nz = np.array([len(t['R']) for t in TR]); s.z0 = np.array([t['z0'] for t in TR]); s.dz = S.DZ
+        for f, t in enumerate(TR): R[f, :s.nz[f]] = t['R']; c[f, :s.nz[f]] = t['c']
+        s.R, s.c = R, c
+        hip = turn(S.spine[0], S.rest[S.spine[0]][:3, 3]); arm = np.maximum.reduce([s.acc((p - hip)[None])[0] for p in (s.caps[1][0], s.caps[1][1])]); s.cap = PACE + LOOSE * s.even(np.maximum.reduce([arm, arm[s.pv], arm[s.nx]])[None, :, None], 1)[0, :, 0]      # how fast the arm itself changes pace (elbow and wrist, against her hips)
+        def share(rows, signs, m): return sparse.coo_matrix((np.repeat(np.array(signs, float), m), (np.concatenate(rows), np.tile(np.arange(m), len(rows)))), shape=(C.n, m)).tocsr()
+        w = C.wall; A = share((w, C.tw[w]), (1, -1), len(w)); s.A = sparse.diags(1 / np.maximum(np.asarray(abs(A).sum(1)).ravel(), 1)) @ A; a, b, _ = C.fold; s.B = share((a, b, C.tw[a], C.tw[b]), (-1, 1, -1, 1), len(a))      # what pushes on which points
+        F = C.F; s.FV = sparse.coo_matrix((np.ones(F.size), (F.T.ravel(), np.tile(np.arange(len(F)), 4))), shape=(C.n, len(F))).tocsr()
+        E = C.E; G = sparse.coo_matrix((np.ones(2 * len(E)), (np.r_[E[:, 0], E[:, 1]], np.r_[E[:, 1], E[:, 0]])), shape=(C.n, C.n)).tocsr() + sparse.identity(C.n); s.near = sparse.diags(1 / np.asarray(G.sum(1)).ravel()) @ G; G = G - sparse.identity(C.n); s.ring = sparse.diags(1 / np.maximum(np.asarray(G.sum(1)).ravel(), 1)) @ G; s.pit = (1 - sm(C.along / PITS)) * (len(C.pins) > 0)
+    def by(s, A, X): return (A @ X.reshape(len(X), -1)).reshape(A.shape[0], *X.shape[1:])
+    def normal(s, P): F = s.C.F; return nrm(s.by(s.FV, np.cross(P[F[:, 2]] - P[F[:, 0]], P[F[:, 3]] - P[F[:, 1]])))
+    def acc(s, Z): return np.linalg.norm(Z[:, s.nx] - 2 * Z + Z[:, s.pv], axis=-1) * s.mid
+    def even(s, X, k=1):
+        """A push felt a frame earlier and later."""
+        for _ in range(k): X = .25 * X[:, s.pv] + .5 * X + .25 * X[:, s.nx]
+        return X
+
+    def pull(s, P, h=1 / 540):
+        """Threads back to their length (as Cloth.pull, every frame at once)."""
+        for bs, soft in s.C.sets:
+            al = (s.cf[soft] if soft else 0.) / (h * h)
+            for a, b, l0, wa, wb, w in bs:
+                d = P[b] - P[a]; l = np.sqrt(dot(d, d)) + 1e-12; l0 = l0[:, None]; c = (l - l0) / (w + al)[:, None]
+                if soft == 'bend': lo = s.cf['crease'] * l0; c = np.where(l < lo, np.minimum(c, (l - lo) / w[:, None]), c)
+                g = d * (c / l)[..., None]; P[a] += g * wa[:, None, None]; P[b] -= g * wb[:, None, None]
+
+    def curtain(s, P, gap, most=.004):
+        """The two walls in order (as Cloth.curtain)."""
+        C = s.C; v, tw = C.wall, C.tw; M = (P + P[tw]) / 2
+        if len(v):
+            n = s.normal(M)[v]; d = P[v] - P[tw[v]]; h = dot(d, n); th = C.thick[:, None]; lo = np.minimum(gap, .85 * th); hi = 1.7 * th + .012; e = np.maximum(0, lo - h) - np.maximum(0, h - hi) * .3; t = d - h[..., None] * n
+            P += s.by(s.A, n * (np.clip(e, -most, most) * .5)[..., None] - t * .06) * s.free
+        a, b, l0 = C.fold
+        if len(a):
+            d = M[b] - M[a]; l = np.linalg.norm(d, axis=-1) + 1e-12; e = np.clip(.8 * l0[:, None] - l, 0, most); k = s.by(abs(s.B), (e > 0)[..., None] * 1.); P += s.by(s.B, d * (e / l * .5)[..., None]) / np.maximum(k, 1) * s.free
+
+    def pen(s, P):
+        """How deep in the trunk, and the level way out (as Sleeves.pen)."""
+        DZ, NTH = s.dz, s.R.shape[2]; f = np.arange(s.n)[None]; k = np.clip((P[..., 2] - s.z0) / DZ, 0, s.nz - 1.001); i = k.astype(int); a = k - i; i1 = np.minimum(i + 1, s.nz - 1); c = s.c[f, i] * (1 - a[..., None]) + s.c[f, i1] * a[..., None]
+        d = P[..., :2] - c; r = np.hypot(d[..., 0], d[..., 1]); t = np.arctan2(d[..., 1], d[..., 0]) / (2 * math.pi) * NTH; j = np.floor(t).astype(int); b = t - j; j0, j1 = j % NTH, (j + 1) % NTH
+        Rr = (s.R[f, i, j0] * (1 - b) + s.R[f, i, j1] * b) * (1 - a) + (s.R[f, i1, j0] * (1 - b) + s.R[f, i1, j1] * b) * a; out = P[..., 2] < s.z0 - DZ
+        return np.where(out, -1., Rr - r), np.concatenate([d / np.maximum(r, 1e-6)[..., None], np.zeros(d.shape[:2] + (1,))], 2)
+
+    def clear(s, P, most=.006):
+        """Off the arm, the hand and her clothes; on the side of the arm it belongs to. Every push is felt in the frames beside. -> how deep a point still sat in her clothes"""
+        N = s.normal(P); D = np.zeros_like(P); L = s.L; lost = np.zeros(P.shape[:2])
+        for q, i in L['over']:                                             # cloth over the forearm, or over a bent elbow, that has slipped through it: back the way its outside points
+            if not len(q): continue
+            a, b, ra, rb = s.caps[i]; ab = b - a; X = P[q]; t = np.clip(dot(X - a, ab) / dot(ab, ab), 0, 1); c = a + t[..., None] * ab; ax = nrm(ab); n = N[q]; n = n - dot(n, ax)[..., None] * ax; ln = np.linalg.norm(n, axis=-1); n = n / np.maximum(ln, 1e-9)[..., None]
+            h = dot(X - c, n); r = ra + (rb - ra) * t + s.cf['pad']; side = np.linalg.norm(X - c - h[..., None] * n, axis=-1); w = sm((ln - .35) / .3) * sm((r - side) / .006) * (s.bent if i == 0 else 1.); lost[q] = np.maximum(lost[q], np.where(h < 0, w, 0)); D[q] += n * (np.where(h < 0, np.clip(np.sqrt(np.maximum(r * r - side * side, 0)) - h, 0, most), 0) * w)[..., None]
+        P += s.even(D) * s.free; D = np.zeros_like(P)
+        for a, b, ra, rb in s.caps:
+            ab = b - a; t = np.clip(dot(P - a, ab) / dot(ab, ab), 0, 1); d = P - a - t[..., None] * ab; l = np.linalg.norm(d, axis=-1) + 1e-12; e = np.maximum(0, ra + (rb - ra) * t + s.cf['pad'] - l) * (1 - np.minimum(1, lost * 2)); P += d * (e / l)[..., None] * s.free
+        p, d = s.pen(P); dp = p + s.cf['pad'] + s.cf['gap'] * sm(dot(N, d) * 2) - s.allow; P += d * np.clip(dp, 0, most)[..., None] * s.free; P[s.L['pins']] = s.pin
+        return float(np.maximum(0, p - s.allow)[(s.C.w > 0) & ((s.C.along > PITS) | (len(s.C.pins) == 0))].max(initial=0.))      # (in the armpit there is never room, and nobody looks)
+
+    def fair(s, P, k=.6):
+        """Cloth crushed past what cloth does (a face turned over against its neighbours: its lining would show) is drawn toward the points round it; so is, always, the cloth right by the armhole: a sleeve
+        is cut for an arm held out, and under a lowered one there is more of it than room."""
+        F = s.C.F; n = nrm(np.cross(P[F[:, 2]] - P[F[:, 0]], P[F[:, 3]] - P[F[:, 1]])); N = s.normal(P); c = np.min([dot(n, N[F[:, j]]) for j in range(4)], 0); w = np.minimum(1, s.near @ np.minimum(1, s.FV @ sm((.45 - c) / .5)) * 1.5)
+        w = np.maximum(s.even(w[..., None])[..., 0], s.pit[:, None] * .8); P += (k * w)[..., None] * (s.by(s.ring, P) - P) * s.free
+
+    def seam(s, P): d = P[s.byq] - s.byt; l = np.linalg.norm(d, axis=-1) + 1e-12; P[s.byq] -= d * np.maximum(0, 1 - s.far / l)[..., None]
+
+    def time(s, P, k=.7):
+        """The thread through time: where a point changes its pace by more than it may, it and the cloth round it move toward the mean of the frames beside."""
+        Z = P - s.at; a = s.acc(Z) / s.cap; a = np.maximum.reduce([a, a[:, s.pv], a[:, s.nx]]); w = s.near @ (s.near @ sm(a - .8)); w = np.maximum(w, sm(a - 1)) * s.mid; Z += (k * w)[..., None] * ((Z[:, s.pv] + Z + Z[:, s.nx]) / 3 - Z)
+        if not s.loop and s.n > 3:
+            for e, i, j in ((0, 1, 2), (-1, -2, -3)): Z[:, e] += (k * w[:, i])[:, None] * (2 * Z[:, i] - Z[:, j] - Z[:, e])      # the ends have one neighbour: on from the two frames beside
+        P[:] = Z + s.at; P[s.L['pins']] = s.pin
+
+    def settle(s, X, sweeps=SWEEPS):
+        """X: frames x points x 3, the cloth as it fell. -> the same, steady and in order."""
+        P = X.transpose(1, 0, 2).copy(); P[s.L['pins']] = s.pin; P = s.even(P - s.at, 2) + s.at; deep = 0.
+        for i in range(sweeps): s.pull(P); s.fair(P); s.curtain(P, s.cf['gap']); s.seam(P); deep = s.clear(P); s.time(P); s.time(P) if i > sweeps - 6 else None
+        return P.transpose(1, 0, 2), deep
+
+def fit(L, X, lean, sweeps, film=None, thick=0., rounds=8, tie=TIE):
+    """Bones that carry the cloth X (frames x points x 3): weighted Procrustes, each bone in turn on what the others leave over; with a film (a clip, not single poses) tied to itself in the
+    frames beside. The open edge counts more, it is what one sees. Each point counts twice, the second a little way in along the normal: so the bones carry the cloth's direction too, and its
+    lining stays on its own side. Then what the bones made of it is put right where it touches and fitted again. -> (frames x bones x 3 x 4, the cloth as they carry it)"""
+    C = L['C']; w, free, n, V = L['w'], L['free'], len(X), L['V']; K = w.shape[1]; m = len(free); R = np.zeros((n, K, 3, 3)); T = np.zeros((n, K, 3)); P = X.transpose(1, 0, 2); both = lambda P, N: np.concatenate([P[free], P[free] - N[free] * lean])
+    V_, w_ = both(V, C.normal(V)), np.vstack([w[free]] * 2); imp = np.r_[L['imp'][free], .6 * L['imp'][free]]; idx = [np.flatnonzero(w_[:, k] > 1e-4) for k in range(K)]
+    if film: H = np.array([w_[i, k] @ V_[i] / w_[i, k].sum() + REACH * e for k, i in enumerate(idx) for e in np.vstack([np.eye(3), -np.eye(3)])]).reshape(K, 6, 3); at = np.array([film.at[free][i[i < m]].mean(0) for i in idx])      # each bone as six points round its middle, seen from its arm
+    def solve(k, Y, ww, p, tie):                                         # Y: points x frames x 3
+        if tie and film: g = np.einsum('fij,hj->hfi', R[:, k], H[k]) + T[:, k] - at[k]; Y = np.concatenate([Y, .5 * (g[:, film.pv] + g[:, film.nx]) + at[k]]); p = np.vstack([p, H[k]]); ww = np.r_[ww, np.full(6, tie * ww.sum() / 6)]
+        S_ = ww.sum(); pc = ww @ p / S_; yc = np.einsum('v,vfi->fi', ww, Y) / S_; U, _, Vt = np.linalg.svd(np.einsum('v,vfi,vj->fij', ww, Y - yc, p - pc)); d = np.sign(np.linalg.det(U @ Vt)); U[:, :, 2] *= d[:, None]; r = U @ Vt; R[:, k] = r; T[:, k] = yc - np.einsum('fij,j->fi', r, pc)
+    def carry(k, Q):
+        """Two answers fit a folded patch about as well, half a turn apart, and frames on their own do not agree on one: where a bone turns by more than FLIP in a frame, it is handed on from the frame that fits best,
+        both ways, each frame starting from its neighbour's answer. (Easing cannot mend it: it only squeezes the turn into fewer frames.)"""
+        r = R[:, k]; nb = np.arange(n) if film.loop else np.arange(1, n); turn = np.degrees(np.arccos(np.clip((np.einsum('fij,fij->f', r[nb], r[nb - 1]) - 1) / 2, -1, 1)))
+        if turn.max(initial=0.) < FLIP: return
+        i = idx[k]; ww = w_[i, k] * imp[i]; p = V_[i]; Y = Q[i]; left = np.einsum('v,vf->f', ww, np.linalg.norm(np.einsum('fij,vj->vfi', r, p) + T[:, k] - Y, axis=2)); f0 = int(left.argmin()); pp = np.vstack([p, H[k]]); w2 = np.r_[ww, np.full(6, 2. * ww.sum() / 6)]; S_ = w2.sum(); pc = w2 @ pp / S_
+        for step, count in ((1, n // 2 if film.loop else n - 1 - f0), (-1, (n - 1) // 2 if film.loop else f0)):
+            f = f0
+            for _ in range(count):
+                g = f; f = (f + step) % n; y = np.vstack([Y[:, f], H[k] @ R[g, k].T + T[g, k] - at[k][g] + at[k][f]]); yc = w2 @ y / S_; U, _, Vt = np.linalg.svd((y - yc).T @ (w2[:, None] * (pp - pc))); U[:, 2] *= np.sign(np.linalg.det(U @ Vt)); R[f, k] = U @ Vt; T[f, k] = yc - R[f, k] @ pc
+    part = lambda k, i: (np.einsum('fij,vj->vfi', R[:, k], V_[i]) + T[:, k]) * w_[i, k][:, None, None]
+    def sweep(Q, A, count, firm=0.):
+        for c in range(count):                                            # firm: at first the tie rules, so a bone with two good answers takes the same one in every frame
+            for k in range(K): i = idx[k]; wk = w_[i, k]; own = part(k, i); solve(k, (Q[i] - A[i] + own) / wk[:, None, None], wk ** 2 * imp[i], V_[i], tie * (1 + firm * (1 - c / count) ** 2)); A[i] += part(k, i) - own
+        return A
+    Q = both(P, np.stack([C.normal(x) for x in X], 1)); [solve(k, Q[i], w_[i, k] * imp[i], V_[i], 0) for k, i in enumerate(idx)]; [carry(k, Q) for k in range(K) if film and n > 2]; A = np.zeros_like(Q)
+    for k, i in enumerate(idx): A[i] += part(k, i)
+    A = sweep(Q, A, sweeps, 12.); Y = P.copy()
+    more = np.zeros_like(Q[:m])
+    for _ in range(rounds if film else 0):
+        Y[free] = A[:m]; Z = Y.copy(); film.curtain(Z, 2 * thick + .0025); film.clear(Z); d = film.even(Z - Y)[free]
+        if np.abs(d).max() < 5e-4: break
+        more += d * 1.3; l = np.linalg.norm(more, axis=2, keepdims=True); more *= np.minimum(1, MOST / np.maximum(l, 1e-9)); A = sweep(Q + np.concatenate([more, more]), A, 3)      # never more than so much in all: pushed on and on by what it cannot obey, a bone turns over
+    Y[free] = A[:m]; e = np.linalg.norm(A[:m] - P[free], axis=2); L['err'] = (float(np.sqrt((e ** 2).mean())), float(np.percentile(e, 99)), float(e.max())); return np.concatenate([R, T[..., None]], 3), Y.transpose(1, 0, 2)
+
+def ease(D, out, loop, pace=.045, sweeps=60):
+    """Hanging bones over a whole clip. D: frames x bones x 3, where each points; out (a skirt's columns, as seen from the hips): bones x 3, its way out. A foot that passes under the hips turns a column's aim round in one
+    frame; so each opens a frame early and closes a frame late for what comes through (the furthest out of the three), then no bone changes its pace by more than `pace` (radians a frame)."""
+    n = len(D); i = np.arange(n); pv, nx = ((i - 1) % n, (i + 1) % n) if loop else (np.maximum(i - 1, 0), np.minimum(i + 1, n - 1)); three = np.stack([D[pv], D, D[nx]])
+    if out is not None: k = np.einsum('sfbi,bi->sfb', three, out).argmax(0); D = np.take_along_axis(three, k[None, ..., None], 0)[0]; D = nrm(D[pv] + 2 * D + D[nx])
+    for _ in range(sweeps):
+        a = np.linalg.norm(D[nx] - 2 * D + D[pv], axis=2) / pace * (1. if loop else ((i > 0) & (i < n - 1))[:, None]); a = np.maximum.reduce([a, a[pv], a[nx]]); w = sm(a - .6)
+        if w.max() < .02: break
+        D = nrm(D + (.7 * w)[..., None] * ((D[pv] + D + D[nx]) / 3 - D))
+    return D

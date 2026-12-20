@@ -57,6 +57,7 @@ def follow(arm, margin=1.6, drape=.75):
     pts = pts[:2] + [(p, arm.pose.bones['leftUpperLeg'].bone.length * .21) for p in pts[2:]]
     shins = [((M @ P[sd + 'LowerLeg'].head).lerp(M @ P[sd + 'LowerLeg'].tail, t), P[sd + 'LowerLeg'].bone.length * r) for sd in ('left', 'right') for t, r in ((.35, .17), (.65, .15))]
     feet = [(M @ P[sd + 'Foot'].head, P[sd + 'Foot'].bone.length * .3) for sd in ('left', 'right')]
+    feet += [((M @ P[sd + 'Foot'].head) * 1.75 - (M @ P[sd + 'Foot'].tail) * .75, P[sd + 'Foot'].bone.length * .22) for sd in ('left', 'right')]      # and the heel (a sandal's reaches further than a foot's): it swings up behind as the toes push off
     cy = (M @ P['hips'].head).y; ctr = M @ P['hips'].head
     def aim(b, targets, rest_w):
         pb = P[b]; h = M @ pb.head; r = rest_dir(arm, b); cur = world_dir(arm, b); th = 2 * math.pi * int(b[5:].split('.')[0]) / N
