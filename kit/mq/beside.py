@@ -17,10 +17,10 @@ for V in J['views']:
     if V['name'] not in S['views']: continue
     a, e = math.radians(V['az']), math.radians(V['el']); d = Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e))); r = Vector((math.cos(a), math.sin(a), 0)); u = d.cross(r); c = Vector(V['center']); W, H = V['size']
     for f in S['frames']:
-        sc.frame_set(min(f + 1, int(sc.frame_end))); bpy.context.view_layer.update(); w = S['what']
+        sc.frame_set(min(f + 1, int(bpy.data.actions[clip].frame_range[1]))); bpy.context.view_layer.update(); w = S['what']
         if w == 'body': C, wide, size = c, max(W, H) / V['px'], (W * S['size'] // H, S['size'])
         else:
             b = {'handL': 'leftHand', 'handR': 'rightHand', 'face': 'head'}.get(w, w); p = arm.matrix_world @ (P[b].head.lerp(P[b].tail, 1.05 if 'Hand' in b else .34 if b == 'head' else .5)); q = p - c; C = c + r * q.dot(r) + u * q.dot(u); wide, size = S['wide'], (S['size'], S['size'])
-            R.setdefault(V['name'], {})[f] = [W / 2 + q.dot(r) * V['px'], H / 2 - q.dot(u) * V['px']]
+            on = lambda x: [W / 2 + (x - c).dot(r) * V['px'], H / 2 - (x - c).dot(u) * V['px']]; R.setdefault(V['name'], {})[f] = on(p) + (on(arm.matrix_world @ P[b.replace('Hand', 'LowerArm')].head) + on(arm.matrix_world @ P[b].head) if 'Hand' in b else [])      # and her forearm, elbow to wrist
         shots.camera([V['az'], V['el']], 100, [*C, wide]); sc.render.resolution_x, sc.render.resolution_y = size; sc.render.filepath = f"{out}/{V['name']}_{f:04d}.png"; bpy.ops.render.render(write_still=True)
 json.dump(R, open(out + '/where.json', 'w')); sys.stdout.flush(); os._exit(0)
