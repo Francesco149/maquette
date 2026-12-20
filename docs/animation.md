@@ -1,11 +1,12 @@
 # Rig and animation: work in progress
 
-The model is the finished part of this project. Rig and animation run and come out clean: nothing snaps or flickers. They are not yet as natural as what a good animator makes. This page says what is there, what is weak, and where help is welcome.
+The model is the finished part of this project. Rig and animation run and come out clean: nothing snaps or flickers. Natural is harder than clean: there the kit now copies instead of inventing, from a small library of clips by a professional animator and from films of her made by a video model. This page says what is there, what is weak, and where help is welcome.
 
 ## What is there
 
 - **A rig by code**, no AI: a humanoid skeleton with VRM bone names and three bones a finger, helper bones that keep elbows and knees from collapsing, chains for hair and skirt, bones spread over wide sleeves, weights by kind of part.
 - **Clips as source files** (`clips/*.py`): angles in named channels (`armL.out`, `elbowR`, `hips.turn`), feet that are planted by plan and solved, layers on top. Five ready moves that fit themselves to her legs, skirt and sleeves: idle, walk, march, jump, greet.
+- **A library** of 38 clips by a professional animator (CC0), that plays on any body the kit rigs, and a measured description of what each action looks like. See below.
 - **Checks**: feet that slide or sink, skin through cloth, cloth through cloth, joints that pop, edges that stretch, sleeves that do not hang, jerk, or let one look through them; and
   whatever changes for a frame or two and back.
 - **Cloth baked into bones**: hair, skirt and sleeves are simulated while the clip is made and stored as ordinary bone keys. `anim.glb` plays anywhere; there is no simulation at run time.
@@ -13,7 +14,9 @@ The model is the finished part of this project. Rig and animation run and come o
 
 ## What is weak
 
-- **The motion is hand-written**: clean poses, less life between them than a good animator gives. Idle and walk are now in a professional's proportions; march, jump and greet are not measured that way yet.
+- **The five ready moves are hand-written**: clean poses, less life between them than a good animator gives. Prefer the library, or a film of her.
+- **The library is small and half of it athletic.** Running, sitting and throwing need a short skirt or trousers. A floor-length one only walks, talks and gestures.
+- **Films are keyed by the agent**, not fitted by themselves: the hands are measured, but which way a palm faces, the trunk and the face are read from pictures.
 - Clips made by separate agents can end in slightly different resting poses: blend between them.
 - About 140 bones with hair and two wide sleeves (24 a sleeve); some game engines want fewer: `RIG = dict(cloth=dict(bones=16))` carries the cloth less closely.
 - Hanging hair gives way to an arm in its sleeve, but the two are not simulated together: tips can still touch a sleeve that flies.
@@ -59,18 +62,35 @@ A sheet of twelve frames cannot show a fault that lasts one, and an agent that l
 It fails the check, names the frames, and draws `out/look_flicker_CLIP.jpg`: the worst moments, five frames in a row each, close to, the place ringed. `out/look_time_CLIP.jpg` is time as a picture: the same strip of
 pixels through head, hands and feet, frame after frame, side by side; a part that snaps is a step. `./mq.sh watch CLIP close START END` shows any stretch frame by frame from near.
 
-## What helps now: bring your own motion
+## Teaching an agent what an action looks like
 
-An agent copies good motion far better than it invents it. If you have an animation library you may use (Mixamo, motion capture, a pack you bought), give it one:
+An agent knows the words "she waves" and the poses that belong to them, and little of what lies between. Asked to key from nothing it makes every joint move all the time. Measured against a professional that is the difference one feels: in a
+professional gesture the hands are nearly still for 60 to 70% of the time and the head for 55 to 75%, with one to three moves each; in our hand-written greeting the waving hand rested for 11%. Three things help, in this order.
+
+**1. Play what a person has already acted.** `kit/library/` holds 38 clips by Quaternius (CC0): standing, talking, nodding, giving, working, walks, a jog, jumps, sitting. They are stored without a body: directions of limbs, the trunk's turns, feet in leg lengths,
+when each foot is down. `moves.play('talk', 'idle_talking')` puts one on her: her own stance and proportions, feet planted and solved, hands kept out of her clothes by slow corrections over the whole clip, steps no longer than her skirt
+allows, her cloth and hair, and the same checks as for any clip. What you key on top is added to it.
+
+**2. Read what an action is.** `./mq.sh study CLIP` draws a clip as twelve moments from three sides with the speed of hands, head and hips, and gives its sizes and rests as numbers. `kit/ACTIONS.md` holds the result for twenty kinds of
+action: how far, how fast, what leads, what stays still, and what her clothes allow. Every clip you bake is measured the same way, so the agent reads how much hers fidgets.
+
+**3. Let her act it out.** For what no library has, `./mq.sh film-make giggle "she hears something funny ..."` renders her, as rigged, and has an image-to-video model act from that picture. Such models are poor at bodies and very good at acting:
+beats, weight, what the face does when. Because the camera, her body and her first pose are known, the film can be read back by colour alone into where her hands are, when they move, when they rest, as keys in her own measures. The agent
+keys from it and compares: `./mq.sh film-beside` lays its clip under the film, same camera, same moments. The film itself is never the result: its hands melt and its arms grow. The idea is AnimaMimic's ([arXiv 2512.14133](https://arxiv.org/abs/2512.14133)), with
+an agent in the place of the optimiser.
+
+## Bring your own motion
+
+If you have an animation library you may use (Mixamo, motion capture, a pack you bought), it joins ours:
 
 ```sh
 ./maquette motion walk_cute.fbx --out runs/LABEL/motion        # glb, gltf, vrm, fbx, bvh, blend
 ```
 
-It draws twelve frames from three sides and writes the clip out in the kit's own channels: ranges, which part leads and which follows, when each foot is down, the poses as numbers. The agent keys from that: timing, spacing and poses of the
-reference, fitted to her body. Skeletons with VRM, Mixamo, Unreal, 3ds Max Biped or common BVH names are known; `--map upperArmL=Bone_017` names the rest. Your files stay on your machine and out of git; mind their licence for what you publish.
+It draws twelve frames from three sides, writes ranges, timing and poses as numbers, and stores the clip in the library's form, so `moves.play` finds it by name. Skeletons with VRM, Mixamo, Unreal, 3ds Max Biped or common BVH names are known;
+`--map upperArmL=Bone_017` names the rest. Your files stay on your machine and out of git; mind their licence for what you publish.
 
 ## Suggestions welcome
 
-Open an issue if you know this craft, or have tried something: retargeting a library clip onto a three-head-tall body without sliding feet; a motion model whose output survives chibi proportions; the same cloth at run time instead of baked;
-what makes a two-second idle feel alive. A clip that looks right beats an argument.
+Open an issue if you know this craft, or have tried something: free clips worth adding, above all small everyday gestures; fitting the rig to a film by itself; a motion model whose output survives chibi proportions; the same cloth at run time
+instead of baked; what makes a two-second idle feel alive. A clip that looks right beats an argument.

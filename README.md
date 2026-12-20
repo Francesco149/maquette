@@ -45,10 +45,10 @@ git clone https://github.com/Francesco149/maquette && cd maquette
 | Modelling a chibi from a turnaround | works: two characters finished so far |
 | Full-size figures | the kit has the proportions, nobody has made one |
 | Starting a second character from a finished one | works, speed not measured |
-| **Rig and animation** | **work in progress.** The ready moves are clean (nothing snaps, cloth included, each joint as steady as in professional clips) but not as natural as a good animator's. Next: a library of good motion to study and to fit to any body |
+| **Rig and animation** | **work in progress.** The ready moves are clean (nothing snaps, cloth included, each joint as steady as in professional clips) but the hand-written ones are not as natural as a good animator's. So the agent now starts from a library of clips made by a person, fitted to her body, or lets a video model act an action out on her and keys from that |
 
-For animation we recommend **bringing your own library as reference**: `./maquette motion clip.fbx` turns a clip into poses and timing the agent can key from. We are looking for a better way, and
-[suggestions are very welcome](https://github.com/Francesco149/maquette/issues). Where it stands: [docs/animation.md](docs/animation.md).
+Have an animation library you may use? Bring it: `./maquette motion clip.fbx` adds a clip to the kit's own 38 (by [Quaternius](https://quaternius.com), CC0). How an agent learns what an action looks like, what is weak, and where
+[suggestions are welcome](https://github.com/Francesco149/maquette/issues): [docs/animation.md](docs/animation.md).
 
 ## How it works, in short
 
@@ -59,5 +59,5 @@ Agents started in the background run shell commands without asking you each time
 
 ## Licence
 
-The code is [MIT](LICENSE). What you make with it is yours. Kaede, the character in the film, with her drawing, pictures and film, is not part of the licence. The page's fonts are under the [OFL](site/fonts/OFL.txt).
+The code is [MIT](LICENSE). What you make with it is yours. Kaede, the character in the film, with her drawing, pictures and film, is not part of the licence. The clips in [`kit/library`](kit/library/README.md) were made by [Quaternius](https://quaternius.com) and are CC0. The page's fonts are under the [OFL](site/fonts/OFL.txt).
 Not affiliated with OpenAI, Google, Microsoft, Anthropic or the Blender Foundation.

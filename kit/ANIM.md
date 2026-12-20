@@ -21,6 +21,7 @@ Every call re-reads your whole context: at 120k tokens that is 25 seconds before
 
 | Command | What |
 |---|---|
+| `./mq.sh study [CLIP ...]` | the library; or a clip as one picture (twelve moments, three views, speed over time) and its sizes |
 | `./mq.sh anim CLIP --fast` | 20 s (a minute or two with wide sleeves): bake the clip and run every check; prints FAIL lines with frames, and notes |
 | `./mq.sh anim CLIP` | 1 min: the same, and the pictures: `out/look_anim_CLIP.jpg` (12 frames; 3/4, front, side, then close up from both sides and dead ahead: look at the sleeves and hands there), `out/look_trail_CLIP.jpg` (paths), `out/look_worst_CLIP.jpg`, `out/anim/CLIP.mp4`, `CLIP_close.mp4` |
 | (both) | `out/look_flicker_CLIP.jpg`: the moments where cloth, hair or a patch of colour changes most from one frame to the next: five frames in a row each, close to, the place ringed (red: a fault), then the middle three over each other in red, green and blue (a broad fringe is a jump). **Look at it every time**: a flicker of one frame is the first thing a player sees and on no other sheet. `out/look_time_CLIP.jpg`: time as a picture, a strip of pixels through head, hands and feet frame after frame with their speed under it: what snaps is a step and a red bar; good motion is even humps |
@@ -34,7 +35,32 @@ Every call re-reads your whole context: at 120k tokens that is 25 seconds before
 
 World frame: height 1, feet at z = 0, she faces -Y, +X is her left. Frames at 30 per second. Do not edit `mq/`.
 
-## Start from a ready move
+## Start from motion made by people
+
+`moves.play` puts a clip of the library on her: somebody's acting, her body, her legs and clothes. **This comes first; key from nothing only what the library does not have.** `ACTIONS.md` says what each action looks like and which clips show it (read the general part and your action's line).
+```python
+c = moves.play('talk', 'idle_talking')        # ./mq.sh study: what there is; ./mq.sh study idle_talking: what it looks like and its numbers; your own clips: motion/ (./maquette motion FILE CLIP --out motion)
+c = moves.play('nod', 'yes', speed=.9, amount=1.2, mirror=True, carriage=.85, happy=.3)   # time; larger about its mean; the other hand; how far she holds herself as herself
+c.key(20, {'head.side': 4}).key(40, {'head.side': 0})        # every channel keyed on it is an offset on top of the clip; hand_ik, the face, layers, cloth and checks as always
+```
+Make it hers with few, large decisions: the carriage, the tempo, how big, one pose held longer, the face. Do not re-key what the clip already does well.
+
+## Or let her act it out first
+
+What the library does not have is not invented frame by frame: see it on her, then key it. A video model is given her own first frame, so body, clothes and camera are known, and `film.py` measures what she does.
+```sh
+./mq.sh film-make wave "She sees a friend, smiles, lifts one hand beside her head, palm to the viewer, and waves slowly, the other hand resting at her belt"
+                             # out/film/wave.jpg: twenty moments, and every frame of the quickest second; wave.md: when each hand moves and rests, and keys ready to paste. No MQ_VIDEO set: it says how to make the film yourself
+./mq.sh film FILE wave       # reads a film you have (it must start at out/film/start.png: ./mq.sh film-start)
+./mq.sh film-beside CLIP wave   # your clip under the film, same camera, same moments: the test
+```
+- Ask for **one** action, with its reason ("she sees a friend"), which hand, what the other does. Look at the film first: a hand with six fingers is fine, an action you do not believe is not; make another.
+- Read the beats and write them in the docstring, then: `moves.settle` at both ends, `moves.follow`, the keys from the `.md` on both wrists (`hand_ik`), the arms' angles for which way elbows and palms face (try eight at once: `./mq.sh lab`), then trunk and head, then the face.
+- Arms trail their keys by 2 or 3 frames (`follow`): key them that much before the film's frame. The film measures from where her chest *was*: when you shift her body, take that off the hands.
+- **Keep its rests.** Between two beats the same pose twice, nothing in between but breath. What the film wobbles, you hold.
+- Then the checks, as for any clip. The film knows nothing of her rig: where a check and the film disagree, the check wins.
+
+## Or from a ready move
 
 ```python
 c = moves.walk('walk', step=.62, bounce=1.2, sway=.8, swing=1.1, out=27)   # idle, walk, march, jump, greet; the parameters are in mq/moves.py (read that one function, not the file)
@@ -88,8 +114,8 @@ share the world frame) toward one bone; `smooth` blurs a part's weights. Run `./
 
 - **Sizes, measured on 37 clips of a professional chibi** (thousandths of her height): an **idle** is one slow even wave of 2 to 5 s: hips 3-5, head 1-4, hands 4-9, chest 2-3 deg; hair and cloth move most (12-28). A hand at rest stays at
   rest. A calm **walk**: 1.1-1.3 s for two steps, feet 220-300 fore and aft, pelvis 15-18 deg against the chest, hips up and down 20, the **head nearly still** (2-4 deg). Big arcs (200-400) belong to reactions, greetings, jumps.
-- **Timing.** Run 14-18 frames. A blink every 60-100 frames (3-4 frames shut). Jump: anticipation 6-10 frames (deep squash), launch 2-3, air 10-20, landing squash 3-5 deeper than you think, settle with an overshoot 6-10. Emotes: a hold of
-  4-8 frames on the strongest pose, never longer without a moving hold (keep 1-2 deg drift).
+- **Timing.** Run 14-18 frames. A blink every 60-100 frames (3-4 frames shut). Jump: anticipation 6-10 frames (deep squash), launch 2-3, air 10-20, landing squash 3-5 deeper than you think, settle with an overshoot 6-10. Emotes: go there, **stay**, come back;
+  hands and head rest for more than half of a gesture (breath and cloth keep it alive).
 - **Nothing is sudden.** No part of her gets anywhere in fewer than 4-5 frames, and what rests does not twitch: the check holds every bone to what a professional clip does (`twitch`, under 3). Keys are rounded by about a frame for you.
 - **Overlap and follow-through.** Nothing starts or stops together. Hips lead, chest 1 frame later, head 2-3, arms 1-3,
   hair and sleeves by the springs. Use `drag` and keys offset by a frame or two. A body part that arrives overshoots and

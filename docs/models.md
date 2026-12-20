@@ -46,3 +46,14 @@ MQ_IMAGE='my-image-tool --prompt {prompt} --aspect {aspect} --image {images} --o
 ```
 
 Whatever drew it: look at the turnaround hard before going on. The model can only be as consistent as the pictures it is measured from, and `./maquette task` refuses views that disagree.
+
+## Acting out a new clip (optional)
+
+For an action the library does not have, the kit can let a video model act it out on a render of her, and reads the film back as timing and keys (`./mq.sh film-make`, [animation](animation.md)). Any **image-to-video** model will do that keeps
+the first frame, a still camera and five seconds; we used Wan 2.2 on our own graphics card, about six minutes a film. `MQ_VIDEO` in `config.env` is its command: `{image}` is her first frame, `{prompt}` the action, `{out}` the film to write.
+
+```sh
+MQ_VIDEO='my-video-tool --image {image} --prompt {prompt} --seconds 5 --out {out}'
+```
+
+Without it the kit says which picture and which text to use, and you make the film wherever you like.
