@@ -1,18 +1,22 @@
 """Her first frame for a film, from three cameras at once (./mq.sh film-start [CLIP]): from the front, from her side, and her face close to, one picture, how she stands at the start of CLIP (default idle).
   blender -b --disable-autoexec out/anim/CLIP.blend -P mq/still.py -- WORKSPACE CLIP     ->  out/film/view_*.png (start.png is put together from them), out/film/cams.json
+Without a rig (out/model.blend, ./mq.sh film-look) she stands as she was built.
 An image-to-video model given this picture keeps the three in step: they are the same body at the same moment, and it goes on treating them so, whatever the text says. From the first frame on every pixel is a known point of her (filmpts.py)."""
 import bpy, sys, os, json
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
 from mq import shots
-A = sys.argv[sys.argv.index('--') + 1:]; OUT = os.path.abspath(A[0]) + '/out/film'; clip = A[1]; os.makedirs(OUT, exist_ok=True); sc = bpy.context.scene; arm = bpy.data.objects['rig']; P = arm.pose.bones
+A = sys.argv[sys.argv.index('--') + 1:]; OUT = os.path.abspath(A[0]) + '/out/' + (A[2] if len(A) > 2 else 'film'); clip = A[1]; os.makedirs(OUT, exist_ok=True); sc = bpy.context.scene; arm = bpy.data.objects.get('rig'); P = arm.pose.bones if arm else None
 VIEWS = [('front', 20, 5, 480, 896), ('side', 90, 5, 480, 896), ('face', 12, 2, 640, 896)]
-for ad, suf in [(arm.animation_data, '')] + [(o.data.shape_keys.animation_data, '_' + o.name) for o in bpy.data.objects if o.type == 'MESH' and o.data.shape_keys and o.data.shape_keys.animation_data]:
+for ad, suf in [] if not arm else [(arm.animation_data, '')] + [(o.data.shape_keys.animation_data, '_' + o.name) for o in bpy.data.objects if o.type == 'MESH' and o.data.shape_keys and o.data.shape_keys.animation_data]:
     for t in ad.nla_tracks: t.mute = True
     ad.action = bpy.data.actions.get(clip + suf)
 for o in bpy.data.objects:
     if o.type == 'MESH' and (o.get('face_mode') == 'swap' or o.name == 'mq_ground'): o.hide_render = True
 shots.mode('tex'); sc.render.film_transparent = False; sc.world = sc.world or bpy.data.worlds.new('w'); sc.world.color = (.62, .68, .72); sc.frame_set(2); sc.frame_set(1); bpy.context.view_layer.update()
-h = P['hips'].head.copy(); hd = (P['head'].head + P['head'].tail) / 2; r = (P['head'].tail - P['head'].head).length / 2; J = dict(clip=clip, views=[]); x = 0
+from mathutils import Vector
+if arm: h = P['hips'].head.copy(); hd = (P['head'].head + P['head'].tail) / 2; r = (P['head'].tail - P['head'].head).length / 2
+else: f = bpy.data.objects['face']; chin = min((f.matrix_world @ v.co).z for v in f.data.vertices); r = (1 - chin) / 2; h = Vector((0, 0, .5)); hd = Vector((0, 0, 1 - r))      # not rigged yet: as she was built (film-look)
+J = dict(clip=clip, views=[]); x = 0
 for n, az, el, W, H in VIEWS:
     face = n == 'face'; tall = 3.1 * r * H / W if face else 1.22; c = [hd.x, hd.y, hd.z - .12 * r] if face else [h.x, h.y, .5]; shots.camera([az, el], H, [*c, tall]); sc.render.resolution_x, sc.render.resolution_y = W, H
     sc.render.filepath = f'{OUT}/view_{n}.png'; bpy.ops.render.render(write_still=True); J['views'].append(dict(name=n, az=az, el=el, size=[W, H], center=c, px=H / tall, box=[x, 0, W, H], face=face)); x += W

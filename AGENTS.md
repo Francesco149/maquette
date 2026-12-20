@@ -24,6 +24,7 @@ in their own environment or signs in with the program's own login.
 | You are not GPT-6.3 Astra (`doctor` says what you are, if it can tell), and `MQ_AGENT` is not set | Which model shall do the modelling? How can they reach it: a ChatGPT plan, an API key, a gateway? | **GPT-6.3 Astra**, at high effort |
 | They cannot or will not use Astra | Which of the models they have? You yourself are an answer | the strongest one that sees fine detail in pictures. Say plainly that only Astra has finished a character so far |
 | No turnaround (front, side, back) and no image tool of your own, `MQ_IMAGE` not set | Can they draw or supply one? Else which image generator can they use? | **Nano Banana 3**; any generator that takes a picture as input will do |
+| Always: the video model | Nothing to ask, something to **tell**. `doctor` says whether this machine can run one. If it can, say: "I will film her with MiniMax H3 on this machine (about 41 GB to download once, 5 to 8 minutes a film): early on to see whether her arms, hands and clothes read well, later as the model for her movements. Say so if you do not want that." Then set `MQ_VIDEO` ([how](docs/models.md#a-film-of-her)). If it cannot: which service or other machine could they use? Going without is fine | filming: recommended, never required |
 | Always, before a long run | Time and cost: the first character took 15 hours and 154 million input tokens (94% cached), 0.8 million output. On a plan that is usage; with an API key it is real money | a run in the background, with a look at it after the face and the body |
 
 How to reach each model, and the exact `config.env` line for each program: [docs/models.md](docs/models.md). Why Astra: it sees finer detail in
@@ -52,6 +53,10 @@ The modeller measures front, side and back, so these must be flat, level, and ag
 - **You model**, if you run on a model fit for it: go into the workspace and follow its AGENTS.md from there on.
 - **A separate agent models**: `./maquette new TASK LABEL --go` starts `MQ_AGENT` in the background. `./maquette status LABEL` every few minutes: gates passed, last change. If nothing has changed for
   half an hour, read the end of `run.log`.
+
+**Let somebody else draw her, early** (recommended, needs `MQ_VIDEO` or a service the person has). As soon as body, hands, clothes and hair stand, `./mq.sh film-look` in her workspace has a video model film the unrigged model: hands up and
+turned, arms over the head, a wide step, a deep bow. A modeller who only compares with three still pictures sees nothing of what those hide, and gets used to it: the rig had shrunk Kaede's forearms by a third, no check and no review noticed, and the first film showed it. The modelling agent does this by itself (GUIDE.md step 6);
+if you model or supervise, look at `out/look_drawn_*.jpg` yourself.
 
 Headless agents run shell commands without asking. Tell the person that before the first `--go`; the workspace is a folder of its own, not a sandbox.
 
@@ -84,8 +89,8 @@ What is known to be weak and what would help: [docs/animation.md](docs/animation
 |---|---|
 | `maquette` | the commands (`./maquette help`) |
 | `kit/` | what every workspace gets a copy of: `GUIDE.md` and `CRAFT.md` (modelling), `ANIM.md` and `ACTIONS.md` (animation; what each action looks like, measured), `library/` (motion made by people, for any body), `mq.sh`, `mq/` (the code) |
-| `kit/mq/` | `geom` building blocks, `paint` textures, `expr` expressions, `build`, `gates` + `inspect_mesh` the checks, `rig`, `sleeve` cloth, `steady` (a whole clip at once) and `takes`, `library` plays a library clip on her, `study` shows one, `still` `filmpts` `track` `filmfit` `filmclip` (her first frame for a video model from three cameras, its film read back onto her bones), `facemap` `facedict` `faceread` (and onto her face), `mouthtrace` (mouth shapes from a film), `beside` and `eye` (looking close), `hands` (a hand's shapes, solved for that hand), `moves` ready moves, `clip` the solver, `anim_check`, `flicker` and `slice` (what lasts one frame), `dress` mix finished characters |
-| `tools/` | pictures into tasks, reference motion, background runs |
+| `kit/mq/` | `geom` building blocks, `paint` textures, `expr` expressions, `build`, `gates` + `inspect_mesh` the checks, `rig`, `sleeve` cloth, `steady` (a whole clip at once) and `takes`, `library` plays a library clip on her, `study` shows one, `still` `filmpts` `track` `filmfit` `filmclip` `filmcloth` (her first frame for a video model from three cameras, its film read back onto her bones, hair, skirt and sleeves), `film_look` (a film of the model before it has a rig), `facemap` `facedict` `faceread` (and onto her face), `mouthtrace` (mouth shapes from a film), `beside` and `eye` (looking close), `hands` (a hand's shapes, solved for that hand), `moves` ready moves, `clip` the solver, `anim_check`, `flicker` and `slice` (what lasts one frame), `dress` mix finished characters |
+| `tools/` | pictures into tasks, reference motion, films from your own ComfyUI (`comfy_film.py`), background runs |
 | `examples/doll/` | the test doll: the building blocks in 80 lines |
 | `docs/` | [models](docs/models.md), [animation](docs/animation.md), [how it works](docs/how-it-works.md) |
 | `site/` | the project page |

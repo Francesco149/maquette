@@ -18,7 +18,7 @@ die() { echo "$*" >&2; exit 1; }
 name() { case "$1" in ''|*[!a-zA-Z0-9_-]*) die "'$1': letters, digits, - and _ only";; esac; }
 kit() {                                                                # kit DIR GUIDE...: a workspace: its own copy of the kit, the guide as AGENTS.md, a git of its own
   mkdir -p "$1/out"; cp -R "$H/kit/mq" "$1/mq"; rm -rf "$1/mq/__pycache__"; cp "$H/kit/mq.sh" "$1/mq.sh"; cp -R "$H/kit/library" "$1/library"; if [ "$2" = ANIM.md ]; then cp "$H/kit/ACTIONS.md" "$1/"; fi; cp "$H/kit/$2" "$1/AGENTS.md"; echo '@AGENTS.md' > "$1/CLAUDE.md"; [ -n "${3:-}" ] && cp "$H/kit/$3" "$1/"
-  { for v in BLENDER MQ_AGENT MQ_VIDEO MQ_TRACK MQ_LOOK MQ_THREADS MQ_JOBS; do [ -n "${!v:-}" ] && printf '%s=%q\n' "$v" "${!v}"; done; true; } > "$1/agent.env"; printf 'out/\nagent.env\n__pycache__/\n' > "$1/.gitignore"; }
+  { for v in BLENDER MQ_AGENT MQ_VIDEO MQ_COMFY MQ_TRACK MQ_LOOK MQ_THREADS MQ_JOBS; do [ -n "${!v:-}" ] && printf '%s=%q\n' "$v" "${!v}"; done; true; } > "$1/agent.env"; printf 'out/\nagent.env\n__pycache__/\n' > "$1/.gitignore"; }
 commit() { (cd "$1" && git init -q . && git add -A && git -c user.name=maquette -c user.email=maquette@localhost commit -qm 'start') || true; }      # the guide search of most agents stops here, and every model.py can be brought back
 go() {                                                                 # go DIR UNIT PROMPT: a headless agent in DIR, in the background
   [ -n "${MQ_AGENT:-}" ] || die "No MQ_AGENT in config.env: work in $1 yourself (read its AGENTS.md), or set one (docs/models.md)"
@@ -42,7 +42,10 @@ doctor)
   if [ -n "${MQ_AGENT:-}" ]; then if command -v "${MQ_AGENT%% *}" >/dev/null; then say ok MQ_AGENT "$MQ_AGENT"; else say MISSING MQ_AGENT "${MQ_AGENT%% *} is not installed"; ok=0; fi
   else f=; for a in freehand codex claude gemini opencode; do command -v $a >/dev/null && f="$f $a"; done; say unset MQ_AGENT "the modelling agent and the blind reviewer; found here:${f:- none} (docs/models.md)"; fi
   if [ -n "${MQ_IMAGE:-}" ]; then say ok MQ_IMAGE "${MQ_IMAGE%% *} ..."; else say unset MQ_IMAGE 'only needed to draw a turnaround from a single picture (docs/models.md)'; fi
-  if [ -n "${MQ_VIDEO:-}" ]; then say ok MQ_VIDEO "${MQ_VIDEO%% *} ..."; else say unset MQ_VIDEO 'only needed to let a video model act out a new clip first (docs/animation.md)'; fi
+  if [ -n "${MQ_VIDEO:-}" ]; then say ok MQ_VIDEO "${MQ_VIDEO%% *} ..."; else                      # can this machine film her itself? Tested: an Nvidia card with 10 GB and 64 GB of memory
+    g=$(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits 2>/dev/null | sort -t, -k2 -n | tail -1 || true); v=$(( $(printf '%s' "${g##*,}" | tr -dc 0-9 || true)0 / 10240 )); m=$(python3 -c "import os; print(round(os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES') / 2**30))")
+    if [ "$v" -ge 9 ]; then [ "$m" -ge 58 ] && w="this machine can film her itself (${g%%,*}, $v GB; $m GB of memory)" || w="the card would do (${g%%,*}, $v GB), $m GB of memory is less than the 64 tested"; else w="no card here for a video model ($m GB of memory, ${g:-no Nvidia card}): another machine's ComfyUI, a paid service, or go without"; fi
+    say unset MQ_VIDEO "$w. Films show early how her limbs read and later how she moves (docs/models.md)"; fi
   [ -n "${CODEX_SANDBOX:-}${CODEX_SANDBOX_NETWORK_DISABLED:-}" ] && say note sandbox "Codex's sandbox blocks the graphics card and uv: run ./maquette and ./mq.sh outside it (approve them, or start Codex with full access)"
   [ $ok = 1 ] && echo 'ready: ./maquette selftest proves the rest without any AI' || { echo 'install what is MISSING first'; exit 1; } ;;
 selftest)

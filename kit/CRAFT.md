@@ -105,6 +105,22 @@ Split where things **move apart, swap or have another material**; keep whole wha
   its upper third; the forearm just below the elbow.
 - The trunk tilts: chest forwards, waist in, hips back. Trace it in the side picture.
 
+## Let somebody else draw her
+
+The reference shows her standing still, arms out. What it hides you guess, and after a day you no longer see a bad guess. `./mq.sh film-look` has a video model move her; `out/look_drawn_hands.jpg` and `_limbs.jpg` open with your model as built, and go on with
+the same girl **drawn by somebody else**. Every place where she is drawn differently from how you built her is an opinion. Go through them one by one, in `NOTES.md`:
+
+| Look at | Yours is wrong if |
+|---|---|
+| forearm, from wrist to elbow | the drawn one is clearly fuller, or widens toward the elbow and yours is a pipe. The most common fault |
+| wrist, neck, ankle | yours pinches where the drawn one runs through |
+| hand against face, open and as a fist | size or fingers differ in the same way in several cells |
+| sleeve on a raised arm | it is drawn hanging from the wrist in a bell and yours could not (cut too short, too narrow, sealed) |
+| skirt in a wide step or a bow, hair seen from the side | there is less cloth or hair than it takes; what comes into view underneath has not been modelled |
+| shoulders with the arms up, the back when she bows | you have nothing there |
+
+Change it when **both films, or several cells, say the same** and the reference does not contradict. The reference wins: the film may shorten a skirt or add a finger. One round, at most a second after big changes; it judges proportions, not details.
+
 ## Hair
 
 - **A cap, a back mass, then strands.** The cap follows the skull a little larger; the bangs hang in front of the

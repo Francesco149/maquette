@@ -17,6 +17,7 @@ edit, never a patch on a patch. You do not place vertices by eye and you do not 
 | `./mq.sh build` | about 5 s: a draft with quarter-size textures; tells you what is wrong in `model.py` |
 | `./mq.sh check` | about 30 s: full build, pictures, every gate. `out/report.md` says which fail and **where** |
 | `./mq.sh look FILE...` | still pictures at a size you can read: shown to you, or a path to open with your own picture tool |
+| `./mq.sh film-look` | a video model films your model as it stands, hands up, arms over the head, a wide step: how somebody who has seen a million such girls draws yours. 10 to 15 minutes |
 | `./mq.sh review` | a fresh pair of eyes on your pictures. Only once the gates pass |
 
 Pictures are named `front side back q face_front face_q face_side`. Look at every picture you make, with `look`: reading its file name is not looking.
@@ -41,7 +42,7 @@ takes away the parts you list. You keep a body with proven joints, hands, shoes,
 
 Earlier runs passed every gate after a third of their time and spent the rest polishing. A call re-reads your whole context (25 seconds at 120k tokens).
 - Keep the context small: one look per question, no re-reading of guides or sources, no long prints.
-- Build a part, look at it once from 3/4 in clay and once painted, go on. Come back only in step 8.
+- Build a part, look at it once from 3/4 in clay and once painted, go on. Come back only in step 9.
 - What no picture and no pose shows is done when it is tidy. Do not test for hidden crossings beyond what `check` tells you.
 - One review. Fix what it calls SERIOUS, note the rest, stop.
 
@@ -54,15 +55,16 @@ Earlier runs passed every gate after a third of their time and spent the rest po
    (CRAFT.md "Expressions"). Judge it in clay from the front, three-quarter
    and side before any hair exists. The `face` gates must be clean except the line match, which needs the hair.
 3. **Body** with `joints` marked, bare, hands included. Look at `look_bend.jpg`: knees, elbows and hips must fold like a
-   body. Model the body under the clothes too: simple, slightly thinner.
+   body. Model the body under the clothes too, simple; arms and legs at their full width: a sleeve slides back, a skirt swings open.
 4. **Clothes**, one part per garment, inside to outside. Check after each.
 5. **Hair**: cap, back mass, then bangs, side locks, loose strands: big, medium, small.
-6. **Accessories**, each its own part.
-7. **Paint**: flat base colours first, then traced regions and lines, then irises (most care of all), then soft gradients.
-8. **Grind.** `check`, open every `out/look_*.jpg` (`look_detail.jpg`: hands and each ornament close up, also from behind;
+6. **Let somebody else draw her**: `./mq.sh film-look`, once clothes and hair stand and base colours are on; CRAFT.md "Let somebody else draw her" says how to read it. No video model set up: skip it, and say so in `NOTES.md`.
+7. **Accessories**, each its own part.
+8. **Paint**: flat base colours first, then traced regions and lines, then irises (most care of all), then soft gradients.
+9. **Grind.** `check`, open every `out/look_*.jpg` (`look_detail.jpg`: hands and each ornament close up, also from behind;
    `look_hair.jpg`: the hair in clay all the way round; `look_expr.jpg`: every expression, both faces; `look_expr_clip.jpg`: where something pokes through), fix the largest error, again. Red is missing, blue is too
    much. When two fixes in a row gain nothing, the form is wrong, not the numbers: rebuild that part differently.
-9. **Review.** When all gates pass, run `./mq.sh review` once, fix everything SERIOUS, check again, stop.
+10. **Review.** When all gates pass, run `./mq.sh review` once, fix everything SERIOUS, check again, stop.
 
 ## What the pictures do not show
 
@@ -98,5 +100,5 @@ and leave it.
 - `stamp` (projecting the reference) is for irises, emblems and prints only.
 - The front picture cannot show you a bad face. Judge faces at three-quarter and in profile, in clay.
 - If the pictures disagree with each other, front wins for widths, side for depths; write down what you chose.
-- Stay in this folder. No downloads, no other models, no image-to-3D.
+- Stay in this folder. No downloads, no other models (`film-look` is the one exception), no image-to-3D.
 - Finish with `NOTES.md`: the part list, what you decided, what is still weak, and which tool you wished for.

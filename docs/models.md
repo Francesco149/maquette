@@ -47,17 +47,21 @@ MQ_IMAGE='my-image-tool --prompt {prompt} --aspect {aspect} --image {images} --o
 
 Whatever drew it: look at the turnaround hard before going on. The model can only be as consistent as the pictures it is measured from, and `./maquette task` refuses views that disagree.
 
-## Acting out a new clip (optional)
+## A film of her
 
-The best clips come from a film: a video model acts the action out on a render of her, and the kit reads it back as motion (`./mq.sh film-make`, [animation](animation.md)). It takes two things.
+Optional and recommended. A video model given a render of her does two things no still picture can: early on it shows **how her limbs and clothes read when she moves**, drawn by somebody else (`./mq.sh film-look`, before there is a rig), and later it **acts out clips** that the kit reads back as motion, cloth included
+(`./mq.sh film-make`, [animation](animation.md)).
 
-**A video model** that takes a **first and a last frame** and holds a still camera for five seconds. We use MiniMax H3 (open weights) with the six-step Pika Flex LoRA in ComfyUI, on our own cards: 1600x896, 5 to 8 minutes a film on an RTX 3080 10 GB with 64 GB of memory. Wan 2.2 acts
-stiffer and softens the face. `MQ_VIDEO` in `config.env` is the command: `{image}` is her first frame, `{last}` the last (the same picture), `{prompt}` the action, `{out}` the film to write.
+**Can this machine do it?** `./maquette doctor` says. Tested: an Nvidia RTX 3080 with 10 GB and 64 GB of memory, 5 to 8 minutes a film. Less is untested; without an Nvidia card use another machine or a service. An agent that finds a fit machine says that it will use it, what it downloads and how long a film takes, and goes ahead unless told otherwise.
+
+**The model** must take a **first and a last frame** and hold a still camera for five seconds. We use MiniMax H3 (open weights; its licence is yours to read) with the six-step Pika Flex LoRA in [ComfyUI](https://github.com/comfyanonymous/ComfyUI), 1600x896. Wan 2.2 acts stiffer and softens the face. Setting it up: install ComfyUI, open its template
+`video_pika_h3_flex_fl2va` once (it offers the downloads, about 41 GB), start it, and let `python3 tools/comfy_film.py --check` say what is missing. In `config.env`:
 
 ```sh
-MQ_VIDEO='my-video-tool --first {image} --last {last} --prompt {prompt} --seconds 5 --out {out}'
+MQ_VIDEO='python3 /path/to/maquette/tools/comfy_film.py {image} {last} {prompt} {out}'
+# any other tool: {image} is her first frame, {last} the last (the same picture), {prompt} what she does, {out} the film to write
 ```
 
-Without it the kit says which picture and which text to use, and you make the film wherever you like: `./mq.sh film NAME FILE`.
+Without it the kit says which picture and which text to use, and you make the film wherever you like: `./mq.sh film NAME FILE`, `./mq.sh film-look DIR`.
 
 **A point tracker**, AllTracker, fetched by itself on first use (a few GB with PyTorch). It wants a graphics card with 6 GB or more, about a minute a view; on a processor it is slow. To run it on another machine, set `MQ_TRACK`: a command with `{film}`, `{out}` (an .npz) and `{box}` (x,y,width,height of the view), see `kit/mq/track.py`.
