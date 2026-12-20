@@ -31,7 +31,7 @@ case "${1:-help}" in
         for n in ${C//,/ }; do while [ "$(jobs -rp | wc -l)" -ge "${MQ_JOBS:-3}" ]; do sleep .2; done; "$0" anim1 "$n" $FAST & done; wait
         { echo '# Animation check'; for n in $ALL; do cat "out/anim/$n.md" 2>/dev/null; done; } > out/anim_report.md
         [ -n "$FAST" ] || "$0" merge
-        for n in ${C//,/ }; do grep -HE 'FAIL|note' "out/anim/$n.md" 2>/dev/null | sed 's#^out/anim/##; s#\.md:- #: #'; done; echo 'look at out/look_flicker_CLIP.jpg too: what changes for one frame shows on no other sheet' ;;
+        for n in ${C//,/ }; do grep -HE 'FAIL|note' "out/anim/$n.md" 2>/dev/null | sed 's#^out/anim/##; s#\.md:- #: #'; done; echo 'look at out/look_flicker_CLIP.jpg and out/look_time_CLIP.jpg too: what changes for one frame shows on no other sheet' ;;
   anim1) n=$2; rm -f "out/anim/$n.md" "out/anim/$n.takes.json"; ck() { "$B" -b --disable-autoexec "out/anim/$n.blend" -P mq/anim_check.py -- "$W" "$n" "$@"; }
         for t in 1 2 3 4 5 last; do                                      # cloth is chance: a sleeve with a fault is taken again, at most five times, and the best take kept (takes.py)
           rm -f "out/anim/$n.blend"; "$B" -b --disable-autoexec out/rig.blend -P mq/clip.py -- "$W" "$n" > "out/anim/$n.log" 2>&1; [ -f "out/anim/$n.blend" ] || { grep -E 'Error|Traceback|line [0-9]' "out/anim/$n.log"; exit 1; }
@@ -42,6 +42,7 @@ case "${1:-help}" in
         grep -E 'CHECKED|Error|Traceback|line [0-9]' "out/anim/$n.check.log"; [ "${3:-}" = --fast ] && exit 0; d=out/anim/$n/
         P=$(python3 -c "import glob,sys; n=len(glob.glob('${d}q_*.png')); k=min(12,n); print(' '.join(str(f) for f in sorted({round(1+i*(n-1)/max(1,k-1)) for i in range(k)})))"); L=(); for v in q f s c d e; do for f in $P; do L+=("$f=$d${v}_$(printf %04d "$f").png"); done; done
         sheet "out/look_anim_$n.jpg" --cols "$(echo $P | wc -w | tr -d ' ')" --size 300x300 --bg '#454f5c' "${L[@]}" &
+        uv run -q --script mq/slice.py "$d" "out/look_time_$n.jpg" "out/anim/$n.tracks.json" &
         for v in q f s; do ffmpeg -v error -y -framerate 30 -i "$d${v}_%04d.png" -vf format=yuv420p -c:v libx264 -crf 18 "out/anim/${n}_$v.mp4" & done; wait
         ffmpeg -v error -y -framerate 30 -i "${d}c_%04d.png" -framerate 30 -i "${d}d_%04d.png" -filter_complex hstack=2,format=yuv420p -c:v libx264 -crf 18 "out/anim/${n}_close.mp4" &
         ffmpeg -v error -y -i "out/anim/${n}_q.mp4" -i "out/anim/${n}_f.mp4" -i "out/anim/${n}_s.mp4" -filter_complex hstack=3 -c:v libx264 -crf 18 "out/anim/$n.mp4"; wait ;;
@@ -55,7 +56,7 @@ case "${1:-help}" in
        L=(); for f in out/lab/[0-9]*.png; do L+=("$(basename "$f" .png)=$f"); done
        sheet out/look_lab.jpg --rows "$(ls out/lab | sed 's/.*_//' | sort -u | wc -l | tr -d ' ')" --size 330x330 --bg '#454f5c' "${L[@]}" ;;
   watch) shift; V=$1; shift; [ "${1:-}" = close ] && { V=${V}_close; shift; }; bash mq/watch.sh "out/anim/$V.mp4" "$@" ;;
-  review-anim) R=$(mktemp -d); cp out/look_anim_*.jpg out/look_trail_*.jpg out/look_flicker_*.jpg out/anim/*.mp4 "$R"/ 2>/dev/null; rm -f "$R"/*_[qfs].mp4
+  review-anim) R=$(mktemp -d); cp out/look_anim_*.jpg out/look_trail_*.jpg out/look_flicker_*.jpg out/look_time_*.jpg out/anim/*.mp4 "$R"/ 2>/dev/null; rm -f "$R"/*_[qfs].mp4
          cp mq/REVIEW_ANIM.md "$R/AGENTS.md"; echo '@AGENTS.md' > "$R/CLAUDE.md"; cat clips.py clips/*.py > "$R/clips.txt" 2>/dev/null; cp mq/look.sh mq/fh_look.py mq/sheet.py "$R/"; cp mq/watch.sh "$R/watch"; chmod +x "$R/watch"; fresh out/review_anim.md ;;
   look) shift; bash mq/look.sh "$@" ;;
   zoom|probe|column|outline) uv run -q --script mq/ref.py "$@" ;;

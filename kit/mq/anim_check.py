@@ -5,6 +5,7 @@ Writes out/anim/CLIP.md (each fault with frames and place; mq.sh joins them into
   out/look_trail_<clip>.jpg  onion skin and the paths of head, hands, hips and toes: spacing and arcs
   out/look_worst_<clip>.jpg  close-ups of the worst frames, red dots where something is wrong
   out/look_flicker_<clip>.jpg  the moments where something changes most from one frame to the next, five frames in a row each (flicker.py)
+  out/look_time_<clip>.jpg  time as a picture: a strip of pixels through head, hands and feet, frame after frame (slice.py): what snaps is a step
   out/anim/<clip>/           every frame, 3/4, front and side, and close to from both sides, for the videos (mq.sh makes out/anim/<clip>.mp4 and <clip>_close.mp4)
 The checks:
   seen      the legs a skirt hides at rest (2.5 cm in from its edges) must not come into sight: rays from it to eight cameras
@@ -553,7 +554,7 @@ def run():
                 pth = f'{OUT}/anim/w_{name}_{f:04d}_{v[0]}.png'; render(pth, v, 520, c, .32); shots_w.append(pth)
             for o in mk: bpy.data.objects.remove(o)
         if shots_w: shots.sheet(f'{OUT}/look_worst_{name}.jpg', shots_w, cols=3, size='420x420', bg='#454f5c'); [os.remove(p) for p in shots_w]
-        FL.sheet(name, moments)
+        FL.sheet(name, moments); FL.tracks(name)
         print(f'CHECKED {name}: ' + ', '.join(f'{k} {"ok" if v else "FAIL"}' for k, v in gates[name].items()))
     n_ = '+'.join(gates); open(f'{OUT}/anim/{n_}.md', 'w').write('\n'.join(report) + '\n'); json.dump(gates, open(f'{OUT}/anim/{n_}.gates.json', 'w'), indent=1)
 

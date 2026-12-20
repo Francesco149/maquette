@@ -2,6 +2,9 @@
   snap   cloth or hair that changes its pace from one frame to the next by far more than what carries it does: it takes another shape in one frame. Measured on the mesh, against the
          same points were they stiff on that bone, or on the trunk.
   tone   the same for the way its surface faces: in any light a patch flashes
+  twitch a bone, or a patch of cloth or hair, that moves far more suddenly than anything round it in time does: its jolt (the change of its change of pace, thousandths of a body height in a frame of 1/30 s)
+         against 1 + its mean speed over eleven frames. A hand that rests may not jump by five; an arm in a swing may. Measured on 37 clips of a professional chibi character: 99.9% of all bones and frames stay
+         under 3, her idles between .6 and 2.5.
   flash  a patch of colour (cloth, lining, skin, skirt, the air behind) seen for one or two frames and neither before nor after near that place. Measured on flat pictures from four sides.
 out/look_flicker_CLIP.jpg: the worst moments, flagged or not, one a row: five frames in a row, close to, the place ringed (red: a fault; grey: the steadiest clip has a worst moment too)
 with its score against the limit; then the middle three laid over each other in red, green and blue: what is steady or moves evenly keeps thin, even fringes, what jumps shows a broad one."""""
@@ -12,7 +15,7 @@ import bpy
 from mathutils import Vector
 
 VIEWS = {'q': (35, 8), 'f': (0, 5), 's': (90, 0), 'r': (-60, 8)}; RES = 440; WIDE = 1.15          # 383 pixels a body height
-SNAP = dict(sleeve=9., hair=15., skirt=15.); OWN = .25; TONE = 24.; NEAR = 6; SMALL = 26; GAP = .02                           # mm a frame, each frame, and on top this share of the carrier's own; degrees; pixels: how far off counts as the same place, the smallest patch that counts; body heights: further behind what is round it, it is seen through a gap
+SNAP = dict(sleeve=9., hair=15., skirt=15.); OWN = .25; TONE = 24.; TWITCH = dict(body=3., loose=3.5); NEAR = 6; SMALL = 26; GAP = .02                           # mm a frame, each frame, and on top this share of the carrier's own; degrees; pixels: how far off counts as the same place, the smallest patch that counts; body heights: further behind what is round it, it is seen through a gap
 
 def axes(v):
     a, e = math.radians(v[0]), math.radians(v[1]); d = np.array([math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)]); r = np.array([math.cos(a), math.sin(a), 0.]); return r, np.cross(d, r), d
@@ -22,7 +25,7 @@ class Flicker:
     def __init__(s, K):
         s.K = K; s.loose = [o for o in K.meshes if K.cls.get(o.name) in ('sleeve', 'hair', 'skirt') and len(o.data.vertices) > 20]; sheets = K.info.get('sheets') or {}
         s.by = {o.name: ((sheets[o.name]['side'] + 'LowerArm') if o.name in sheets else ('left' if np.mean([v.co.x for v in o.data.vertices]) > 0 else 'right') + 'LowerArm' if K.cls[o.name] == 'sleeve' else 'head' if K.cls[o.name] == 'hair' else 'hips') for o in s.loose}
-        s.nv = {o.name: sheets[o.name]['cloth'] if o.name in sheets else len(o.data.vertices) for o in s.loose}; s.V = {o.name: [] for o in s.loose}; s.J = {}; s.tree = {}; s.Q = {o.name: [] for o in s.loose}; s.X = {o.name: np.array([v.co for v in o.data.vertices])[:s.nv[o.name]] for o in s.loose}; s.chain = {n: ([b for b in ('chest',) if b in K.P] + [c.replace('LowerArm', 'UpperArm'), c] if 'Arm' in c else [c]) for n, c in s.by.items()}; s.ri = {b: np.array(K.arm.data.bones[b].matrix_local.inverted()) for L in s.chain.values() for b in L}; s.N = {o.name: [] for o in s.loose}; s.C = {b: [] for b in ('hips', 'head', 'leftLowerArm', 'rightLowerArm', 'leftLowerLeg', 'rightLowerLeg')}; s.paint(sheets); s.M = {v: [] for v in VIEWS}
+        s.nv = {o.name: sheets[o.name]['cloth'] if o.name in sheets else len(o.data.vertices) for o in s.loose}; s.V = {o.name: [] for o in s.loose}; s.J = {}; s.tree = {}; s.M3 = []; s.Hm = []; s.body = [b.name for b in K.arm.data.bones if not b.name.startswith(('sleeve', 'hair', 'skirt'))]; s.Q = {o.name: [] for o in s.loose}; s.X = {o.name: np.array([v.co for v in o.data.vertices])[:s.nv[o.name]] for o in s.loose}; s.chain = {n: ([b for b in ('chest',) if b in K.P] + [c.replace('LowerArm', 'UpperArm'), c] if 'Arm' in c else [c]) for n, c in s.by.items()}; s.ri = {b: np.array(K.arm.data.bones[b].matrix_local.inverted()) for L in s.chain.values() for b in L}; s.N = {o.name: [] for o in s.loose}; s.C = {b: [] for b in ('hips', 'head', 'leftLowerArm', 'rightLowerArm', 'leftLowerLeg', 'rightLowerLeg')}; s.paint(sheets); s.M = {v: [] for v in VIEWS}
 
     # ---- the flat pictures: one colour a thing, cloth and lining apart, the face all one skin
     def paint(s, sheets):
@@ -53,6 +56,7 @@ class Flicker:
         for b in s.C: s.C[b].append(np.array(K.P[b].tail if b != 'hips' else K.P[b].head))
         for nm in s.by:
             for j in s.joints(nm): L = s.J.setdefault(j, []); L.append(np.array(getattr(K.P[j[0]], j[1]))) if len(L) < len(s.C['hips']) else None
+        h = np.linalg.inv(np.array(K.P['hips'].matrix)); s.Hm.append(h); s.M3.append(np.array([[(h @ np.array([*q, 1.]))[:3] for q in (K.P[b].head, K.P[b].tail)] for b in s.body]).reshape(-1, 3))      # every bone's two ends as seen from the hips
         sc = K.sc; sh = sc.display.shading; g = bpy.data.objects.get('mq_ground'); keep = (sh.light, sh.color_type, sc.display.render_aa, sc.render.film_transparent, g.hide_render if g else True, sh.show_backface_culling); sh.light, sh.color_type, sc.display.render_aa, sc.render.film_transparent = 'FLAT', 'VERTEX', 'OFF', True
         if g: g.hide_render = True
         c = s.C['hips'][-1] + (0, 0, .12)
@@ -68,6 +72,8 @@ class Flicker:
         big = np.pad(m, 8); ring = np.argwhere(binary_dilation(big, iterations=6) & ~binary_dilation(big, iterations=2)) - 8 + (box[0], box[2])
         def deep(P): h = [s.tree['t'].ray_cast(Vector(o + R * ((x + .5) / px - WIDE / 2) + U * ((y + .5) / px - WIDE / 2) + D * 3), Vector(-D), 6.) for y, x in P[::max(1, len(P) // 16)]]; return np.array([6. if q[0] is None else q[3] for q in h])
         return float(np.median(deep(pts)) - np.percentile(deep(ring), 30)) > GAP
+
+    def ends(s, f, i): h = np.linalg.inv(s.Hm[f]); return h[:3, :3] @ s.M3[f][i] + h[:3, 3]
 
     def joints(s, nm): b = s.by[nm]; return [(b.replace('LowerArm', 'UpperArm'), 'head'), (b, 'head'), (b, 'tail')] if 'Arm' in b else []
 
@@ -87,6 +93,24 @@ class Flicker:
                 bad = np.flatnonzero(x > l); r = x / l
                 for f in np.argsort(-r)[:2]: far = arr[f] >= np.percentile(arr[f], 97); moments.append((float(r[f]), int(f), np.array(s.V[nm])[f][far].mean(0), f'{nm} {what}'))
                 if len(bad): w = int(r.argmax()); faults.append((f'{nm} {"takes another shape" if what == "snap" else "flashes: its surface turns"} for a moment ({what}), {say(bad)}, worst at {w + 1}: {x[w]:.0f} {unit}, at most {l[w]:.0f}', [int(f) + 1 for f in bad]))
+        def jolt(X):
+            """X: frames x points x 3, seen from the hips -> how sudden, frames x points (at the frame before the jolt's middle)."""
+            if loop: X = np.concatenate([X[-6:], X, X[:6]])
+            X = X * 1000; v = np.linalg.norm(np.diff(X, axis=0), axis=2); j = np.linalg.norm(np.diff(X, 3, axis=0), axis=2); m = len(j); cs = np.vstack([np.zeros((1, v.shape[1])), np.cumsum(v, 0)]); i = np.arange(m) + 1; lo, hi = np.maximum(i - 5, 0), np.minimum(i + 6, len(v)); r = j / (1 + (cs[hi] - cs[lo]) / (hi - lo)[:, None]); r = np.vstack([np.zeros((1, r.shape[1])), r, np.zeros((2, r.shape[1]))]); return r[6:-6] if loop else r
+        limb = lambda b: ('her left arm or hand' if b.startswith('left') else 'her right arm or hand') if any(q in b for q in ('Arm', 'Hand', 'Thumb', 'Index', 'Middle', 'Ring', 'Little', 'Shoulder', 'Elbow', 'Forearm')) else ('her left leg' if b.startswith('left') else 'her right leg') if any(q in b for q in ('Leg', 'Foot', 'Toes', 'Knee')) else 'her trunk or head'
+        r = jolt(np.array(s.M3)); s.twitch = {}
+        for nm in dict.fromkeys(limb(b) for b in s.body):
+            ix = [2 * i + e for i, b in enumerate(s.body) if limb(b) == nm for e in (0, 1)]; q = r[:, ix]; f, k = np.unravel_index(int(q.argmax()), q.shape); bad = np.flatnonzero(q.max(1) > TWITCH['body']); s.twitch[nm] = (float(q.max()), int(f)); moments.append((float(q.max() / TWITCH['body']), int(f), s.ends(f, ix[k]), f'{nm} ({s.body[ix[k] // 2]}) twitch'))
+            if len(bad): faults.append((f'{nm} twitches ({s.body[ix[k] // 2]}), {say(bad)}, worst at {f + 1}: {q.max():.1f} where a professional clip stays under {TWITCH["body"]:.0f}', [int(x) + 1 for x in bad]))
+        H = np.array(s.Hm)
+        def track(name, bone, view='c', of='body'):
+            """One row of the time picture (slice.py): where the part is in the close view at the clip's middle height, its speed and its jolts."""
+            i = 2 * s.body.index(bone) + 1; X = np.array(s.M3)[:, i] * 1000; W = np.array([s.ends(f, i) for f in range(n)]); R, U, _ = axes(dict(c=(35, 8), d=(-35, 8), s=(90, 0), q=(35, 8))[view]); wide, up, c0 = (.66, .11, hip) if view in 'cd' else (1.4, None, hip); q = W - (c0 + (0, 0, up) if up else np.stack([c0[:, 0], c0[:, 1], np.full(n, .5)], 1)); m = np.median(q, 0)
+            sp = np.linalg.norm(np.diff(X, axis=0), axis=1); sp = np.append(sp, np.linalg.norm(X[0] - X[-1]) if loop else sp[-1]); jo = r[:, [i - 1, i]].max(1); s.rows.append(dict(name=name, view=view, at=[float(m @ R / wide + .5), float(.5 - m @ U / wide)], speed=sp.round(2).tolist(), jolt=jo.round(2).tolist(), worst=float(jo.max()), limit=TWITCH[of]))
+        s.rows = []; [track(*q) for q in (('head', 'head', 'q'), ('left hand', 'leftMiddleProximal'), ('right hand', 'rightMiddleProximal', 'd'), ('chest', 'chest'), ('left foot', 'leftFoot', 's'), ('right foot', 'rightFoot', 's')) if q[1] in s.body]
+        for nm in s.V:
+            X = np.einsum('fij,fvj->fvi', H[:, :3, :3], np.array(s.V[nm])) + H[:, None, :3, 3]; p = np.percentile(jolt(X), 97, axis=1); f = int(p.argmax()); bad = np.flatnonzero(p > TWITCH['loose']); s.twitch[nm] = (float(p[f]), f); moments.append((float(p[f] / TWITCH['loose']), f, np.array(s.V[nm])[f][jolt(X)[f] >= p[f]].mean(0), f'{nm} twitch'))
+            if len(bad): faults.append((f'{nm} twitches, {say(bad)}, worst at {f + 1}: {p[f]:.1f} where a professional clip stays under {TWITCH["loose"]:.1f}', [int(x) + 1 for x in bad]))
         from scipy.ndimage import maximum_filter, label, binary_opening
         got = {}
         for k, v in VIEWS.items():
@@ -118,7 +142,10 @@ class Flicker:
         for nm in {k_[0] for k_ in got}:
             fr = sorted(f for a, f in got if a == nm); w = max(fr, key=lambda f: got[(nm, f)][0]); z, k, at = got[(nm, w)]; faults.append((f'{nm} flashes up for a frame or two where it is not before and after, {say(fr)}, worst at {w + 1}: {z / (RES / WIDE) ** 2 * 1e6:.0f} mm2 seen from {VIEWS[k][0]} deg', [f + 1 for f in fr]))
             for f in sorted(fr, key=lambda f: -got[(nm, f)][0])[:3]: moments.append((1 + got[(nm, f)][0] / 400, f, got[(nm, f)][2], f'{nm} flash', got[(nm, f)][1]))
-        worst = {nm: float((p / l).max()) for nm, (p, l) in pace.items()}; notes = ['steadiness (worst change of pace against its limit, 1 is a fault): ' + ', '.join(f'{nm} {r:.2f} at {int((pace[nm][0] / pace[nm][1]).argmax()) + 1}' for nm, r in sorted(worst.items(), key=lambda x: -x[1])[:4])]; return faults, notes, moments
+        worst = {nm: float((p / l).max()) for nm, (p, l) in pace.items()}; tw = sorted(s.twitch.items(), key=lambda x: -x[1][0]); notes = ['most sudden (a professional idle .6 to 2.5, any clip under 3): ' + ', '.join(f'{nm} {v:.1f} at {f + 1}' for nm, (v, f) in tw[:5]), 'steadiness (worst change of pace against its limit, 1 is a fault): ' + ', '.join(f'{nm} {r:.2f} at {int((pace[nm][0] / pace[nm][1]).argmax()) + 1}' for nm, r in sorted(worst.items(), key=lambda x: -x[1])[:4])]; return faults, notes, moments
+
+    def tracks(s, name):
+        import json; json.dump(dict(frames=s.n, rows=s.rows), open(f'{s.K.OUT}/anim/{name}.tracks.json', 'w'))
 
     def sheet(s, name, moments, rows=6, r=.2):
         """The worst moments as rows of five frames in a row, close to."""
