@@ -753,7 +753,8 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
         s.classify(); s.skeleton(); s.hair_chains(); s.sleeve_chains(); s.allowance(); s.trim_lining(); s.skirt_chains(); s.lift_inner(); s.helpers(); s.build_armature(); s.weights = {}
         s.skin_weights(); s.cloth_weights(); s.armholes(); s.tuck(); s.layers(); s.hair_weights(); s.helper_weights(); s.lining(); s.under(); s.ornaments(); s.sewn_on(); s.bind(); s.slim(); s.rehearse()
         hum = {b: b for b in s.bones if not any(b.startswith(c + '.') for c in s.chains) and not b.endswith(('Helper', 'Twist')) and not b.startswith('sleeve_')}
-        info = dict(bones=len(s.bones), humanoid=sorted(hum), helpers=[h[0] for h in s.helper_spec], chains=s.chains, classes=s.cls, faults=s.faults,
+        from mq import hands; hm = [o for n, o in s.ob.items() if n.startswith('hand') and s.V(n)[:, 0].mean() > 0]
+        info = dict(shapes=hands.solve(s.arm.data.bones, hm[0] if hm else None) if 'leftThumbMetacarpal' in s.bones else {}, bones=len(s.bones), humanoid=sorted(hum), helpers=[h[0] for h in s.helper_spec], chains=s.chains, classes=s.cls, faults=s.faults,
                     hands=getattr(s, 'hand_info', {}), skirt=getattr(s, 'skirt', {}), hair={g: dict(parts=h['parts']) for g, h in getattr(s, 'hair', {}).items()}, sheets=getattr(s, 'sheets', {}), cloth={k: v for k, v in s.conf.get('cloth', {}).items() if k != 'bones'})
         json.dump(info, open(s.ws + '/out/rig.json', 'w'), indent=1)
         bpy.ops.wm.save_as_mainfile(filepath=s.ws + '/out/rig.blend')
