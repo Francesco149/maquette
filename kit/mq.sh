@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ./mq.sh build | check | zoom ... | probe ... | column ... | outline ... | look FILE... | review | rig | poses [names] [json] | lab [clip:frame] | anim [clips] [--fast] | merge | deliver [NAME] | dress | study [CLIP ...] | film-make NAME "what she does" | film-start [CLIP] | film VIDEO [NAME] | film-beside CLIP NAME | watch CLIP [close] [START END] | review-anim | help
+# ./mq.sh build | check | zoom ... | probe ... | column ... | outline ... | look FILE... | review | rig | poses [names] [json] | lab [clip:frame] | anim [clips] [--draft | --fast] | merge | deliver [NAME] | dress | study [CLIP ...] | hands [names] | eye CLIP FRAME|all [what] | film-start [CLIP] | film-make NAME "what she does" | film NAME [FILE] | beside CLIP FILM [what] [frames] | watch CLIP [close] [START END] | review-anim | help
 set -uo pipefail
 {                                                                      # read whole before it runs: editing this file does not break a run under way
 W=$(cd "$(dirname "$0")" && pwd); cd "$W"; mkdir -p out; [ -f agent.env ] && . ./agent.env; MQ_VIDEO=${MQ_VIDEO:-}
@@ -8,6 +8,8 @@ W=$(cd "$(dirname "$0")" && pwd); cd "$W"; mkdir -p out; [ -f agent.env ] && . .
 BB=${BLENDER:-$(command -v blender || echo /Applications/Blender.app/Contents/MacOS/Blender)}; command -v "$BB" >/dev/null || { echo "Blender not found: put it on the PATH or set BLENDER=/path/to/blender (in agent.env)"; exit 1; }
 B=mqb; mqb() { "$BB" -setaudio None -t "${MQ_THREADS:-2}" "$@"; }; renice -n 8 -p $$ >/dev/null 2>&1
 bl() { "$B" -b --disable-autoexec -P "$@" 2>&1 | grep -vE '^(ERROR MeshOptimizer|Blender |$|Info|[0-9:. |]+(render|bke|gltf|glTF|INFO)|Saved|Fra:|.*Saved:|.*INFO|.*Finished glTF|.*Starting glTF)'; return "${PIPESTATUS[0]}"; }
+bb() { "$B" -b --disable-autoexec "$@" 2>&1; }
+pics() { L=(); for f in "$1"/*.png; do f_=$(basename "$f" .png); L+=("${f_#??_}=$f"); done; }      # pictures named NN_label: the label under each
 sheet() { uv run -q --script mq/sheet.py "$@"; }
 fresh() {                                                              # fresh OUTFILE: a new agent, who knows nothing of this run, judges the folder $R
   if [ -n "${MQ_AGENT:-}" ]; then (cd "$R" && $MQ_AGENT "Read AGENTS.md in this folder and answer it.") 2>/dev/null | tee "$1"
@@ -27,7 +29,9 @@ case "${1:-help}" in
          if [ $# -lt 2 ]; then sheet out/look_rig.jpg --rows 3 out/rig/pose_*_front.png out/rig/pose_*_q.png out/rig/pose_*_side.png
            sheet out/look_bones.jpg --rows 1 --size 700x700 out/rig/bones_front.png out/rig/bones_side.png out/rig/bones_handL.png
          else sheet out/look_rig_zoom.jpg --rows 2 --size 600x600 out/rig/zoom_*.png && rm -f out/rig/zoom_*.png; fi ;;
-  anim) shift; C=; FAST=; for a in "$@"; do [ "$a" = --fast ] && FAST=--fast || C=${C:+$C,}$a; done
+  anim) shift; C=; FAST=; DRAFT=; for a in "$@"; do case "$a" in --fast) FAST=--fast;; --draft) DRAFT=1;; *) C=${C:+$C,}$a;; esac; done
+        if [ -n "$DRAFT" ]; then                                         # body, hands, face, hair; the wide sleeves stiff, nothing checked: to look at with beside and eye
+          for n in ${C//,/ }; do { MQ_DRAFT_CLIP=1 "$B" -b --disable-autoexec out/rig.blend -P mq/clip.py -- "$W" "$n" > "out/anim/$n.log" 2>&1; grep -E 'BAKED|NOTE|Error|Traceback|line [0-9]' "out/anim/$n.log"; } & done; wait; echo 'a draft: look with beside and eye, then bake it with --fast'; exit; fi
         ALL=$(cat clips.py clips/*.py 2>/dev/null | "$0" names); [ -z "$C" ] && C=$(echo $ALL | tr ' ' ,); mkdir -p out/anim
         for n in ${C//,/ }; do while [ "$(jobs -rp | wc -l)" -ge "${MQ_JOBS:-3}" ]; do sleep .2; done; "$0" anim1 "$n" $FAST & done; wait
         { echo '# Animation check'; for n in $ALL; do cat "out/anim/$n.md" 2>/dev/null; done; } > out/anim_report.md
@@ -59,10 +63,26 @@ case "${1:-help}" in
   watch) shift; V=$1; shift; [ "${1:-}" = close ] && { V=${V}_close; shift; }; bash mq/watch.sh "out/anim/$V.mp4" "$@" ;;
   review-anim) R=$(mktemp -d); cp out/look_anim_*.jpg out/look_trail_*.jpg out/look_flicker_*.jpg out/look_time_*.jpg out/anim/*.mp4 "$R"/ 2>/dev/null; rm -f "$R"/*_[qfs].mp4
          cp mq/REVIEW_ANIM.md "$R/AGENTS.md"; echo '@AGENTS.md' > "$R/CLAUDE.md"; cat clips.py clips/*.py > "$R/clips.txt" 2>/dev/null; cp mq/look.sh mq/fh_look.py mq/sheet.py "$R/"; cp mq/watch.sh "$R/watch"; chmod +x "$R/watch"; fresh out/review_anim.md ;;
-  film-start) c=${2:-idle}; [ -f "out/anim/$c.blend" ] || { echo "no baked clip $c: ./mq.sh anim $c --fast"; exit 1; }; "$B" -b --disable-autoexec "out/anim/$c.blend" -P mq/still.py -- "$W" "$c" 2>&1 | grep -E '^STILL|Error|line [0-9]' ;;
-  film-make) shift; [ $# = 2 ] || { echo './mq.sh film-make NAME "what she does"'; exit 1; }; [ -s out/film/start.png ] || ./mq.sh film-start || exit 1; export MQ_VIDEO; uv run -q --script mq/film.py make "$@" ;;
-  film-beside) [ $# = 3 ] && [ -f "out/anim/$2.blend" ] || { echo './mq.sh film-beside CLIP NAME (a baked clip, a film read by ./mq.sh film)'; exit 1; }; "$B" -b --disable-autoexec "out/anim/$2.blend" -P mq/still.py -- "$W" "$2" "$3" 2>&1 | grep -E 'Error|line [0-9]'; uv run -q --script mq/film.py beside "$2" "$3" ;;
-  film) shift; uv run -q --script mq/film.py "$@" ;;
+  hands) shift; [ -f out/rig.blend ] || { echo 'no rig yet: ./mq.sh rig'; exit 1; }; D=$(mktemp -d); bb out/rig.blend -P mq/hands_sheet.py -- "$W" "$D" "$@" | grep -E '^HANDS|Error|line [0-9]'; pics "$D"; sheet out/look_hands.jpg --cols 8 --size 260x260 --bg '#cfd6dc' "${L[@]}" ;;
+  eye) c=$2; [ -f "out/anim/$c.blend" ] || { echo "./mq.sh eye CLIP FRAME|all [handL | handR | hands | face | a bone] (a baked clip)"; exit 1; }; shift; mkdir -p out/eye; D=$(mktemp -d); bb "out/anim/$c.blend" -P mq/eye.py -- "$W" "$@" --out "$D" | grep -E '^EYE|^   |Error|line [0-9]'
+       [ "${2:-}" = all ] || { pics "$D"; sheet "out/look_eye_$c.jpg" --cols 6 --size 420x420 --bg '#cfd6dc' "${L[@]}"; } ;;
+  beside) [ $# -ge 3 ] && [ -f "out/anim/$2.blend" ] && [ -f "out/film/$3.fit.npz" ] || { echo './mq.sh beside CLIP FILM [body | face | handL | handR] [N | f,f,f | START-END]   (a baked clip; a film read by ./mq.sh film)'; exit 1; }; shift
+       uv run -q --script mq/beside_sheet.py plan "$W" "$@" && bb "out/anim/$1.blend" -P mq/beside.py -- "$W" "$1" out/film/cams.json out/film/beside.json | grep -E 'Error|line [0-9]'; uv run -q --script mq/beside_sheet.py sheet "$W" "$@" ;;
+  film-start) c=${2:-idle}; [ -f "out/anim/$c.blend" ] || { echo "no baked clip $c: ./mq.sh anim $c --fast"; exit 1; }; bb "out/anim/$c.blend" -P mq/still.py -- "$W" "$c" | grep -E '^STILL|Error|line [0-9]'; V="drawbox=x=iw-2:w=2:h=ih:color=0x30363d:t=fill"
+       ffmpeg -v error -y -i out/film/view_front.png -i out/film/view_side.png -i out/film/view_face.png -filter_complex "[0]$V[a];[1]$V[b];[a][b][2]hstack=3,format=rgb24" out/film/start.png
+       bb "out/anim/$c.blend" -P mq/filmpts.py -- out/film/cams.json "$c" 1 "$W/out/film/pts.npz" 6 | grep -E 'Error|line [0-9]' & bb out/rig.blend -P mq/facemap.py -- "$W" | grep -E 'Error|line [0-9]' & bb out/rig.blend -P mq/facedict.py -- "$W" | grep -E 'Error|line [0-9]' & wait ;;
+  film-make) shift; [ $# = 2 ] || { echo './mq.sh film-make NAME "what she does"'; exit 1; }; [ -s out/film/pts.npz ] || "$0" film-start || exit 1; n=$1; O="$W/out/film/$n.mp4"
+       T="Split screen of three panels. Three synchronized cameras film the same single performance of the same one girl at the same instant: the left panel is the camera in front of her, the middle panel is the camera at her side, the right panel is a close-up of her face. Every movement and every change of her face happens in all three panels at exactly the same moment; they are three views of one action, not three girls. Her face is very expressive, as in hand drawn anime: the eyebrows, eyelids and mouth act clearly; an open mouth has a clean outline, a white strip of teeth and a pink tongue. Flat cel-shaded anime 3D model, clean outlines, plain grey background, the cameras are locked and never move. $2 Then she stands again exactly as she began. Smooth, high quality game animation, natural timing, clear poses."
+       [ -n "$MQ_VIDEO" ] || { echo "No MQ_VIDEO is set (agent.env; docs/models.md). Make the film yourself with an image-to-video model that takes a first and a last frame, both out/film/start.png, 1600x896, 5 seconds, this text:"; echo "  $T"; echo "then ./mq.sh film $n FILE"; exit 1; }
+       [ -f "$O" ] && mv "$O" "${O%.mp4}_before.mp4"; C=${MQ_VIDEO//\{image\}/$W/out/film/start.png}; C=${C//\{last\}/$W/out/film/start.png}; C=${C//\{out\}/$O}; A=(); for a in $C; do A+=("${a//\{prompt\}/$T}"); done; "${A[@]}" && "$0" film "$n" ;;
+  film) n=${2:-}; [ -n "$n" ] || { echo './mq.sh film NAME [FILE]'; exit 1; }; [ -s out/film/pts.npz ] || "$0" film-start || exit 1; F=out/film/$n.mp4; [ -z "${3:-}" ] || cp "$3" "$F"; [ -s "$F" ] || { echo "no film $F"; exit 1; }; D=$(mktemp -d)
+       for v in front side face; do X=$(python3 -c "import json,sys; print(','.join(str(x) for v in json.load(open('out/film/cams.json'))['views'] if v['name']==sys.argv[1] for x in v['box']))" $v); T=out/film/$n.$v.trk.npz; [ "$T" -nt "$F" ] && continue
+         if [ -n "${MQ_TRACK:-}" ]; then C=${MQ_TRACK//\{film\}/$W/$F}; C=${C//\{out\}/$W/$T}; C=${C//\{box\}/$X}; $C; else uv run -q --script mq/track.py "$F" "$T" "$X"; fi 2>&1 | grep -E 'TRACK|frames|NOTE|Error|failed'; done
+       uv run -q --script mq/filmfit.py "$F" out/film/pts.npz "out/film/$n.fit.npz" front="out/film/$n.front.trk.npz" side="out/film/$n.side.trk.npz" face="out/film/$n.face.trk.npz" | grep -E 'pts|patches|stuck|disagree|Error' | tee "out/film/$n.fit.log"; [ -s "out/film/$n.fit.npz" ] || exit 1
+       uv run -q --script mq/faceread.py "$W" "$n" | tee "out/film/$n.face.log"; bb out/rig.blend -P mq/filmclip.py -- "$W" "out/film/$n.fit.npz" "$n" | grep -E '^FILMCLIP|Error|line [0-9]'; mkdir -p motion
+       bb out/film/"$n".blend -P mq/motion_ref.py -- "out/film/$n.blend" "$n" "$D" > "$D/log" 2>&1; G=$(ls "$D"/*.clip.gz | head -1); cp "$G" "motion/$n.clip.gz" && bb "out/film/$n.blend" -P mq/keep.py -- "$W" "$n" "$W/motion/$n.clip.gz" | grep -E '^KEPT|Error|line [0-9]'
+       [ -f "clips/$n.py" ] || { mkdir -p clips; printf "c = moves.play('%s', '%s')      # the film, on her: body, arms, feet, face. Yours: the fingers (moves.shape), what she touches, whatever ./mq.sh beside shows\n" "$n" "$n" > "clips/$n.py"; }
+       rm -f "out/film/$n.blend"; uv run -q --script mq/sheet_film.py "$F" "out/look_film_$n.jpg"; echo "clips/$n.py. Next: ./mq.sh anim $n --fast; ./mq.sh beside $n $n; then beside ... handL, handR, face" ;;
   study) shift; uv run -q --script mq/study.py "$@" ;;
   look) shift; bash mq/look.sh "$@" ;;
   zoom|probe|column|outline) uv run -q --script mq/ref.py "$@" ;;
