@@ -46,7 +46,7 @@ class Film:
         for bs, soft in s.C.sets:
             al = (s.cf[soft] if soft else 0.) / (h * h)
             for a, b, l0, wa, wb, w in bs:
-                d = P[b] - P[a]; l = np.sqrt(dot(d, d)) + 1e-12; l0 = l0[:, None]; c = (l - l0) / (w + al)[:, None]
+                d = P[b] - P[a]; l = np.sqrt(dot(d, d)) + 1e-12; l0 = l0[:, None] * getattr(s, 'K', np.ones(s.n))[None, :]; c = (l - l0) / (w + al)[:, None]
                 if soft == 'bend': lo = s.cf['crease'] * l0; c = np.where(l < lo, np.minimum(c, (l - lo) / w[:, None]), c)
                 g = d * (c / l)[..., None]; P[a] += g * wa[:, None, None]; P[b] -= g * wb[:, None, None]
 
