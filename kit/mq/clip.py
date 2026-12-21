@@ -673,7 +673,7 @@ def bake(c, conf, springs=True, data=None):
                 if b.startswith(('hair', 'sleeve', 'skirt')): q0 = REC[0][b][0]; r[b] = (q.slerp(q0 if q.dot(q0) >= 0 else -q0, w), l)
     steady_chains(c, HIPS, UPS)
     if SLV.on:                                                         # the sleeves, once everything they hang from and rest on is known
-        if springs or c.name not in SLV_OUT: tf = f'{WS}/out/anim/{c.name}.takes.json'; SLV_OUT[c.name] = SLV.run(MS, c.fps, pre, c.frames if c.loop else 0, takes=json.load(open(tf))['now'] if os.path.exists(tf) else None, guide=sleeve.Guide.of(WS, film, SLV, c.fps))
+        if springs or c.name not in SLV_OUT: tf = f'{WS}/out/anim/{c.name}.takes.json'; gd = sleeve.Guide.of(WS, film, SLV, c.fps); print(f"NOTE {c.name}: sleeves {'led by the film' if gd else 'simulated alone' + (' (the film has no sleeve guide: ./mq.sh film again)' if film is not None else '')}"); SLV_OUT[c.name] = SLV.run(MS, c.fps, pre, c.frames if c.loop else 0, takes=json.load(open(tf))['now'] if os.path.exists(tf) else None, guide=gd)
         O = SLV_OUT[c.name]                                              # the simple version has the same body: the same sleeves
         for r, o, M in zip(REC, O, MS[pre:]):
             for n_, m in SLV.local(o, M).items(): l, q, _ = Matrix(m.tolist()).decompose(); r[n_] = (q, l)
