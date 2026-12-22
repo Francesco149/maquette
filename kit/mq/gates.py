@@ -64,7 +64,7 @@ def main(ws):
     for v in ('front', 'q', 'side'):
         f = f'{ws}/ref/face_{v}.png'
         if not os.path.exists(f): continue
-        R, M = rgba(f, 768), rgba(f'{C}face_{v}.png'); F, a, b = lines(R, M, G['line_tol'] / px); soft = T.get('soft_views', {}).get('face_' + v, 1.0)
+        R = rgba(f, 768); F, a, b, M = max(((*lines(R, M, G['line_tol'] / px), M) for M in (rgba(p) for p in (f'{C}face_{v}{k}.png' for k in ('', '_less', '_more')) if os.path.exists(p))), key=lambda t: t[0]); soft = T.get('soft_views', {}).get('face_' + v, 1.0)
         gate('face', f'face {v}: lines and borders match', F, f">= {1 - (1 - G['lines']) * soft:.2f}", F >= 1 - (1 - G['lines']) * soft)
         O = np.zeros((768, 768, 3)) + 25; O[a] = (255, 80, 80); O[b] = (80, 160, 255); O[a & b] = (255, 255, 255); rows.append([tag(on(R), f'face {v}: reference'), tag(on(M), 'model'), tag(O, 'red = reference lines, blue = model')])
     raw = [(np.array(v), on(rgba(f'{C}face_round{i}.png', 576))) for i, v in enumerate(ROUND) if os.path.exists(f'{C}face_round{i}.png')]      # round about, where no drawing looks

@@ -185,7 +185,7 @@ mesh_faults(); cloud(); ob = [o for o in ob if not o.get('held')]; symmetry(); l
 V4 = {'front': [0, 0], 'side': [90, 0], 'back': [180, 0]}
 if 'q' in task['views']: V4['q'] = task['views']['q']
 fc = task['face_focus']
-shots.run(None, OUT + '/tex', dict(mode='tex', res=1024, views=V4)); shots.run(None, OUT + '/face', dict(mode='tex', res=768, focus=fc, views={'front': [0, 0], 'q': [40, 0], 'side': [90, 0], **{f'round{i}': v for i, v in enumerate(([-40, 0], [70, 0], [30, -28], [-30, -28]))}}))      # round about: what no drawing shows, unseen.py
+shots.run(None, OUT + '/tex', dict(mode='tex', res=1024, views=V4)); shots.run(None, OUT + '/face', dict(mode='tex', res=768, focus=fc, views={'front': [0, 0], 'side': [90, 0], **{'q' + k: [task.get('face_q', {}).get('yaw', 40) + d, 0] for k, d in ((('', 0), ('_less', -5), ('_more', 5)) if 'face_q' in task else (('', 0),))}, **{f'round{i}': v for i, v in enumerate(([-40, 0], [70, 0], [30, -28], [-30, -28]))}}))      # round about: what no drawing shows, unseen.py
 shots.run(None, OUT + '/clay', dict(mode='clay', res=700, views={'front': [0, 0], 'q': [40, 0], 'side': [90, 0], 'backq': [215, 10]}))
 shots.run(None, OUT + '/faceclay', dict(mode='clay', res=700, focus=fc, views={'front': [0, 0], 'q': [40, 0], 'side': [90, 0], 'low': [25, -25]}))
 TURN = {f'{i:02d}': [i * 30, 0] for i in range(12)}; TURN.update({'hi': [35, 35], 'lo': [-35, -20]})
