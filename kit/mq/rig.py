@@ -22,7 +22,7 @@ What lies together moves together (layers()): outer cloth and lining, the walls 
 weights because weights are blurred through space, not only along a part's own edges. an early run found most of this by hand (30 patches
 of `RIG['paint']`, two hours); these rules are that work made general.
 Every vertex gets at most four bones, weights summing to one."""
-import bpy, bmesh, sys, os, json, math
+import bpy, bmesh, sys, os, json, math, hashlib, pickle
 import numpy as np
 from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
@@ -378,7 +378,7 @@ class Rig:
             W = Wn
         return W
 
-    def ease(s, n, W, over=.075, it=60):
+    def ease(s, n, W, over=.1, it=80):
         """Where a suit changes from one limb to the next within a crease (a low armpit), the change is spread: going over whole from one bone to another takes `over` of the way at least, or the fold is torn out into a spike."""
         E = np.array([e.vertices for e in s.ob[n].data.edges]); X = s.V(n); L = np.linalg.norm(X[E[:, 0]] - X[E[:, 1]], axis=1) + 1e-6; deg = np.bincount(E.ravel(), minlength=len(W))[:, None] + 1e-9
         for _ in range(it):
@@ -527,19 +527,37 @@ class Rig:
                     for b, x in w.items(): W[j, names.index(b)] = x / tot
             s.weights[n] = (names, W)
 
+    def known(s, what, *of):
+        """A rig is made ten times over while its words are found, and two things in it take most of the time and hardly ever change: what the sleeves learn in the rehearsal, and the shapes of her hand. Kept by what they follow from (out/rig/WHAT.pickle). -> (what is known or None, a way to keep it)"""
+        h = hashlib.sha1(); [h.update(np.round(np.asarray(x, float), 5).tobytes() if isinstance(x, np.ndarray) else repr(x).encode()) for x in of]; h = h.hexdigest(); p = f'{s.ws}/out/rig/{what}.pickle'
+        def keep(x):
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, 'wb') as f: pickle.dump((h, x), f)
+        try:
+            with open(p, 'rb') as f: k, x = pickle.load(f)
+            return (x if k == h else None), keep
+        except (OSError, ValueError, EOFError, pickle.UnpicklingError): return None, keep
+
     def rehearse(s):
         """The cloth of a wide sleeve tried out before there is any clip: the arms swing, reach, go up and fold, the cloth falls (sleeve.py), and each point learns which bones carry it best."""
         if not s.sheets: return
-        S = SL.Sleeves(s.arm, dict(sheets=s.sheets, classes=s.cls, cloth=s.conf.get('cloth', {})), s.ob); Ms = SL.rehearsal(S); TR = [S.trunk(M) for M in Ms]
+        S = SL.Sleeves(s.arm, dict(sheets=s.sheets, classes=s.cls, cloth=s.conf.get('cloth', {})), s.ob); Ms = TR = None
         for L in S.sl:
+            code = [open(os.path.join(os.path.dirname(os.path.abspath(__file__)), f)).read() for f in ('sleeve.py', 'steady.py')]; got, keep = s.known('rehearsal_' + L['part'], *code, s.V(L['part']), L['w'], *s.held_by(S), *[x for n, c in sorted(s.cls.items()) if c in ('cloth', 'band', 'skirt') and s.end_of(n) == n for x in (n, s.V(n))], s.conf.get('cloth', {}))      # how the robe beside it is weighted matters little here: the arms move, she stands
+            if got is not None: s.learnt(L, *got); continue
+            if Ms is None: Ms = SL.rehearsal(S); TR = [S.trunk(M) for M in Ms]
             X = S.fall(L, Ms, TR, 30)[30::2]; D = s.sheet_D[L['part']]; w = L['w']
             def solve(w_): L['w'] = w_; return S.fit(L, X)
-            solve(w); e0 = L['err'][0]; C = L['C']; w = SL.learn(w, D, L['V'], X, L['V'] - C.normal(L['V']) * SL.LEAN, np.array([P - C.normal(P) * SL.LEAN for P in X]), solve, L['free']); solve(w); sh = s.sheets[L['part']]; o = s.ob[L['part']]; n = sh['cloth']
-            for k, b in enumerate(sh['bones']):
-                g = o.vertex_groups.get(b) or o.vertex_groups.new(name=b); g.remove([int(i) for i in L['free']] + [int(i) + n for i in L['free']])
-                for i in L['free']:
-                    if w[i, k] > 1e-4: g.add([int(i), int(i) + n], float(w[i, k]), 'REPLACE')
-            print(f"CLOTH {L['part']}: {n} points on {len(sh['bones'])} bones, carried to {L['err'][0] * 1000:.1f} mm (before learning {e0 * 1000:.1f})")
+            solve(w); e0 = L['err'][0]; C = L['C']; w = SL.learn(w, D, L['V'], X, L['V'] - C.normal(L['V']) * SL.LEAN, np.array([P - C.normal(P) * SL.LEAN for P in X]), solve, L['free']); solve(w); keep((w, L['err'][0], e0)); s.learnt(L, w, L['err'][0], e0)
+
+    def held_by(s, S): k = [i for i, b in enumerate(S.names) if not b.startswith(('tail_', 'hair', 'skirt'))]; return [S.names[i] for i in k], S.rest[k]
+    def learnt(s, L, w, e, e0):
+        sh = s.sheets[L['part']]; o = s.ob[L['part']]; n = sh['cloth']
+        for k, b in enumerate(sh['bones']):
+            g = o.vertex_groups.get(b) or o.vertex_groups.new(name=b); g.remove([int(i) for i in L['free']] + [int(i) + n for i in L['free']])
+            for i in L['free']:
+                if w[i, k] > 1e-4: g.add([int(i), int(i) + n], float(w[i, k]), 'REPLACE')
+        print(f"CLOTH {L['part']}: {n} points on {len(sh['bones'])} bones, carried to {e * 1000:.1f} mm (before learning {e0 * 1000:.1f})")
 
     def ornaments(s):
         """A small thing worn on a garment (a brooch, a clasp, a flower, a bow) moves as one piece with the spot it sits on."""
@@ -737,12 +755,12 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
             idx = [names.index(b) for b in nn]
             for (i, _, f, _), w in zip(rows, Wc): W[i] *= (1 - f); W[i, idx] += w / (w.sum() + 1e-12) * f; g[i] = f
         ring = g > 0                                                       # ease the border between copied and own weights over a few rings of hidden skin
-        S = s.smooth('body', W, 2); suited = np.zeros(len(X), bool); suited[[r[0] for n, rows in hits.items() for r in rows if r[2] > .95 and (s.kind[n] == 'suit' or r[3] < .005)]] = True; W = np.where(ring[:, None] & ~suited[:, None], S, W); s.weights['body'] = (names, W)
+        S = s.smooth('body', W, 2); suited = np.zeros(len(X), bool); suited[[r[0] for n, rows in hits.items() for r in rows if r[2] > .95 and (s.kind[n] == 'suit' or r[3] < .005)]] = True; s.suited = np.zeros(len(X), bool); s.suited[[r[0] for n, rows in hits.items() if s.kind[n] == 'suit' for r in rows if r[2] > .95]] = True; W = np.where(ring[:, None] & ~suited[:, None], S, W); s.weights['body'] = (names, W)
 
     def slim(s, keep=.62, fade=.035):
         """Legs slim down where a skirt hides them, arms inside wide sleeves, as the shape key `fit` (on in the rig; a bare outfit turns it off): the valleys of the
         pleats sit deeper than its outside, and a full leg shows through them in every stride. Full size near the hem, where it is seen."""
-        if not getattr(s, 'skirt', None) and not getattr(s, 'sleeve', None): return
+        if not getattr(s, 'skirt', None) and not getattr(s, 'sleeve', None) and 'suit' not in s.kind.values(): return
         o = s.ob['body']; X = s.V('body'); Y = X.copy(); bl = [b for b in s.bones if not any(b.startswith(c) for c in s.chains) and not b.endswith(('Helper', 'Twist', 'Soft'))]; names = bl; dom = s.seg_dist(X, bl)[0].argmin(1)
         hem = max([v['hem'] for v in getattr(s, 'skirt', {}).values()] or [9.])
         for n, sl in getattr(s, 'sleeve', {}).items():                     # the arm inside its sleeve, full again toward the cuff
@@ -764,6 +782,10 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
                 t = np.clip((X[m] - p) @ d / (d @ d), 0, 1); C = p + t[:, None] * d; z = X[m][:, 2]
                 g = np.clip((z - hem - .04) / fade, 0, 1) * np.clip((s.J['hip.L'].z - .01 - z) / fade, 0, 1); g = g * g * (3 - 2 * g)
                 Y[m] = C + (X[m] - C) * (1 - (1 - keep) * g * shown[m])[:, None]
+        in_ = getattr(s, 'suited', np.zeros(len(X), bool))
+        if in_.any():                                                      # inside a suit nobody sees her: she steps back toward her bones, or a low armpit drags her out through the waist; whole again where the suit ends
+            from scipy.spatial import cKDTree
+            A = cKDTree(X[~in_]).query(X)[0] if (~in_).any() else np.full(len(X), 1.); g = np.clip((A - .012) / fade, 0, 1) * in_; P_, Q_ = s.segs(bl); p, q = P_[dom], Q_[dom]; t = np.clip(((X - p) * (q - p)).sum(1) / ((q - p) ** 2).sum(1), 0, 1); C = p + t[:, None] * (q - p); Z = C + (X - C) * (1 - .32 * g)[:, None]; near = np.linalg.norm(Z - C, axis=1) < np.linalg.norm(Y - C, axis=1); Y[near] = Z[near]
         tight = [n for n, c in s.cls.items() if c == 'sleeve' and n not in getattr(s, 'sheets', {})]; T = [BVHTree.FromPolygons([tuple(v) for v in s.V(n)], [tuple(p.vertices) for p in s.ob[n].data.polygons]) for n, c in s.cls.items() if s.kind[n] == 'cloth' and s.on_trunk(s.V(n))] if tight else []
         if T:                                                              # round the seam of a tight sleeve two garments pull at one skin: under both, away from their edges, it steps back a little
             T += [BVHTree.FromPolygons([tuple(v) for v in s.V(n)], [tuple(p.vertices) for p in s.ob[n].data.polygons]) for n in tight]; N = np.array([v.normal for v in o.data.vertices]); near = np.min([np.linalg.norm(X - np.array(s.J['shoulder' + sx]), axis=1) for sx in ('.L', '.R')], 0) < .8 * s.J['shoulder.L'].x; in_ = np.zeros(len(X))
@@ -858,7 +880,10 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
         s.skin_weights(); s.cloth_weights(); s.armholes(); s.tuck(); s.layers(); s.eased(); s.hair_weights(); s.tail_weights(); s.helper_weights(); s.lining(); s.under(); s.ornaments(); s.sewn_on(); soft.weigh(s); s.mount(); s.feet(); s.bind(); s.slim(); s.rehearse()
         hum = {b: b for b in s.bones if not any(b.startswith(c + '.') for c in s.chains) and not b.endswith(('Helper', 'Twist', 'Soft')) and not b.startswith('sleeve_')}
         from mq import hands, prop; HI = s.info.get('held') or {}; hm = [o for n, o in s.ob.items() if n.startswith('hand') and s.V(n)[:, 0].mean() > 0]
-        shapes, holds = hands.solve(s.arm.data.bones, hm[0], {**prop.sizes(HI), **s.conf.get('holds', {})}) if hm and 'leftThumbMetacarpal' in s.bones else ({}, {})
+        shapes = holds = {}
+        if hm and 'leftThumbMetacarpal' in s.bones:
+            H_ = {**prop.sizes(HI), **s.conf.get('holds', {})}; nm, W = s.weights[hm[0].name]; k = np.argsort(nm); got, keep = s.known('hand', open(hands.__file__).read(), s.V(hm[0].name), sorted(nm), np.asarray(W)[:, k], [list(p) for b in sorted(s.bones) if b.startswith('left') and ('Hand' in b or any(f in b for f in FING)) for p in s.bones[b][:2]], repr(sorted(H_.items(), key=str)))
+            shapes, holds = got or hands.solve(s.arm.data.bones, hm[0], H_); keep((shapes, holds)) if got is None else None
         held = prop.rig(s.arm, HI, hm[0], shapes, holds) if shapes else {}; s.cls.update({n: 'held' for h in held.values() for n in h['parts']})      # last: what she holds changes nothing about her
         info = dict(kinds=s.kind, why=s.sorted.why, notes=s.sorted.notes, tails={n: dict(parent=t['parent'], off=t['off']) for n, t in s.tails.items()}, shapes=shapes, holds=holds, held=held, bones=len(s.bones), humanoid=sorted(hum), helpers=[h[0] for h in s.helper_spec], chains=s.chains, classes=s.cls, faults=s.faults,
                     hands=getattr(s, 'hand_info', {}), skirt=getattr(s, 'skirt', {}), hair={g: dict(parts=h['parts']) for g, h in getattr(s, 'hair', {}).items()}, sheets=getattr(s, 'sheets', {}), soft=s.soft, cloth={k: v for k, v in s.conf.get('cloth', {}).items() if k != 'bones'})

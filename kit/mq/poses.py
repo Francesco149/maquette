@@ -80,7 +80,7 @@ if Z: VIEWS = Z.get('views', VIEWS)
 elif not STATS and not SHARE[0]: bones_view()
 rep = {}; CK = rig_check.Check(arm, RIGI, obs, WS) if not Z and want == list(POSES) else None; want = want[SHARE[0]::SHARE[1]]; SHARE[0] and CK and CK.rows.clear()      # what is so at rest is said once
 for n in want:
-    P, root = POSES[n]; motion.pose(arm, P, root); sleeve.settle(arm, RIGI, bpy.data.objects, 16); bpy.context.view_layer.update(); rep[n] = strain()
+    P, root = POSES[n]; motion.pose(arm, P, root); sleeve.settle(arm, RIGI, bpy.data.objects); bpy.context.view_layer.update(); rep[n] = strain()
     if CK: CK.look(n, rep[n])
     if not STATS: shots.run(None, f'{OUT}/{"zoom" if Z else "pose"}_{n}', dict(mode=Z.get('mode', 'tex') if Z else 'tex', res=Z.get('res', 700) if Z else 520, views=VIEWS, focus=Z and Z.get('focus')))
 JOINTS = {'elbow 130': ({'leftLowerArm': [('x', -130)]}, 'leftLowerArm'), 'knee 110': ({'leftUpperLeg': [('x', -70)], 'leftLowerLeg': [('x', 110)]}, 'leftLowerLeg'),

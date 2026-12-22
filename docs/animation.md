@@ -4,7 +4,7 @@ The model is the finished part of this project. Rig and animation run and come o
 
 ## What is there
 
-- **A rig by code**, no AI: a humanoid skeleton with VRM bone names and three bones a finger, helper bones that keep elbows and knees from collapsing, chains for hair and skirt, bones spread over wide sleeves, weights by kind of part.
+- **A rig by code**, no AI: a humanoid skeleton with VRM bone names and three bones a finger, helper bones that keep elbows and knees from collapsing, chains for hair and skirt, bones spread over wide sleeves, weights by kind of part. What a part is, its shape and place say (`kit/mq/sort.py`): one wall round both legs is a skirt, a tube round each is trousers, a thing rooted at one end and free at the other a tail; a buckle goes with the spot it sits on. Eleven test poses are then measured (`kit/mq/rig_check.py`): what stayed behind, floats, tears or shows skin, and an agent looks at them and mends by a few words (`kit/RIG.md`).
 - **Clips as source files** (`clips/*.py`): angles in named channels (`armL.out`, `elbowR`, `hips.turn`), feet that are planted by plan and solved, layers on top. Five ready moves that fit themselves to her legs, skirt and sleeves: idle, walk, march, jump, greet.
 - **A library**: 38 clips by a professional animator (CC0) and 28 everyday gestures of our own, that play on any body the kit rigs, and a measured description of what each action looks like. See below.
 - **Checks**: feet that slide or sink, skin through cloth, cloth through cloth, joints that pop, edges that stretch, sleeves that do not hang, jerk, or let one look through them; and

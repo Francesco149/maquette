@@ -211,6 +211,8 @@ class Sort:
             wraps = any(sectors(round_axis(s.D[n], p, q)[2]) >= 9 for p, q in [(s.J['neck'], np.array((s.mx, s.J['hip.L'][1], s.hz)))] + [(s.J[a + x], s.J[c + x]) for _, a, c in LIMBS for x in ('.L', '.R')])
             if s.size[n] < .2 and e[1] > .4 * e[0] and not wraps and (h := s.host(n)): s.put(n, 'on:' + h, 'a stiff piece as wide as it is long')
             else: s.put(n, 'cloth', 'worn close to her')
+        for n in [n for n in names if n not in s.kind and s.size[n] >= .04]:      # a short sock on a short leg
+            if any(np.median(r[m := (t > -.1) & (t < 1.1)]) < 2.2 * s.R[a + x] and sectors(f[m]) >= 11 for _, a, c in LIMBS for x in ('.L', '.R') for t, r, f in [round_axis(s.D[n], s.J[a + x], s.J[c + x])] if ((t > -.1) & (t < 1.1)).mean() > .5): s.put(n, 'cloth', 'round a limb, close to it')
         tiny = [n for n in names if n not in s.kind]; lone = [n for n in tiny if n in flat and s.size[n] >= .05 and s.size[n] > 3 * np.sort(s.hi[n] - s.lo[n])[0]]
         for n in lone: s.put(n, 'over:' + flat[n], 'lies on it')
         tiny = [n for n in tiny if n not in lone]; grp = {n: [n] for n in tiny}; pairs = []

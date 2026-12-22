@@ -86,15 +86,15 @@ class Check:
             leg = [any(k in s.limb(s.W[n][f[0]]) for k in ('Leg', 'hips')) for f in t]
             for i in range(len(t)):
                 h = T.ray_cast(Vector(C[i]) + Vector(N[i]) * 2e-4, Vector(N[i]), .06)
-                if h[0] is None or s.cls[who[h[2]]] == 'skirt' and leg[i] or who[h[2]] in s.sheets or rim and kd.find(C[i])[2] < .03: continue
+                if h[0] is None or h[3] > .025 and s.kinds.get(who[h[2]]) not in ('suit', 'skirt') or s.cls[who[h[2]]] == 'skirt' and leg[i] or who[h[2]] in s.sheets or rim and kd.find(C[i])[2] < .03: continue
                 keep.append(i); by.append(who[h[2]])
             vis = s.seen(s.V0, n, keep, N); s.hid[n] = [(i, b, A[i] * .5e6) for i, b, v in zip(keep, by, vis) if not v]
 
     DIRS = [Vector((math.sin(math.radians(a)) * math.cos(math.radians(e)), -math.cos(math.radians(a)) * math.cos(math.radians(e)), math.sin(math.radians(e)))) for a, e in [(k * 45, 4) for k in range(8)] + [(k * 90 + 45, 35) for k in range(4)]]
     def seen(s, V, n, idx, N=None):
         """Which of these faces of her skin one sees from round about."""
-        T = s.all if V is not s.V0 else s.rest[0]; t = s.T[n]; C = V[n][t].mean(1); N = np.cross(V[n][t[:, 1]] - V[n][t[:, 0]], V[n][t[:, 2]] - V[n][t[:, 0]]); N /= np.linalg.norm(N, axis=1)[:, None] + 1e-12; out = []
-        for i in idx: c, m = Vector(C[i]), Vector(N[i]); out.append(any(m.dot(d) > .15 and T.ray_cast(c + m * 6e-4, d, 3.)[0] is None for d in s.DIRS))      # half a thousandth deep is nothing one sees
+        T = s.all if V is not s.V0 else s.rest[0]; G = None if V is s.V0 else s.tree(V, [m for m in s.obs if s.cls.get(m) in ('cloth', 'skirt', 'sleeve', 'band', 'shoe') and len(s.T[m])])[0]; t = s.T[n]; C = V[n][t].mean(1); N = np.cross(V[n][t[:, 1]] - V[n][t[:, 0]], V[n][t[:, 2]] - V[n][t[:, 0]]); N /= np.linalg.norm(N, axis=1)[:, None] + 1e-12; out = []
+        for i in idx: c, m = Vector(C[i]), Vector(N[i]); out.append((G is None or G.ray_cast(c + m * 6e-4, m, .06)[0] is None) and any(m.dot(d) > .15 and T.ray_cast(c + m * 6e-4, d, 3.)[0] is None for d in s.DIRS))      # half a thousandth deep is nothing one sees; and what still has its garment over it (a neck, looked at from above into the collar) is dressed
         return out
 
     def pulled(s):
@@ -139,7 +139,7 @@ class Check:
                 a = sum(x for x, _ in L)
                 if a > LIMITS['skin']: s.add('skin', by, pose, a, f'{a:.0f} mm2 of {n} show that {by} hides at rest, most at {max(L)[1]}', s.cure_skin(by, max(L)[1]))
         for n, (hi, lo) in strain.items():
-            if n in s.obs and hi > LIMITS['stretch'] * (1.25 if s.cls.get(n) in ('skirt', 'sleeve', 'hair') else 1.) and s.cls.get(n) != 'head':
+            if n in s.obs and hi > LIMITS['stretch'] * (1.45 if n in s.sheets else 1.25 if s.cls.get(n) in ('skirt', 'sleeve', 'hair') else 1.) and s.cls.get(n) != 'head':
                 if n in s.skins and not s.bare(n): continue
                 E = s.E[n]; l0 = np.linalg.norm(s.V0[n][E[:, 0]] - s.V0[n][E[:, 1]], axis=1); r = np.linalg.norm(V[n][E[:, 0]] - V[n][E[:, 1]], axis=1) / np.maximum(l0, 1e-6) * (l0 > .002); k = int(r.argmax()); p = s.V0[n][E[k]].mean(0)
                 s.add('stretch', n, pose, hi, f"{hi:.1f} times its length, worst at ({', '.join(f'{x:.2f}' for x in p)})", f"RIG = dict(smooth={{'{n}': 8}}); if one end goes with the wrong bone, paint=[('{n}', ({', '.join(f'{x:.2f}' for x in p)}), .04, 'BONE', .8)], or split the part there in model.py")

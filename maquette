@@ -54,9 +54,10 @@ selftest)                                                              # selftes
   for D in "${A[@]}"; do (
     [ -f "$H/examples/$D/model.py" ] || die "no example '$D'"; W=$(mktemp -d)/$D; kit "$W" GUIDE.md; cp "$H/examples/$D"/{model,clips}.py "$W/"; mkdir -p "$W/ref" "$W/clips"; [ -z "$LONG" ] || cp "$H/examples/$D/long.py" "$W/clips/"; cp "$H/examples/$D/task.json" "$W/ref/"; cd "$W"; echo "workspace: $W"; fail() { echo "SELFTEST FAILED at: $1 (workspace $W)"; exit 1; }
     ./mq.sh build || fail build; "$BL" -setaudio None -b --disable-autoexec -P "$H/tools/refs_from_model.py" -- "$W" | grep '^REFS' || fail references
-    ./mq.sh check || fail check; ./mq.sh rig || fail rig; ! grep -q FAULTS out/rig.log || fail 'rig faults'; ./mq.sh anim || fail animation; [ -s out/anim.glb ] && ! grep -q FAIL out/anim_report.md || fail 'animation checks'
+    ./mq.sh check || fail check; ./mq.sh rig || fail rig; ! grep -q FAULTS out/rig.log || fail 'rig faults'; ! grep -q '^- FAIL' out/rig_report.md || fail 'the check of the rig (out/rig_report.md)'; ./mq.sh anim || fail animation; [ -s out/anim.glb ] && ! grep -q FAIL out/anim_report.md || fail 'animation checks'
     if [ "$D" = "${A[0]}" ]; then                                       # once is enough: candidates side by side, and the journal of all this
       mkdir -p clips vary; echo "c = moves.play('agree', 'yes')" > clips/agree.py; printf 'def wide(c, s, k=1.):\n    moves.offset(c, s, [(20, dict(out=12 * k)), (40, dict(out=12 * k))])\n    moves.crook(c, s, [(20, 15 * k), (40, 15 * k)])\n' > vary/agree.py
+      uv run -q --script "$H/tools/sort_test.py" || fail 'what is trousers, what is a skirt (tools/sort_test.py)'
       ./mq.sh vary agree --draft --rounds 1 && [ -s out/look_vary_agree.jpg ] && ./mq.sh vary agree --take L=wide && tail -1 clips/agree.py | grep -q taken_1 || fail 'candidates side by side (vary)'
       echo "c = moves.play('jerk', 'yes'); c.key(20, {'armR.out': 0}).key(21, {'armR.out': 120}).key(40, {'armR.out': 120}).key(50, {'armR.out': 0})" > clips/jerk.py      # an arm that jumps: a draft says so, and a sleeve that jerks with it is not taken again for it
       [[ "$(./mq.sh anim jerk --draft)" = *'FAIL pops'*right* ]] && [ ! -f out/anim/jerk.gates.json ] || fail 'a draft says what is wrong with the motion'; rm clips/jerk.py
