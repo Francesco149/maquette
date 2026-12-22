@@ -151,7 +151,7 @@ def face_numbers():
     if not ok: return
     nz = min(ok, key=ok.get); n0 = min(hit(0, nz + d) or 9 for d in (-.08, -.05, -.02, 0, .02, .05, .08)); g = lambda x, z: (lambda y: None if y is None else round((y - n0) / W, 3))(hit(x, z))
     form = faceform.shape(np.concatenate([np.array([[bpy.data.objects[n].data.vertices[i].co for i in t.vertices] for t in tris_(bpy.data.objects[n])]) for n in (F['part'], 'mouth_lips', 'mouth_in') if n in bpy.data.objects]), W, F['chin'], H, cx)
-    rep['face'] = dict(nose_z=nz, H_over_W=round(H / W, 3), profile={str(z): g(0, z) for z in (.1, .2, .3, .4, .7, .8, 1.0, 1.2, 1.4, 1.6, 1.8)},
+    rep['face'] = dict(cx=float(cx), nose_z=nz, H_over_W=round(H / W, 3), profile={str(z): g(0, z) for z in (.1, .2, .3, .4, .7, .8, 1.0, 1.2, 1.4, 1.6, 1.8)},
                        across={str(k): round(v, 3) for k, v in form['brow'].items() if v == v}, form={k: round(float(form[k]), 3) for k in ('room', 'bump', 'corner', 'mouth') if form[k] == form[k]}, line=form['line'], cheek={str(x): (lambda a, b: None if a is None or b is None else round(a - b, 3))(g(x, .3), g(0, .3)) for x in (.2, .4)})
 
 def bend():
@@ -201,7 +201,7 @@ shots.run(None, OUT + '/tex', dict(mode='tex', res=1024, views=V4)); shots.run(N
 shots.run(None, OUT + '/clay', dict(mode='clay', res=700, views={'front': [0, 0], 'q': [40, 0], 'side': [90, 0], 'backq': [215, 10]}))
 hidden = [o for o in ob if not o.hide_render and not (o.get('mat') in ('face', 'eye', 'mouth') and not o.name.startswith('hair'))]      # the bare head: what hair and collar hide is what turns wrong
 for o in hidden: o.hide_render = True
-bf = [*fc[:3], fc[3] * .8] if not rep['face'] else [fc[0], fc[1], info['face']['chin'] + .8 * info['face']['H'], info['face']['W'] * 2.7]
+bf = [*fc[:3], fc[3] * .8] if not rep['face'] else [rep['face']['cx'], info['face']['ny'] + .5 * info['face']['W'], info['face']['chin'] + .8 * info['face']['H'], info['face']['W'] * 2.9]
 shots.run(None, OUT + '/faceclay', dict(mode='clay', res=700, focus=bf, views={'front': [0, 0], 'q': [40, 0], 'side': [90, 0], 'low': [25, -25]})); shots.run(None, OUT + '/bare', dict(mode='tex', res=768, focus=bf, views={'q': [40, 0], 'far': [55, 0], 'low': [-25, -25]})); rep['bare'] = bf
 for o in hidden: o.hide_render = False
 TURN = {f'{i:02d}': [i * 30, 0] for i in range(12)}; TURN.update({'hi': [35, 35], 'lo': [-35, -20]})

@@ -206,11 +206,20 @@ class Expr:
         return {'up': .3 * hm + 0 * t, 'joy': .12 * hm + 0 * t, 'angry': (-.34 + .4 * t) * hm, 'sad': (.42 - .46 * t) * hm, 'flat': (.26 - .32 * t) * hm, 'raise': (.5 + .1 * np.sin(math.pi * t)) * hm, 'lower': (-.42 + .12 * t) * hm, 'knit': (-.62 + .74 * t) * hm, 'plead': (.6 - .7 * t) * hm}[kind]
 
     # ------------------------------------------------------------- the mouth: a slit with loops and a pocket
+    def _block(s, cz, rx, rz):
+        """A clean rectangle of the Face grid's own cells round the mouth: no steps in its edge, clear of the eyes, a row away from the jaw line. Nothing if the shell is no longer that grid."""
+        G = getattr(s.F, 'grid', None)
+        if not G: return None
+        V = s.F.v; have = {frozenset(q) for q in s.F.f}; J = len(G[0]) // 2; Z = [V[r[J]][2] if r[J] is not None else np.nan for r in G]; cell = lambda i, j: frozenset((G[i][j], G[i][j + 1], G[i + 1][j + 1], G[i + 1][j]))
+        lo = max([i for i, z in enumerate(Z) if z <= cz - rz and i >= 1], default=1); hi = min([i for i, z in enumerate(Z) if z >= cz + rz], default=0); im = int(np.nanargmin(np.abs(np.array(Z) - cz))); w = next((j for j in range(2, J) if G[im][J + j] is not None and V[G[im][J + j]][0] >= rx), 0)
+        while hi > 1 and Z[hi - 1] > cz + .15 * rz and any(cell(i, j) not in have for i in range(lo, hi) for j in range(J - w, J + w)): hi -= 1
+        out = {cell(i, j) for i in range(lo, hi) for j in range(J - w, J + w)}; return out if w and hi - lo >= 2 and Z[lo] < cz - .3 * rz and Z[hi] > cz + .3 * rz and out <= have else None
     def _cut(s):
         F = s.F; cz, w = s.mouth; cx = 0.; rx, rz = max(1.9 * w, .42 * s.U), max(1.45 * w, .25 * s.U); hh = .012 * w; V0 = F.v.copy(); T0 = tris(F.f)
         C = A([V0[q].mean(0) for q in F.f]); N = A([np.cross(V0[q[1]] - V0[q[0]], V0[q[-1]] - V0[q[0]]) for q in F.f])
-        for grow in (1, 1.15, 1.3, 1.5, 1.7, 2.0, 2.3):               # a coarse face: take a larger region until its edge is one ring
-            rem = (((C[:, 0] - cx) / (rx * grow)) ** 2 + ((C[:, 2] - cz) / (rz * grow)) ** 2 < 1) & (N[:, 1] * s.fs > 0)
+        block = s._block(cz, rx, rz)
+        for grow in ((0,) if block else ()) + (1, 1.15, 1.3, 1.5, 1.7, 2.0, 2.3):               # a face of another make: take a larger region until its edge is one ring
+            rem = A([frozenset(q) in block for q in F.f]).astype(bool) if not grow else (((C[:, 0] - cx) / (rx * grow)) ** 2 + ((C[:, 2] - cz) / (rz * grow)) ** 2 < 1) & (N[:, 1] * s.fs > 0)
             keep = [q for q, r in zip(F.f, rem) if not r]; gone = [q for q, r in zip(F.f, rem) if r]
             ek = {(a, b) for q in keep for a, b in zip(q, q[1:] + q[:1])}; nxt = {}; bad = False
             for q in gone:
@@ -222,7 +231,7 @@ class Expr:
             if len(loop) == len(nxt) and len(loop) % 2 == 0 and len(loop) >= 8: break
         else: raise ValueError(f'Expr: no clean ring of faces round the mouth at z {cz}: check mouth=(z, half width) and that the face is quads there')
         if grow > 1: print(f'NOTE Expr: the face is coarse at the mouth: cut a region {grow}x the default')
-        rx, rz = rx * grow, rz * grow; B = np.array(loop, int); k = len(B); P = V0[B]; th = np.arctan2((P[:, 2] - cz) / rz, (P[:, 0] - cx) / rx)
+        B = np.array(loop, int); k = len(B); P = V0[B]; rx, rz = (rx * grow, rz * grow) if grow else (np.ptp(P[:, 0]) / 2, np.ptp(P[:, 2]) / 2); th = np.arctan2((P[:, 2] - cz) / rz, (P[:, 0] - cx) / rx)
         cont = np.stack([cx + w * np.cos(th), cz + hh * np.sin(th)], 1); V = list(V0); UV = list(F.uv); uvc = F.uv[B].mean(0); faces = list(keep)
         prev = list(B); rings = []
         while k < 40:                                                     # double the ring: k quads and k triangles, then 2k round the slit
