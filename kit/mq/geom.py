@@ -249,7 +249,7 @@ class Face:
         ul, uh, vl, vh = lo[0] - pad[0], min(hi[0] + pad[0], .80), lo[1] - pad[1], hi[1] + pad[1]
         ul = max(ul, .05); na, nb = 5, 5                                # cells across and up the eye block
         nu = max(2, round((ul) / .085)); U = list(np.linspace(0, ul, nu + 1)) + list(np.linspace(ul, uh, na + 1)[1:])
-        U += list(np.linspace(uh, 1, max(3, round((1 - uh) / .1)) + 1)[1:]); nlo = max(4, round(vl / .05)); hiN = max(3, round((1 - vh) / .11))
+        U += list(np.linspace(uh, 1, max(3, round((1 - uh) / .1)) + 1)[1:]); nlo = max(4, round(vl / .04)); hiN = max(3, round((1 - vh) / .11))
         Vv = list(np.linspace(0, vl, nlo + 1)) + list(np.linspace(vl, vh, nb + 1)[1:]) + list(np.linspace(vh, 1, hiN + 1)[1:])
         i0, j0 = nlo, nu; pu, pv, f, fl = [], [], [], []; idx = [[0] * len(U) for _ in Vv]
         for i, v in enumerate(Vv):
@@ -275,7 +275,7 @@ class Face:
             f += [[prev[j], prev[(j + 1) % k], cur[(j + 1) % k], cur[j]] for j in range(k)]; prev = cur
         P = s._S(A(pu), A(pv)); s.rim = P[prev].copy(); s.rim_y = s.rim[:, 1].max()
         uv = np.stack([A(pu) * s.W * 1.75, A(pv) * s.top * s.H], 1); cen = uv[prev].mean(0)
-        for sh, d in ((.985, .45), (.97, 1.0)):                        # the socket wall, to behind the eye plate
+        for sh, d in ((.994, .45), (.988, 1.0)):                       # the socket's wall; Expr carries it back to the eye plate, wherever that lies, and makes it a part of the eye
             o = len(P); b = s.rim.mean(0); q = b + (s.rim - b) * [sh, 1, sh]; q[:, 1] = s.rim[:, 1] + socket * s.W * d
             P = np.vstack([P, q]); uv = np.vstack([uv, cen + (uv[prev] - cen) * (1 - .04 * d)]) if d < 1 else np.vstack([uv, cen + (uv[o - k:o] - cen) * .95]); cur = list(range(o, o + k))
             f += [[prev[j], prev[(j + 1) % k], cur[(j + 1) % k], cur[j]] for j in range(k)]; prev = cur
@@ -302,7 +302,8 @@ class Face:
         for a in g:
             for b in g:
                 x, z = b * math.sqrt(1 - a * a / 2) * h[0], a * math.sqrt(1 - b * b / 2) * h[1]; r2 = (x / h[0]) ** 2 + (z / h[1]) ** 2
-                V.append((c[0] + x, ym + back * s.W + slope * x * .85 + sz * z * .85 - dish * s.W * (r2 - .5), c[1] + z)); UV.append((x + h[0], z + h[1]))
+                y = max(ym + back * s.W + slope * x * .85 + sz * z * .85 - dish * s.W * (r2 - .5), float(s.y(c[0] + x, c[1] + z)) + .5 * back * s.W)      # behind the skin everywhere: at the outer corner the face turns away faster than a flat plate
+                V.append((c[0] + x, y, c[1] + z)); UV.append((x + h[0], z + h[1]))
         for i in range(n - 1):
             for j in range(n - 1): k = i * n + j; F.append([k, k + 1, k + n + 1, k + n])
         p = Part(name, V, F, UV, mat, texel=texel, kind='decal'); return p
