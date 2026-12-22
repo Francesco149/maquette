@@ -138,7 +138,8 @@ in an idle; hands reach the crown and cross on the chest, and go round the bust,
   stretch with root up, legs straight, arms up, head up.
 - **Exaggeration [chibi]** is for emotes, jumps and reactions, not for rest and walking: there head turns and tilts 1.5-2x what a person does, hands open wide or curl tight. Feet lift clearly off the ground.
 - **Walks.** `walk` is the everyday one, `march` big and proud.
-- **Wide sleeves are cloth** (simulated when a clip is baked: weight, air, the arm inside, her clothes beside them) and baked onto bones. Key the arm and the hand, never the sleeve. If five takes
+- **Wide sleeves are cloth** (simulated when a clip is baked: weight, air, the arm inside, her clothes beside them) and baked onto bones. Key the arm and the hand, never the sleeve. The cloth knows every
+  finger; where skin still comes through it, `sleeve` says what (thumb, forearm), through which wall and when: turn that hand off the cloth (`facing`, `aim`, `crook`), or `take=1`. If five takes
   of it fail, the arm asks too much of it: give it room (a few degrees more `out`), or a frame or two more for
   the move. **Soft parts** (bust, seat, thighs, belly) swing by themselves when `RIG = dict(soft=dict(bust=1., seat=.7, thigh=.6))` says so (then `./mq.sh rig`); less in one clip: `c.spring('soft', bust=.4)`. Do not key them. Other cloth: `RIG = dict(cloth=dict(grav=9.8, air=14, drag=1.6))`, then `./mq.sh rig`.
 - **The arms.** They hang as close as her clothes let them (`BODY['hang']`); arms held off the body all the time read as a doll. A hand that
