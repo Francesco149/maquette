@@ -14,6 +14,8 @@ The checks:
             them to eight cameras round her in every frame, so a crossing nobody can see is no fault and one seen only from dead ahead is
   covered   the same judged on the surface (vertices and face points out through the garment over them): says where
   sleeve    the arm does not come through its sleeve (a lining faces the arm, so `covered` cannot tell); a wide sleeve may slide down a raised arm and bare it
+            and no skin (a thumb, a forearm, the other hand) crosses the cloth of a wide sleeve away from its open edge, where one sees it, for more than three frames: that a hand has left by the opening
+            and lies on the cloth is right, that its surface goes through the cloth never is. Three frames or less are a note
   lining    nowhere round her does one look through a wide sleeve: where its back would show there is lining or the arm, not her clothes or the air; and no lining shows outside
   through   cloth does not pass through other cloth: no more of a sleeve sits inside the robe, sash or skirt than at rest (an early rig had half a bag in
             the hakama with every other check green), nor does the hanging hair
@@ -186,9 +188,9 @@ def seen_now():
 
 FACES = {}; FBASE = {}; SEEN = {}
 CAMS = [(0, 0), (35, 8), (90, 0), (145, 8), (180, 0), (-35, 8), (-90, 0), (-145, 8)]
-def visible(pts):
+def visible(pts, out=None):
     """The points some camera can see: a ray toward the camera from just in front of the point meets nothing (hair,
-    a sleeve, another garment). Built once a frame over every shown mesh."""
+    a sleeve, another garment). Built once a frame over every shown mesh. out: seen from this side alone (a normal for each point)."""
     import math as m
     f = (arm.animation_data.action.name if arm.animation_data and arm.animation_data.action else None, sc.frame_current)
     if SEEN.get('f') != f:
@@ -198,7 +200,7 @@ def visible(pts):
             V, _, F = posed(o); Vs.append(V); own += [(o.name, k) for k in range(len(F))]; Fs += [tuple(i + off for i in fc) for fc in F]; off += len(V)
         SEEN.clear(); SEEN['f'] = f; SEEN['t'] = BVHTree.FromPolygons(np.vstack(Vs).tolist(), Fs); SEEN['of'] = own
     T = SEEN['t']; dirs = [Vector((m.sin(m.radians(a)) * m.cos(m.radians(e)), -m.cos(m.radians(a)) * m.cos(m.radians(e)), m.sin(m.radians(e)))) for a, e in CAMS]
-    return [p for p in pts if any(T.ray_cast(Vector(p) + d * .0006, d, 3.)[0] is None for d in dirs)]   # 0.6 mm: the next layer of a pleat may be that close
+    return [p for i, p in enumerate(pts) if any((out is None or d.dot(out[i]) > .1) and T.ray_cast(Vector(p) + d * .0006, d, 3.)[0] is None for d in dirs)]   # 0.6 mm: the next layer of a pleat may be that close
 
 def face_points(o, V):
     """Points across a part's covered faces (centre and edge middles): a coarse part pokes through between its vertices."""
@@ -327,7 +329,7 @@ def round_arm(T, p, sd):
         if best is None or (p - c).length < best[0]: best = ((p - c).length, c, d.normalized())
     _, c, d = best; u = d.orthogonal().normalized(); w = d.cross(u); return sum(T.ray_cast(c, u * math.cos(k * math.pi / 4) + w * math.sin(k * math.pi / 4), .2)[0] is not None for k in range(8)) >= 6
 
-HEM = {}
+HEM = {}; HEMS = {}
 def at_hem(g, v, r=.025):
     """Skin this near a wide sleeve's open edge may show."""
     if g not in HEM: m = info['sheets'][g]['cloth']; Q = info['sheets'][g]['quads']; HEM[g] = sorted({i for L in C.sleeve.loops_of(Q) if not set(L) & set(info['sheets'][g]['pins']) for i in L}) or [info['sheets'][g]['corner']]
@@ -345,6 +347,62 @@ def out_of_sleeve():
         if len(v) >= 2: v = visible(v)
         if len(v) >= 2: out[g] = np.array(v)
     return out
+
+CROSS = {}; LIMB = {}; DEEP_ = {}
+def limb_of(o):
+    """What of her each point of skin is: ('left', 'thumb'), ('right', 'forearm') ..."""
+    if o.name not in LIMB:
+        gi = {g.index: g.name for g in o.vertex_groups}; out = []
+        for v in o.data.vertices:
+            b = gi[max(v.groups, key=lambda x: x.weight).group] if v.groups else ''; k = next((w for q, w in (('Thumb', 'thumb'), ('Index', 'fingers'), ('Middle', 'fingers'), ('Ring', 'fingers'), ('Little', 'fingers'), ('Hand', 'hand'), ('LowerArm', 'forearm'), ('Forearm', 'forearm'), ('Elbow', 'elbow'), ('UpperArm', 'upper arm'), ('Shoulder', 'shoulder')) if q in b), None)
+            out.append((('left' if b.startswith('left') else 'right') if k else '', k or 'body'))
+        LIMB[o.name] = out
+    return LIMB[o.name]
+
+def pierced(rest=False):
+    """{sleeve: [(point, what of her, the cloth's normal there)]}: where edges of skin cross the cloth of a wide sleeve and a camera sees it, or edges of the cloth the skin (a forearm's are long); not within 4 mm of its
+    open edge, nor deep inside by the shoulder (sleeve.DEEP: nobody looks there; its own upper arm lies there in the tucks, `out_of_sleeve` judges that), nor where they cross as modelled."""
+    from scipy.spatial import cKDTree
+    out = {}
+    for g, sh in SHEETS.items():
+        if not judged(g): continue
+        ob = bpy.data.objects[g]; V, _, F = posed(ob); m = sh['cloth']; F = F[ob.get('lined', 0):]; lo, hi = V[:m].min(0), V[:m].max(0); T = tree(ob); hits = []
+        for o in meshes:
+            if cls.get(o.name) != 'skin' or o.hide_render: continue
+            W, _, Fo = posed(o)
+            if (W.min(0) > hi).any() or (W.max(0) < lo).any(): continue
+            both = tree(o).overlap(T); edges = lambda F, K: {(min(a, b), max(a, b)) for k in K for a, b in zip(F[k], F[k][1:] + F[k][:1])}
+            for i, j in edges(Fo, {k for k, _ in both}):
+                p = Vector(W[i]); d = Vector(W[j]) - p; l = d.length; h = T.ray_cast(p, d / l, l) if l > 1e-6 else (None,)
+                if h[0] is not None: hits.append((h[0], limb_of(o)[i if d.dot(h[1]) < 0 else j], h[1], h[2]))      # (of an edge the end that is out)
+            for i, j in edges(F, {k for _, k in both}):
+                p = Vector(V[i]); d = Vector(V[j]) - p; l = d.length; h = tree(o).ray_cast(p, d / l, l) if l > 1e-6 else (None,)
+                if h[0] is not None: k = T.find_nearest(h[0]); hits.append((h[0], limb_of(o)[Fo[h[2]][0]], k[1], k[2]))
+        if rest: CROSS[g] = {h[3] for h in hits}; continue
+        if g not in DEEP_: DEEP_[g] = C.sleeve.Cloth(np.array([v.co for v in ob.data.vertices])[:m], [list(f) for f in sh['quads']], np.array(sh['pins'], int)).along if sh['tube'] else np.ones(m)
+        hits = [h for h in hits if h[1] != (sh['side'], 'upper arm') and h[3] not in CROSS.get(g, ()) and DEEP_[g][[i for i in F[h[3]] if i < m]].min(initial=9.) > C.sleeve.DEEP * np.percentile(DEEP_[g], 98)]
+        if len(hits) < 3: continue
+        if g not in HEMS: pin = set(sh['pins']); HEMS[g] = np.array([(a, b) for L in C.sleeve.loops_of(sh['quads']) for a, b in zip(L, L[1:] + L[:1]) if not (a in pin and b in pin)]).reshape(-1, 2)
+        E = HEMS[g]; far = cKDTree(np.vstack([V[E[:, 0]] * (1 - t) + V[E[:, 1]] * t for t in (0, .25, .5, .75)])).query(np.array([h[0] for h in hits]))[0] > .004 if len(E) else np.ones(len(hits), bool)
+        hits = [h for h, k in zip(hits, far) if k and visible([h[0]], [h[2]])]; X = np.array([h[0] for h in hits]).reshape(-1, 3)
+        if len(hits) >= 3 and np.linalg.norm(X.max(0) - X.min(0)) >= .01: out[g] = [h[:3] for h in hits]
+    return out
+
+def pierce_words(name, g, fr):
+    """The frames in which skin goes through sleeve g, as faults (longer than three frames) and notes: what of her, through which wall, and what to do. fr: [(frame, hits, walls)]"""
+    from collections import Counter
+    runs = []; faults, notes = [], []
+    for x in fr: runs[-1].append(x) if runs and x[0] - runs[-1][-1][0] <= 3 else runs.append([x])
+    for r in runs:
+        who = Counter(h[1] for x in r for h in x[1]); (sd, k), _ = who.most_common(1)[0]; also = [q for q, n in who.most_common(3)[1:] if n > .25 * who[(sd, k)]]; wall = Counter(w for x in r for w in x[2]).most_common(1)[0][0]; top = max(r, key=lambda x: len(x[1]))[0]; a, b = r[0][0], r[-1][0]
+        what = ' and '.join(f'{q[0]} {q[1]}'.strip() for q in [(sd, k)] + also); own = sd == SHEETS[g]['side']; t = f'{name}: the {what} {"come" if also or k == "fingers" else "comes"} through the {wall} of {g}{"" if own else " from outside"}, frames {a}-{b} ({len(r)} frames), worst at {top}'
+        if len(r) <= 3: notes.append(t + ': too short to count'); continue
+        faults.append(('sleeve', t + (f': turn or shift that {"hand" if k in ("thumb", "fingers", "hand") else "arm"} away from the cloth there (facing, aim, crook), or let the sleeve fall another way (moves.sleeve take=1)' if own else ': lay that hand on the sleeve, not in it (offset)'), [x[0] for x in r]))
+    return faults, notes
+
+def wall_of(n, g):
+    """Which wall of sleeve g looks this way, as seen from her."""
+    d = (arm.matrix_world.to_3x3() @ P['hips'].matrix.to_3x3() @ B_('hips').matrix_local.to_3x3().inverted()).inverted() @ n; k = max(range(3), key=lambda i: abs(d[i])); return (('inner side', 'outer side') if k == 0 else ('front', 'back') if k == 1 else ('underside', 'top'))[int(d[k] * (-1 if k == 0 and SHEETS[g]['side'] == 'right' else 1) > 0)]
 
 ARMV = {}; SOLID = [o for o in meshes if cls.get(o.name) in ('cloth', 'skirt', 'band', 'head') and max(o.dimensions) > .12]
 def arm_verts():
@@ -529,7 +587,7 @@ def run():
     for n, E in EDGES.items():
         V, _, _ = posed(bpy.data.objects[n]); REST[n] = np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1) if len(E) else np.zeros(0)
     # MQ_LIGHT: a candidate of vary.py differs in an arm: what the robe and the skirt cover is as it was, only sleeves, hands and flicker are looked at
-    REST_ = not (LIGHT or ONLY); cov = coverage() if REST_ else {}; REST_ and hidden_at_rest(); in_sleeve(); hidden_edges(); lining_edges(); base = {} if ONLY else arm_verts(); deep_in(True); report = []; gates = {}; LAST = {}; SL = {n: sh for n, sh in SHEETS.items() if judged(n)}
+    REST_ = not (LIGHT or ONLY); cov = coverage() if REST_ else {}; REST_ and hidden_at_rest(); in_sleeve(); hidden_edges(); lining_edges(); base = {} if ONLY else arm_verts(); deep_in(True); pierced(True); report = []; gates = {}; LAST = {}; SL = {n: sh for n, sh in SHEETS.items() if judged(n)}
     if WITH: fall.put(arm, WS, WANT[0], WITH)
     def half(f, fn, *a):
         if f % (3 if DRAFT else 2 if LIGHT else 1) == 1 % (3 if DRAFT else 2 if LIGHT else 1) or fn not in LAST: LAST[fn] = fn(*a)      # every other frame will do for a candidate, every third for a draft
@@ -547,6 +605,7 @@ def run():
                 z = posed(g)[0][:, 2]; below = z < -.006
                 if below.sum() >= 3: per.setdefault(('floor', g.name), []).append((f, float(-z.min()))); pts += list(posed(g)[0][below])
             for part, bad in half(f, out_of_sleeve).items() if LOOSE else []: per.setdefault(('sleeve', part), []).append((f, len(bad))); pts += list(bad)
+            for part, bad in half(f, pierced).items() if SL else []: per.setdefault(('pierce', part), []).append((f, bad, [wall_of(h[2], part) for h in bad])); pts += [h[0] for h in bad]
             for part, (sh_, dp, bad) in half(f, deep_in).items():
                 if sh_ > .03 or dp > .02: per.setdefault(('through', part), []).append((f, sh_, dp)); pts += list(bad)
             for part, bad in half(f, see_through).items() if SL else []: per.setdefault(('lining', part), []).append((f, len(bad))); pts += list(bad)
@@ -574,13 +633,14 @@ def run():
                 if over[i, k] > 0: faults.append(('pops', f'{name}: {p_} jerks between frames {i + 1} and {(i + 2) % n + 1} ({over[i, k]:.0f} mm a frame faster; usually {ty[q_, k]:.0f})', [i + 1]))
             notes.append('sleeves change pace by at most ' + ', '.join(f'{ac[:, q_].max():.0f} mm a frame ({p_}; the hand {hand[:, q_].max():.0f})' for q_, p_ in enumerate(SL)))
         if ONLY:                                                         # a take with a fault is taken again whatever flashes up in it
-            if any(ONLY in f[1] for f in faults) or any(len(v) > dict(lining=2, hang=10).get(k[0], 0) for k, v in per.items()): FL.views = {}
+            if any(ONLY in f[1] for f in faults) or any(len(v) > dict(lining=2, hang=10, pierce=3).get(k[0], 0) for k, v in per.items()): FL.views = {}
             for f in range(1, n + 1) if FL.views else []: sc.frame_set(f); bpy.context.view_layer.update(); FL.snap()
         ff, fn, moments = FL.judge(J['loop'], [m['frame'] - 1 for m in J.get('marks', []) if m['name'] == 'hit']); faults += [('flicker', f'{name}: {t}', fr) for t, fr in ff]; notes += fn
         for (k, h_, x_), fr in [(k, v) for k, v in per.items() if len(k) == 3]:
             del per[(k, h_, x_)]
             if k == 'grasp': faults.append(('held', f'{name}: {h_}: {x_}, frames {fr[0]}-{fr[-1]} ({len(fr)} frames)', fr))
             else: faults.append(('held', f'{name}: {h_} cuts through {x_}, frames {fr[0][0]}-{fr[-1][0]} ({len(fr)} frames), worst at {max(fr, key=lambda x: x[1])[0]}: {max(x[1] for x in fr) * 1000:.0f} mm of it', [x for x, _ in fr]))
+        for part in [p_ for k, p_ in per if k == 'pierce']: a_, b_ = pierce_words(name, part, per.pop(('pierce', part))); faults += a_; notes += b_
         for (k, part), fr in per.items():
             if k == 'covered': faults.append(('covered', f'{name}: {part} shows through what covers it at rest, frames {fr[0]}-{fr[-1]} ({len(fr)} frames)', fr))
             if k == 'seen': faults.append(('seen', f'{name}: {part} (0 front, 90 her left) shows though it is hidden at rest, frames {fr[0][0]}-{fr[-1][0]} ({len(fr)} frames), most at {max(fr, key=lambda x: x[1])[0]} ({max(p for _, p in fr):.0f} mm2)', [x for x, _ in fr]))
