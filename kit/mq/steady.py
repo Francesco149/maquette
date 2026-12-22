@@ -76,7 +76,7 @@ class Film:
         """Off the arm, the hand and her clothes; on the side of the arm it belongs to. Every push is felt in the frames beside. -> how deep a point still sat in her clothes"""
         N = s.normal(P); on = []
         for k, (a, b, ra, rb) in enumerate(s.caps):
-            ab = b - a; t = np.clip(dot(P - a, ab) / dot(ab, ab), 0, 1); d = P - a - t[..., None] * ab; l = np.linalg.norm(d, axis=-1) + 1e-12; r = ra + (rb - ra) * t + s.cf['pad']; m = np.nonzero(l < r); d, l, r = d[m], l[m], r[m]; g, w = s.out(d, l, r, s.ways[k][m] if s.ways else None); P[m] += g * s.free[m[0], 0]; k < 2 and on.append((m, g / w[:, None], r))
+            ab = b - a; t = np.clip(dot(P - a, ab) / dot(ab, ab), 0, 1); d = P - a - t[..., None] * ab; l = np.linalg.norm(d, axis=-1) + 1e-12; r = ra + (rb - ra) * t + s.cf['pad']; m = np.nonzero(l < r); d, l, r = d[m], l[m], r[m]; g, w = s.out(d, l, r, s.ways[k][m] if s.ways else None); P[m] += g * s.free[m[0], 0]; k == 1 and on.append((m, g / w[:, None], r))
         if s.ways: s.look(P) if s.tick % 24 == 0 else None; s.tick += 1; s.hand(P, on)
         p, d = s.pen(P); dp = p + s.cf['pad'] + s.cf['gap'] * sm(dot(N, d) * 2) - s.allow; far = np.full(dp.shape, 9.)
         for m, n, r in on: far[m] = np.minimum(far[m], press(dot(d[m], n), r, most, *GIVE))
