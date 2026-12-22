@@ -87,9 +87,10 @@ class Flicker:
     def joints(s, nm): b = s.by[nm]; return [(b.replace('LowerArm', 'UpperArm'), 'head'), (b, 'head'), (b, 'tail')] if 'Arm' in b else []
 
     # ---- judged once the whole clip is in
-    def judge(s, loop):
+    def judge(s, loop, strokes=()):
+        # strokes: the frames of its hits (c.mark('hit')). An arm that crosses half her height in five frames, as smoothly as can be, scores 4.8 on `twitch`: within eight frames of a hit up to 5 is a stroke, not a twitch
         """-> (faults [(text, frames)], notes, moments [(score, frame, place, what)])"""
-        s.n = n = len(s.C['hips']); s.loop = loop; i = np.arange(n); pv, nx = ((i - 1) % n, (i + 1) % n) if loop else (np.maximum(i - 1, 0), np.minimum(i + 1, n - 1)); ok = np.ones(n) if loop else ((i > 0) & (i < n - 1)) * 1.; step = np.zeros((n, 3))
+        s.n = n = len(s.C['hips']); s.loop = loop; i = np.arange(n); pv, nx = ((i - 1) % n, (i + 1) % n) if loop else (np.maximum(i - 1, 0), np.minimum(i + 1, n - 1)); s.hit = np.min([np.abs(i - f) for f in strokes], 0) <= 8 if len(strokes) else np.zeros(n, bool); ok = np.ones(n) if loop else ((i > 0) & (i < n - 1)) * 1.; step = np.zeros((n, 3))
         hip = np.array(s.C['hips']); C = {b: np.array(x) - hip for b, x in s.C.items()}; two = lambda X: (X[nx] - 2 * X + X[pv]) * 1000; faults, moments, pace = [], [], {}
         say = lambda fr: (f'frame {fr[0] + 1}' if len(fr) == 1 else 'frames ' + ', '.join(str(f + 1) for f in fr[:8]))
         for nm in s.V:
@@ -106,10 +107,10 @@ class Flicker:
             """X: frames x points x 3, seen from the hips -> how sudden, frames x points (at the frame before the jolt's middle)."""
             if loop: X = np.concatenate([X[-6:], X, X[:6]])
             X = X * 1000; v = np.linalg.norm(np.diff(X, axis=0), axis=2); j = np.linalg.norm(np.diff(X, 3, axis=0), axis=2); m = len(j); cs = np.vstack([np.zeros((1, v.shape[1])), np.cumsum(v, 0)]); i = np.arange(m) + 1; lo, hi = np.maximum(i - 5, 0), np.minimum(i + 6, len(v)); r = j / (1 + (cs[hi] - cs[lo]) / (hi - lo)[:, None]); r = np.vstack([np.zeros((1, r.shape[1])), r, np.zeros((2, r.shape[1]))]); return r[6:-6] if loop else r
-        limb = lambda b: ('her left arm or hand' if b.startswith('left') else 'her right arm or hand') if any(q in b for q in ('Arm', 'Hand', 'Thumb', 'Index', 'Middle', 'Ring', 'Little', 'Shoulder', 'Elbow', 'Forearm')) else ('her left leg' if b.startswith('left') else 'her right leg') if any(q in b for q in ('Leg', 'Foot', 'Toes', 'Knee')) else 'her trunk or head'
+        limb = lambda b: ('her left arm or hand' if b.startswith('left') else 'her right arm or hand') if any(q in b for q in ('Arm', 'Hand', 'Thumb', 'Index', 'Middle', 'Ring', 'Little', 'Shoulder', 'Elbow', 'Forearm')) else ('her left leg' if b.startswith('left') else 'her right leg') if any(q in b for q in ('Leg', 'Foot', 'Toes', 'Knee')) else 'what she holds' if b.startswith('prop_') else 'her trunk or head'
         r = jolt(np.array(s.M3)); s.twitch = {}
         for nm in dict.fromkeys(limb(b) for b in s.body):
-            ix = [2 * i + e for i, b in enumerate(s.body) if limb(b) == nm for e in (0, 1)]; q = r[:, ix]; f, k = np.unravel_index(int(q.argmax()), q.shape); bad = np.flatnonzero(q.max(1) > TWITCH['body']); s.twitch[nm] = (float(q.max()), int(f)); moments.append((float(q.max() / TWITCH['body']), int(f), s.ends(f, ix[k]), f'{nm} ({s.body[ix[k] // 2]}) twitch'))
+            ix = [2 * i + e for i, b in enumerate(s.body) if limb(b) == nm for e in (0, 1)]; q = r[:, ix]; f, k = np.unravel_index(int(q.argmax()), q.shape); bad = np.flatnonzero(q.max(1) > np.where(s.hit, 5., TWITCH['body'])); s.twitch[nm] = (float(q.max()), int(f)); moments.append((float(q.max() / TWITCH['body']), int(f), s.ends(f, ix[k]), f'{nm} ({s.body[ix[k] // 2]}) twitch'))
             if len(bad): faults.append((f'{nm} twitches ({s.body[ix[k] // 2]}), {say(bad)}, worst at {f + 1}: {q.max():.1f} where a professional clip stays under {TWITCH["body"]:.0f}', [int(x) + 1 for x in bad]))
         H = np.array(s.Hm)
         def track(name, bone, view='c', of='body'):
@@ -118,7 +119,7 @@ class Flicker:
             sp = np.linalg.norm(np.diff(X, axis=0), axis=1); sp = np.append(sp, np.linalg.norm(X[0] - X[-1]) if loop else sp[-1]); jo = r[:, [i - 1, i]].max(1); s.rows.append(dict(name=name, view=view, at=[float(m @ R / wide + .5), float(.5 - m @ U / wide)], speed=sp.round(2).tolist(), jolt=jo.round(2).tolist(), worst=float(jo.max()), limit=TWITCH[of]))
         s.rows = []; [track(*q) for q in (('head', 'head', 'q'), ('left hand', 'leftMiddleProximal'), ('right hand', 'rightMiddleProximal', 'd'), ('chest', 'chest'), ('left foot', 'leftFoot', 's'), ('right foot', 'rightFoot', 's')) if q[1] in s.body]
         for nm in s.V:
-            X = np.einsum('fij,fvj->fvi', H[:, :3, :3], np.array(s.V[nm])) + H[:, None, :3, 3]; p = np.percentile(jolt(X), 97, axis=1); f = int(p.argmax()); bad = np.flatnonzero(p > TWITCH['loose']); s.twitch[nm] = (float(p[f]), f); moments.append((float(p[f] / TWITCH['loose']), f, np.array(s.V[nm])[f][jolt(X)[f] >= p[f]].mean(0), f'{nm} twitch'))
+            X = np.einsum('fij,fvj->fvi', H[:, :3, :3], np.array(s.V[nm])) + H[:, None, :3, 3]; p = np.percentile(jolt(X), 97, axis=1); f = int(p.argmax()); bad = np.flatnonzero(p > np.where(s.hit, 5.5, TWITCH['loose'])); s.twitch[nm] = (float(p[f]), f); moments.append((float(p[f] / TWITCH['loose']), f, np.array(s.V[nm])[f][jolt(X)[f] >= p[f]].mean(0), f'{nm} twitch'))
             if len(bad): faults.append((f'{nm} twitches, {say(bad)}, worst at {f + 1}: {p[f]:.1f} where a professional clip stays under {TWITCH["loose"]:.1f}', [int(x) + 1 for x in bad]))
         from scipy.ndimage import maximum_filter, label, binary_opening
         got = {}
@@ -148,6 +149,7 @@ class Flicker:
                         yy, xx = np.nonzero(L == j + 1); at = hip[f] + (0, 0, .12) + R * ((xx.mean() + box[2]) / px - WIDE / 2) + U * ((yy.mean() + box[0]) / px - WIDE / 2); key = (s.who[c], f)
                         if z_[j] < 5 * SMALL and s.gap(f, np.stack([yy + box[0], xx + box[2]], 1), L == j + 1, box, (hip[f] + (0, 0, .12), R, U, D, px)): continue
                         if z_[j] > got.get(key, (0,))[0]: got[key] = (int(z_[j]), k, at)
+        got = {k_: v_ for k_, v_ in got.items() if s.K.cls.get(k_[0]) != 'held' and not (s.hit[k_[1]] and s.K.cls.get(k_[0]) in ('band', 'cloth', 'head', 'hair', 'skirt'))}      # a racket shows its face for two frames, and what an arm sweeps over is seen for two: that is a stroke
         for nm in {k_[0] for k_ in got}:
             fr = sorted(f for a, f in got if a == nm); w = max(fr, key=lambda f: got[(nm, f)][0]); z, k, at = got[(nm, w)]; faults.append((f'{nm} flashes up for a frame or two where it is not before and after, {say(fr)}, worst at {w + 1}: {z / (RES / WIDE) ** 2 * 1e6:.0f} mm2 seen from {VIEWS[k][0]} deg', [f + 1 for f in fr]))
             for f in sorted(fr, key=lambda f: -got[(nm, f)][0])[:3]: moments.append((1 + got[(nm, f)][0] / 400, f, got[(nm, f)][2], f'{nm} flash', got[(nm, f)][1]))

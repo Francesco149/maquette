@@ -36,13 +36,14 @@ if PROP:
     pr = dict(mid=P['prop_mid'], cov=P['prop_cov'], n=P['prop_n'], area=float(P['prop_area']), rgb=P['prop_rgb']); t32 = lambda x: torch.tensor(np.asarray(x), dtype=torch.float32); pm, pn, pc, ph = t32(P['prop_mid']), t32(P['prop_n']), t32(P['prop_cov']), float(P['prop_half']); p0 = float(np.linalg.eigvalsh(P['prop_cov'])[-1])
     for o in obs:
         x0, y0, w_, h_ = (int(v) for v in o['box']); q = filmprop.observe([f[y0:y0 + h_, x0:x0 + w_] for f in FILM], pr, P[o['name'] + '_cam']); o['prop'] = {k: t32(v) for k, v in q.items() if k != 'px'}; print(f"{o['name']}: {str(P['prop_name'])} seen in {(q['side'] != 0).mean():.0%} of the frames, whole in {(q['sure'] > .5).mean():.0%}; its first side {(q['side'] > 0).mean():.0%} pts", flush=True)
+    PW, PS = (t32(v) for v in filmprop.way([{k: v.numpy() for k, v in o['prop'].items()} for o in obs], pr, [P[o['name'] + '_cam'] for o in obs])); PW = torch.tensor(cv2.GaussianBlur(PW.numpy(), (1, 7), 1.1, borderType=cv2.BORDER_REPLICATE)); PW = PW / PW.norm(dim=1, keepdim=True).clamp_min(1e-6)
 def prop_loss(G):
     """The held thing's plate, laid into every view: its middle, its spread, the side one sees."""
     e = 0.; D = G[:, ix[PROP + 'Hand']] @ iG0[ix[PROP + 'Hand']]; R_ = D[:, :3, :3]; m = torch.einsum('tij,j->ti', R_, pm) + D[:, :3, 3]; n = torch.einsum('tij,j->ti', R_, pn); C = R_ @ pc @ R_.transpose(1, 2)
     for o in obs:
         q = o['prop']; A_ = torch.stack([o['r'], -o['u']]) * o['px']; d = torch.linalg.cross(o['r'], o['u']); c = (m + n * (q['side'] * ph)[:, None] - o['o']) @ A_.T + torch.tensor([o['wh'][0] / 2, o['wh'][1] / 2], dtype=torch.float32); hub = lambda x: torch.where(x < 1, .5 * x * x, x - .5); seen = (q['side'] != 0).float()
         e = e + (hub((c - q['c']).norm(dim=1) / o['px'] * 1000 / 7.) * (q['sure'] + .12 * seen) * 26).sum() / T + (hub(((A_ @ C @ A_.T - q['K']) / (p0 * o['px'] ** 2)).flatten(1).norm(dim=1) / .10) * q['sure'] * 16).sum() / T + (torch.relu(.06 - q['side'] * (n @ d)) * (.3 * seen + q['sure']) * 240).sum() / T
-    return e / len(obs)
+    return e / len(obs) + (hub(torch.atan2(torch.linalg.cross(n, PW).norm(dim=1), (n * PW).sum(1)) / .2) * (PS + .15)).sum() * 9 / T
 def exp(w):
     """Turn vectors to matrices."""
     th = w.norm(dim=-1, keepdim=True).clamp_min(1e-8); k = w / th; th = th[..., None]; K = torch.zeros(*w.shape[:-1], 3, 3); K[..., 0, 1], K[..., 0, 2], K[..., 1, 0], K[..., 1, 2], K[..., 2, 0], K[..., 2, 1] = -k[..., 2], k[..., 1], k[..., 2], -k[..., 0], -k[..., 1], k[..., 0]; return torch.eye(3) + torch.sin(th) * K + (1 - torch.cos(th)) * K @ K
@@ -109,6 +110,7 @@ def loss(hard=0.):
     for s in ('left', 'right'):                                              # no leg is longer than it is, no foot goes through the floor: in a jump a skirt hides both feet, and what the hips do says where they are
         f_, h_ = G[:, ix[s + 'Foot'], :3, 3], G[:, ix[s + 'UpperLeg'], :3, 3]; p = p + ((torch.relu((f_ - h_).norm(dim=1) - LEG[s]) * 1000 / 4) ** 2).sum() / T * .5 + ((torch.relu(float(G0[ix[s + 'Foot']][2, 3]) - .004 - f_[:, 2]) * 1000 / 5) ** 2).sum() / T * .5
     if PROP: p = p + trunk(G)
+    for s in ('left', 'right') if PROP else (): p = p + ((torch.relu(X[s + 'Hand'].norm(dim=1) - 62) / 8) ** 2).sum() / T * .5 + ((torch.relu(X[s + 'Twist'][:, 0].abs() - 85) / 8) ** 2).sum() / T * .5      # a wrist has an end
     for s in ('left', 'right'): f = flex0[s] + X[s + 'Elbow'][:, 0]; p = p + (torch.relu(6 - f) ** 2 + torch.relu(f - 148) ** 2).sum() / T * .02
     return e + p, e, G
 def run(N, h0, h1, k=1.):
@@ -170,7 +172,7 @@ def lost_prop(G):
     """Frames whose held thing is not where two views, or one that sees it whole, have it."""
     D = G[:, ix[PROP + 'Hand']] @ iG0[ix[PROP + 'Hand']]; m = torch.einsum('tij,j->ti', D[:, :3, :3], pm) + D[:, :3, 3]; n = torch.einsum('tij,j->ti', D[:, :3, :3], pn); bad = torch.zeros(T, dtype=torch.bool)
     for o in obs: q = o['prop']; c = torch.stack([o['wh'][0] / 2 + (m - o['o']) @ o['r'] * o['px'], o['wh'][1] / 2 - (m - o['o']) @ o['u'] * o['px']], 1); bad |= (((c - q['c']).norm(dim=1) / o['px'] > .05) | (q['side'] * (n @ torch.linalg.cross(o['r'], o['u'])) < -.1)) & (q['sure'] > .5)
-    return bad
+    return bad | (((n * PW).sum(1) < .75) & (PS > .2))
 with torch.no_grad():                                                      # how thick she is, clothes and all: her trunk's points about the line from hips to neck
     q_ = torch.cat([o['p'][torch.tensor([bones[int(i)] in ('hips', 'spine', 'chest', 'upperChest') for i in o['own']])] for o in obs]); a_, b_ = H('hips'), H('neck'); t_ = ((q_ - a_) @ (b_ - a_) / ((b_ - a_) @ (b_ - a_))).clamp(0, 1); WAIST = torch.quantile((q_ - a_ - t_[:, None] * (b_ - a_)).norm(dim=1), .6) + .022 if len(q_) > 20 else torch.tensor(.0)
     if PROP: print(f'her trunk is {float(WAIST) * 1000:.0f} thick, a hand laid on it included pts')

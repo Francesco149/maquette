@@ -395,6 +395,8 @@ def motion_checks(name, J):
         if any(k in b for k in ('Leg', 'Foot', 'Toes', 'Knee')) and D[0].get('down'):      # a leg may snap just as its foot leaves or meets the ground, and in the air
             for i in range(len(s)):
                 if not all(D[k % n]['down'][sd] for k in range(i - 2, i + 4)): lim[i] = 26.
+        for m in J.get('marks', []):                                      # 140 degrees in five frames, eased, is 52 in the fastest
+            if m['name'] == 'hit': i = np.arange(len(s)); lim[np.abs(i - m['frame'] + 1) <= 8] = 55. if any(k in b for k in ('Arm', 'Hand', 'Shoulder', 'Elbow')) else 30.
         for i in np.where((s > lim) & (s > 3.5 * med))[0]:
             faults.append(('pops', f'{name}: {b} jumps {s[i]:.0f} deg between frames {i + 1} and {(i + 1) % n + 1} (its usual pace {med:.1f})', [int(i) + 1])); break
     fixes = [max(d['fix'].values()) for d in D]
@@ -537,7 +539,7 @@ def run():
                 over = np.where((ac[:, q_] > 22) & (ac[:, q_] > 2.2 * hand[:, q_]) & (ac[:, q_] > 5 * ty[q_]), ac[:, q_], 0); i, k = np.unravel_index(int(over.argmax()), over.shape)
                 if over[i, k] > 0: faults.append(('pops', f'{name}: {p_} jerks between frames {i + 1} and {(i + 2) % n + 1} ({over[i, k]:.0f} mm a frame faster; usually {ty[q_, k]:.0f})', [i + 1]))
             notes.append('sleeves change pace by at most ' + ', '.join(f'{ac[:, q_].max():.0f} mm a frame ({p_}; the hand {hand[:, q_].max():.0f})' for q_, p_ in enumerate(info['sheets'])))
-        ff, fn, moments = FL.judge(J['loop']); faults += [('flicker', f'{name}: {t}', fr) for t, fr in ff]; notes += fn
+        ff, fn, moments = FL.judge(J['loop'], [m['frame'] - 1 for m in J.get('marks', []) if m['name'] == 'hit']); faults += [('flicker', f'{name}: {t}', fr) for t, fr in ff]; notes += fn
         for (k, h_, x_), fr in [(k, v) for k, v in per.items() if len(k) == 3]:
             del per[(k, h_, x_)]
             if k == 'grasp': faults.append(('held', f'{name}: {h_}: {x_}, frames {fr[0]}-{fr[-1]} ({len(fr)} frames)', fr))
