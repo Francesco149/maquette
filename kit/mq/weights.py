@@ -11,7 +11,7 @@ A = sys.argv[sys.argv.index('--') + 1:]; WS = os.path.abspath(A[0]); OUT = WS + 
 arm = bpy.data.objects['rig']; B = arm.data.bones; sc = bpy.context.scene
 obs = [o for o in bpy.data.objects if o.type == 'MESH' and o.get('face_mode') != 'swap']
 DEFAULT = ['hips', 'spine', 'chest', 'upperChest', 'neck', 'head', 'leftShoulder', 'leftUpperArm', 'leftLowerArm', 'leftHand', 'leftIndexProximal',
-           'leftThumbProximal', 'leftUpperLeg', 'leftLowerLeg', 'leftFoot', 'skirt0.0', 'skirt0.1', 'skirt2.0', 'sleeve_left.0', 'hair_c.0', 'hair_s.L.0']
+           'leftThumbProximal', 'leftUpperLeg', 'leftLowerLeg', 'leftFoot', 'skirt0.0', 'skirt0.1', 'skirt2.0', 'sleeve_left.0', 'hair_c.0', 'hair_s.L.0', 'leftBustSoft', 'leftSeatSoft', 'leftThighSoft', 'bellySoft']
 WANT = A[1].split(',') if len(A) > 1 and A[1] else [b for b in DEFAULT if b in B]
 
 def heat(w):
@@ -35,6 +35,7 @@ def views_for(b):
     if any(k in b for k in ('Hand', 'Thumb', 'Index', 'Middle', 'Ring', 'Little')): return {'top': [0, 89], 'under': [0, -89]}
     if 'Leg' in b or 'Foot' in b or b.startswith('skirt'): return {'front': [0, 0], 'side': [90, 0]}
     if b.startswith('hair'): return {'back': [180, 0], 'side': [90, 0]}
+    if b.endswith('Soft'): return {'front': [0, 0], 'side': [90, 0]}
     if b in ('hips', 'spine', 'chest', 'upperChest'): return {'front': [0, 0], 'side': [90, 0]}
     return {'front': [0, 0], 'back': [180, 0]}
 
@@ -42,7 +43,7 @@ def frame(b):
     bn = B[b]; h, t = bn.head_local, bn.tail_local; c = (h + t) / 2; L = (t - h).length
     w = .14 if any(k in b for k in ('Hand', 'Thumb', 'Index', 'Middle', 'Ring', 'Little')) else max(.2, L * 2.6)
     if b.startswith(('hair', 'skirt', 'sleeve')): w = max(w, .4)
-    if b == 'head': w = .5
+    if b == 'head': w = min(.5, L * 1.6)
     return [c.x, c.y, c.z, w]
 
 shots.mode('clay'); sh = sc.display.shading; sh.color_type = 'VERTEX'; sh.show_cavity = False; sh.light = 'STUDIO'; files = []
@@ -62,7 +63,7 @@ def strongest(o):
     return C
 paint(strongest); own = []
 for vn, v, fc in (('front', [0, 0], None), ('back', [180, 0], None), ('side', [90, 0], None), ('shoulder', [25, 10], frame('leftUpperArm')[:3] + [.3]),
-                  ('hip', [30, 0], [0, 0, .33, .36]), ('hand', [0, 89], frame('leftHand'))):
+                  ('hip', [30, 0], [0, 0, B['leftUpperLeg'].head_local.z - .02, .36]), ('hand', [0, 89], frame('leftHand'))):
     shots.camera(v, 600, fc); p = f'{OUT}/own_{vn}.png'; sc.render.filepath = p; bpy.ops.render.render(write_still=True); own.append(p)
 shots.sheet(f'{WS}/out/look_bone_map.jpg', own, cols=3, size='520x520', bg='#454f5c')
 for p in [p for p, _ in files] + own: os.remove(p)
