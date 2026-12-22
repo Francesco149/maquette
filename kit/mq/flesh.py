@@ -77,7 +77,7 @@ def drape(src, name, levels, edge=None, seg=32, lined=True, thick=.003, wind=0.,
     hang (0..1): how much of the way it falls straight down from the ring above instead of coming back in to her: under a bust .6-.9 loose, .2 fitted, 0 a corset.
     edge: None a closed tube; else a function z -> (a0, a1), degrees round her from the front toward her left, where the cloth begins and ends at that height: (25, 335) a jacket worn open, (30, 415) a skirt wrapped over itself, its
     end coming back below the slit. wind: how much further out the end lies than the beginning (what laps over). lined: a second layer inside, for all cloth one can look into. skip(x, y, z): faces left out (a neckline).
-    armhole = (y, z, ry, rz): an egg seen from her side; the cloth ends on it, so a sleeve that is at least that wide closes it."""
+    armhole = (y, z, ry, rz): an egg seen from her side; the cloth ends on it. A little smaller than the arm's root, and the sleeve begun a finger's width inside the trunk: both overlap, and nothing opens when she lifts the arm."""
     T = [f for f in src.f if not any(i in src.arms for i in f)]; V = src.v; R = []; cy = None; up = None
     for z, gap, hang in levels:
         P = []; z = z + 1e-7                                               # never exactly on a ring of hers
