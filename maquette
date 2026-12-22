@@ -10,7 +10,8 @@
 #   ./maquette join LABEL [NAME]                    their clips together, checked, as files to hand over
 #   ./maquette motion FILE [CLIP]                   your own reference animation as a picture sheet and numbers an agent can key from
 #   ./maquette keep LABEL CLIP [NAME]               a finished clip into the library: any other character can play it
-#   ./maquette status [LABEL]                       what each run is doing
+#   ./maquette status [LABEL]                       what each run is doing; of one run, its last commands too
+#   ./maquette journal LABEL [N | restore ID DIR]   every command of a run: when, how long, which checks passed; her source as it was before any of them
 set -euo pipefail
 H=$(cd "$(dirname "$0")" && pwd); [ -f "$H/config.env" ] && { set -a; . "$H/config.env"; set +a; }
 R=${MQ_RUNS:-$H/runs}; T=${MQ_TASKS:-$H/tasks}; BL=${BLENDER:-$(command -v blender || echo /Applications/Blender.app/Contents/MacOS/Blender)}
@@ -18,7 +19,7 @@ die() { echo "$*" >&2; exit 1; }
 name() { case "$1" in ''|*[!a-zA-Z0-9_-]*) die "'$1': letters, digits, - and _ only";; esac; }
 kit() {                                                                # kit DIR GUIDE...: a workspace: its own copy of the kit, the guide as AGENTS.md, a git of its own
   mkdir -p "$1/out"; cp -R "$H/kit/mq" "$1/mq"; rm -rf "$1/mq/__pycache__"; cp "$H/kit/mq.sh" "$1/mq.sh"; cp -R "$H/kit/library" "$1/library"; if [ "$2" = ANIM.md ]; then cp "$H/kit/ACTIONS.md" "$1/"; fi; cp "$H/kit/$2" "$1/AGENTS.md"; echo '@AGENTS.md' > "$1/CLAUDE.md"; [ -n "${3:-}" ] && cp "$H/kit/$3" "$1/"
-  { for v in BLENDER MQ_AGENT MQ_VIDEO MQ_COMFY MQ_TRACK MQ_LOOK MQ_THREADS MQ_JOBS; do [ -n "${!v:-}" ] && printf '%s=%q\n' "$v" "${!v}"; done; true; } > "$1/agent.env"; printf 'out/\nagent.env\n__pycache__/\n' > "$1/.gitignore"; }
+  { for v in BLENDER MQ_AGENT MQ_VIDEO MQ_COMFY MQ_TRACK MQ_LOOK MQ_THREADS MQ_JOBS MQ_SLOTS MQ_MINFREE; do [ -n "${!v:-}" ] && printf '%s=%q\n' "$v" "${!v}"; done; true; } > "$1/agent.env"; [ -z "${MQ_JOURNALS:-}" ] || printf 'MQ_JOURNAL=%q\n' "$MQ_JOURNALS/$(basename "$1")" >> "$1/agent.env"; printf 'out/\njournal/\nagent.env\n__pycache__/\n' > "$1/.gitignore"; }
 commit() { (cd "$1" && git init -q . && git add -A && git -c user.name=maquette -c user.email=maquette@localhost commit -qm 'start') || true; }      # the guide search of most agents stops here, and every model.py can be brought back
 go() {                                                                 # go DIR UNIT PROMPT: a headless agent in DIR, in the background
   [ -n "${MQ_AGENT:-}" ] || die "No MQ_AGENT in config.env: work in $1 yourself (read its AGENTS.md), or set one (docs/models.md)"
@@ -86,6 +87,9 @@ motion) shift; [ $# -ge 1 ] || die 'maquette motion FILE [CLIP] [--out DIR]'; ex
 status)
   for W in "$R"/${2:-*}; do [ -d "$W/mq" ] || continue; s=$([ -f "$W/.end" ] && echo done || { [ -f "$W/.start" ] && echo running || echo 'by hand'; }); l=$(tail -1 "$W/out/history.tsv" 2>/dev/null | cut -f2 || true)
     a=$(ls -t "$W"/*.py "$W"/parts/*.py "$W"/clips/*.py "$W"/run.log 2>/dev/null | head -1 || true); m=$([ -n "$a" ] && echo $(( ($(date +%s) - $(python3 -c "import os,sys; print(int(os.path.getmtime(sys.argv[1])))" "$a")) / 60 )) || echo '?')
-    printf '%-24s %-8s gates %-7s last change %s min ago (%s)\n' "$(basename "$W")" "$s" "${l:--}" "$m" "${a##*/}"; done ;;
-*) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' ;;
+    printf '%-24s %-8s gates %-7s last change %s min ago (%s)\n' "$(basename "$W")" "$s" "${l:--}" "$m" "${a##*/}"; b=$(python3 "$H/kit/mq/journal.py" brief "$W" 2>/dev/null || true); [ -z "$b" ] || echo "  $b"; done
+  if [ -n "${2:-}" ] && [ -d "$R/$2" ]; then python3 "$H/kit/mq/journal.py" list "$R/$2" 8; fi ;;
+journal)
+  [ $# -ge 2 ] || die 'maquette journal LABEL [N | restore ID DIR]'; W=$R/$2; [ -d "$W" ] || die "no run $W"; shift 2; if [ "${1:-}" = restore ]; then shift; exec python3 "$H/kit/mq/journal.py" restore "$W" "$@"; else exec python3 "$H/kit/mq/journal.py" list "$W" "$@"; fi ;;
+*) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac
