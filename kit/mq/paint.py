@@ -8,13 +8,15 @@ them: front and back (x, z), side (y, z). Colours: '#rrggbb' or (r, g, b) 0-255.
   grad(part, axis, (t0, color0), (t1, color1))  a soft ramp along 'x' 'y' or 'z': hair tips, cheeks under bangs
   stamp(part, view, picture, box=None)      project the reference picture itself onto the faces turned to that view
                                             (best for irises and prints; never for shading or whole bodies)
+  skin(part, color, hand=HAND)              bare skin of the body and the hands: the base colour, warmth at wrist and fingertips, and the soft lines where fingers and
+                                            thumb touch (without them a fist is one pale lump); cuff=1 the full blush of a wrist inside a sleeve
   cell(part, picture)                       the part's own UV box shows this RGBA picture (mouth cells)
 view 'any' in poly/line/ellipse = front picture coordinates on both the front and the back of the part."""
 import os, fnmatch
 import numpy as np
 import bpy
 from . import geom
-API = ['fill', 'poly', 'line', 'ellipse', 'grad', 'stamp', 'cell', 'alpha']
+API = ['fill', 'poly', 'line', 'ellipse', 'grad', 'stamp', 'cell', 'alpha', 'skin']
 LAYERS = []; ROOT = ''; FRAME = 1.25
 
 def reset(ws):
@@ -31,6 +33,22 @@ def _face(view, N):
     return {'front': N[:, 1] < .05, 'back': N[:, 1] > -.05, 'side': N[:, 0] > -.05, 'any': np.ones(len(N), bool), 'top': N[:, 2] > 0}[view]
 
 def fill(part, color): c = _c(color); _add(part, lambda P, N, C: C.__setitem__((slice(None), slice(0, 3)), c))
+def skin(part, color, hand, cuff=.25, lines=1.):
+    """Every tint is a share of her own skin colour, so it suits a dark skin as well as a fair one. hand = her left hand (limbs.py); points of the body are measured from its wrist up the arm."""
+    base = _c(color); tint = lambda h: np.clip(base * _c(h) / _c('#fde8d9'), 0, 1); fade = lambda x: (lambda t: t * t * (3 - 2 * t))(np.clip(x, 0, 1)); blush, tip, fold = tint('#f8cebc'), tint('#ffdfd2'), tint('#e7ab9b'); fill(part, color)
+    def f(P, N, C):
+        fr = hand.frame; S = fr['size']; g = np.where(P[:, :1] < 0, -1., 1.) * [1, 0, 0] + [0, 1, 1]; P, N = P * g, N * g; Q = (P - fr['at']) / S; x = Q @ fr['along']; r = np.linalg.norm(Q - x[:, None] * fr['along'], axis=1)
+        _blend(C, cuff * fade((.32 - x) / .26) * fade((x + 1.05) / .9) * fade((.55 - r) / .1), blush); _blend(C, .34 * fade((x - .58) / .34) * fade((.75 - r) / .1), tip)
+        m = (x > .2) & (r < .9)
+        if not m.any(): return
+        best = np.full(m.sum(), 9.); L = np.zeros(m.sum())             # each point belongs to the nearest finger bone; the line runs along that finger's two sides
+        for n, H in hand.hinges.items():
+            J = [hand.v[ids].mean(0) for ids in H]
+            for k, (a, b) in enumerate(zip(J, J[1:])):
+                d = b - a; t = ((P[m] - a) @ d) / (d @ d); u = np.linalg.norm(P[m] - a - np.clip(t, 0, 1)[:, None] * d, axis=1); d = d / np.linalg.norm(d); c = np.cross(fr['up'], d); c /= np.linalg.norm(c); e = abs(N[m] @ c)
+                q = fade((e - .70) / .27) * (fade((t + .1) / .45) if k == 0 else 1.) * (fade((1.15 - t) / .5) if k == 2 else 1.) * (1. if n != 'Thumb' or k == 2 else fade((t - .1) / .8) if k else 0.); h = u < best; best[h] = u[h]; L[h] = q[h]
+        z = np.zeros(len(P)); z[m] = L; _blend(C, .62 * lines * z, fold)
+    _add(part, f)
 def alpha(part, a): _add(part, lambda P, N, C: C.__setitem__((slice(None), 3), a))
 def _blend(C, m, c): C[:, :3] = C[:, :3] * (1 - m[:, None]) + c * m[:, None]
 def _edge(d, P):                                                       # about one texel of antialiasing

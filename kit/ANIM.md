@@ -15,7 +15,7 @@ Best start is a **film of her**: a video model acts the action out, the kit read
 ./mq.sh watch wave                    # 4. once all through; then done
 ```
 **1. Look at the beats** (each pose she rests in, the fastest moment on the way, each landing) and write one line for each into `NOTES.md`: shape of each hand, which way the palm faces, what it touches, face; film against clip. Never from a whole-body sheet. The film can be wrong (six fingers, a melting hand): then do what it means.
-Set right by hand only what `vary` cannot know, a line each: the **shape** of a hand `moves.shape(c, 15, 70, 'R', 'fist')` (fist point v pinch thumbup flat open cup soft), the palm `moves.facing(c, 'R', [(15, (0, 1, 0)), (70, (0, 1, 0))])` (the back of the hand looks back, so the palm to the viewer), a **touch** (the line `eye` prints), the face `c.key(f, {'face.laugh': .8})` on top of the film's. Body, head, feet, timing are the film's: do not re-key them.
+Set right by hand only what `vary` cannot know, a line each: the **shape** of a hand `moves.shape(c, 15, 70, 'R', 'fist')` (fist point v pinch thumbup flat open unfurl cup soft; holding: grip penhold pinch_ball palm_ball), the palm `moves.facing(c, 'R', [(15, (0, 1, 0)), (70, (0, 1, 0))])` (the back of the hand looks back, so the palm to the viewer), a **touch** (the line `eye` prints), the face `c.key(f, {'face.laugh': .8})` on top of the film's. Body, head, feet, timing are the film's: do not re-key them.
 
 **2. Candidates, not tries.** Never bake one idea after the other: every idea about an arm, a hand, a cuff is a function in `vary/CLIP.py`, and eight are baked and drawn side by side in one go. The first call writes that file for you from what the clip shows; read the sheet, add what you see is missing, call it again (what is baked already is not baked twice).
 ```python
@@ -48,7 +48,7 @@ Every call re-reads your whole context: one look per question, one sheet per loo
 | `./mq.sh eye CLIP FRAME [handL \| handR \| face \| a bone]` | that part at that moment from six sides, and the facts: palm, fingers, what each fingertip touches, and the line that would bring it there. `eye CLIP all`: what each hand touches through the whole clip |
 | `./mq.sh watch CLIP [close] [START END]` | the clip as one picture: 12 frames over it, or every frame from START to END seconds (at most 12); `close`: sleeves and hair from both sides |
 | `./mq.sh lab [FILE]` | many poses in one picture, before anything is keyed: `BASE = ('walk', 12)`, `TRY = {'name': {'armL.out': 40, ...}, ...}`, optional `FOCUS = [x, y, z, width]`, `VIEWS` |
-| `./mq.sh study [CLIP ...]`, `hands`, `look FILE...` | the library, or a clip of it as one picture; her hand in every shape; pictures at a size you can read |
+| `./mq.sh study [CLIP ...]`, `hands`, `look FILE...` | the library, or a clip of it as one picture; her hand in every shape and with what she holds, LOOK where it does not close (`hands arm`: the bare arm); pictures at a size you can read |
 | `./mq.sh anim`, `review-anim`, `deliver NAME` | every clip and `out/anim.glb`; a fresh pair of eyes, once, when you are done; the files to hand over |
 
 World frame: height 1, feet at z = 0, she faces -Y, +X is her left. 30 frames per second. Do not edit `mq/`. "waiting for a Blender slot": other work shares this machine, your command goes on by itself. "NOT STARTED: only ... GB are free": make room, it is not your clip.

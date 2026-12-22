@@ -55,9 +55,9 @@ def hand(c, f, s, x, z, y=None, w=1., **more):
     if r > far: T = S + (T - S) * (far + .11 * L * (1 - math.exp(-(r - far) / (.11 * L)))) / r      # a film's arms grow; hers do not, and one pulled straight whips
     c.key(f, {f'hand{s}.w': w, f'hand{s}.x': g * float(T[0]), f'hand{s}.y': float(T[1]), f'hand{s}.z': float(T[2])}); return c
 
-SHAPE = ('fist', 'point', 'v', 'pinch', 'thumbup', 'flat', 'open', 'cup', 'soft')
+SHAPE = ('fist', 'point', 'v', 'pinch', 'thumbup', 'flat', 'open', 'unfurl', 'cup', 'soft', 'grip', 'penhold', 'pinch_ball', 'palm_ball')
 def shape(c, a, b, s, name, ease=6):
-    """The shape of a hand from frame a to b, as solved for her own hand (mq/hands.py; all of them: ./mq.sh hands): fist, point, v, pinch (the tips of thumb and forefinger meet), thumbup, flat, open (fingers apart), cup, soft. It closes and opens within
+    """The shape of a hand from frame a to b, as solved for her own hand (mq/hands.py; all of them: ./mq.sh hands): fist, point, v, pinch (the tips of thumb and forefinger meet), thumbup, flat, open (fingers apart), unfurl (a smaller fan), cup, soft; round a thing she holds: grip (a racket, shakehand), penhold, pinch_ball, palm_ball. It closes and opens within
     `ease` frames, over whatever is keyed there; one that begins where another ends goes straight over into it."""
     if name not in SHAPE: raise TypeError(f'shape() knows {SHAPE}, not {name}')
     k = f'shape{s}.{name}'; c.key(a - ease, {k: 0} if not any(a - ease - .5 < f < a for f in c.keys.get(k, {})) else {}).key(a, {k: 1}).key(b, {k: 1}).key(b + ease, {k: 0}); return c
