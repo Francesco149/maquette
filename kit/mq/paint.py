@@ -46,7 +46,7 @@ def skin(part, color, hand, cuff=.45, lines=1.):
             J = [hand.v[ids].mean(0) for ids in H]
             for k, (a, b) in enumerate(zip(J, J[1:])):
                 d = b - a; t = ((P[m] - a) @ d) / (d @ d); u = np.linalg.norm(P[m] - a - np.clip(t, 0, 1)[:, None] * d, axis=1); d = d / np.linalg.norm(d); c = np.cross(fr['up'], d); c /= np.linalg.norm(c); e = abs(N[m] @ c)
-                q = fade((e - .70) / .27) * (fade((t + .1) / .45) if k == 0 else 1.) * (fade((1.15 - t) / .5) if k == 2 else 1.) * (0. if n == 'Thumb' and k == 0 else 1.); h = u < best; best[h] = u[h]; L[h] = q[h]
+                q = fade((e - .70) / .27) * (fade((t + .1) / .45) if k == 0 else 1.) * (fade((1.15 - t) / .5) if k == 2 else 1.) * (1. if n != 'Thumb' or k == 2 else fade((t - .1) / .8) if k else 0.); h = u < best; best[h] = u[h]; L[h] = q[h]
         z = np.zeros(len(P)); z[m] = L; _blend(C, .62 * lines * z, fold)
     _add(part, f)
 def alpha(part, a): _add(part, lambda P, N, C: C.__setitem__((slice(None), 3), a))

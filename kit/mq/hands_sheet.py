@@ -43,4 +43,4 @@ def thing(n):
 for k, n in enumerate(names):
     motion.reset(arm); hands.put(C, 'L', lambda q, d=0.: 1. if q == 'shapeL.' + n else d, [8, 20, 20, 20, 20]); bpy.context.view_layer.update(); thing(n); c = w + m_ * H.L * .82
     for j, (vn, d) in enumerate(VIEWS): shot(f'{k * 4 + j:02d}_{n} {vn}', c, d, m_, H.L * 2.15)
-print('HANDS', ', '.join(names)); sys.stdout.flush(); os._exit(0)
+print('HANDS', '\nHANDS '.join(hands.facts(B, next(o for o in bpy.data.objects if o.name == 'hand.L'), {n: T[n] for n in names + ['fat'] if n in T}, C.RIGI.get('holds')) if names else ['arm'])); sys.stdout.flush(); os._exit(0)
