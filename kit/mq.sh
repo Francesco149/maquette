@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ./mq.sh build | check | zoom ... | probe ... | column ... | outline ... | look FILE... | review | rig | poses [names] [json] | lab [clip:frame] | anim [clips] [--draft | --fast] [--anyway] | merge | deliver [NAME] | dress | study [CLIP ...] | hands [names] | eye CLIP FRAME|all [what] | film-look [DIR] | film-start [CLIP] | film-make NAME "what she does" | film NAME [FILE] | beside CLIP FILM [what] [frames] | hand CLIP FILM L|R [arm] [frames | video] | vary CLIP [FILE] [NAMES] [--draft] [--take best] | watch CLIP [close] [START END] | review-anim | journal [N | restore ID DIR] | help
+# ./mq.sh build | check | zoom ... | probe ... | column ... | outline ... | look FILE... | review [--again] | done | rig | poses [names] [json] | lab [clip:frame] | anim [clips] [--draft | --fast] [--anyway] | merge | deliver [NAME] | dress | study [CLIP ...] | hands [names] | eye CLIP FRAME|all [what] | film-look [DIR] | film-start [CLIP] | film-make NAME "what she does" | film NAME [FILE] | beside CLIP FILM [what] [frames] | hand CLIP FILM L|R [arm] [frames | video] | vary CLIP [FILE] [NAMES] [--draft] [--take best] | watch CLIP [close] [START END] | review-anim | journal [N | restore ID DIR] | help
 set -uo pipefail
 {                                                                      # read whole before it runs: editing this file does not break a run under way
 W=$(cd "$(dirname "$0")" && pwd); cd "$W"; mkdir -p out; R_=${MQ_REMOTE-unset}; [ -f agent.env ] && { set -a; . ./agent.env; set +a; }; [ "$R_" = unset ] || MQ_REMOTE=$R_; [ -z "${MQ_FAR:-}" ] || MQ_REMOTE=; MQ_VIDEO=${MQ_VIDEO:-}
@@ -22,8 +22,10 @@ case "${1:-help}" in
   build) export MQ_DRAFT=4; bl mq/build.py -- "$W" | tee out/build.log; ! grep -qE 'BUILD FAILED|Traceback' out/build.log ;;
   check) rm -f out/build.json; bl mq/build.py -- "$W" | tee out/build.log; grep -q '^BUILT' out/build.log || exit 1
          bl mq/inspect_mesh.py -- "$W" | grep -E 'Error|Traceback|File' ; bl mq/expr_check.py -- "$W" | grep -E 'Error|Traceback|File|^EXPR'
-         uv run -q --script mq/gates.py "$W" ;;
-  review) R=$(mktemp -d); cp out/look_*.jpg "$R"/; cp ref/*.png "$R"/; cp mq/look.sh "$R/look"; cp mq/fh_look.py "$R/"; cp mq/REVIEW.md "$R/AGENTS.md"; echo '@AGENTS.md' > "$R/CLAUDE.md"; fresh out/review.md ;;
+         uv run -q --script mq/gates.py "$W"; r=$?; uv run -q --script mq/review.py brief "$W"; exit $r ;;
+  review) rv() { uv run -q --script mq/review.py "$1" "$W" ${2:+"$2"}; }; A=out/review.md; DO=read; [[ "${2:-}${3:-}" = *--again* ]] && { A=out/review_again.md; DO=close; }      # --again: only the open faults, before and after; --read: the answer of a reviewer you started yourself
+       if [[ "${2:-}${3:-}" != *--read* ]]; then R=$(mktemp -d); [ $DO = read ] && cp mq/REVIEW.md "$R/AGENTS.md"; rv "$([ $DO = read ] && echo pack || echo again)" "$R" || exit 1; cp mq/look.sh "$R/look"; cp mq/fh_look.py "$R/"; echo '@AGENTS.md' > "$R/CLAUDE.md"; fresh $A; [ -n "${MQ_AGENT:-}" ] || { echo "then ./mq.sh review ${2:-} --read"; exit; }; fi; rv $DO ;;
+  done) uv run -q --script mq/review.py done "$W" ;;
   rig) "$B" -b --disable-autoexec out/model.blend -P mq/rig.py -- "$W" 2>&1 | grep -E '^(RIGGED|FAULTS|HELD|NOTE)|Error|Traceback|File "' | tee out/rig.log
        grep -q '^RIGGED' out/rig.log || exit 1
        "$B" -b --disable-autoexec out/rig.blend -P mq/weights.py -- "$W" "${2:-}" 2>&1 | grep -E '^WEIGHTS|Error|Traceback'; "$0" poses ;;
