@@ -19,11 +19,16 @@ def across(M, ink, z, name):
         n = int(.012 * H); L, R_ = ink[int(y), a:a + n], ink[int(y), b - n:b][::-1]; a, b = a + (0 if L.all() else int(np.flatnonzero(L)[-1] + 1) if L.any() else 0), b - (0 if R_.all() else int(np.flatnonzero(R_)[-1] + 1) if R_.any() else 0)
         lean = 0 if None in c else (c[1] - c[0]) / (.04 * H); out.append(((b - a) / H / np.hypot(1, lean), a, b))
     return sorted(out, reverse=True)[:1 if name == 'waist' else 2]
+def odd(r, name):
+    """Why a measured width is not to be believed, '' if it is: something else than the limb was counted."""
+    if name == 'waist': return ''
+    if len(r) < 2: return 'both legs are one piece here' if r else 'nothing found'
+    return f'one leg {r[0][0]:.3f}, the other {r[1][0]:.3f}' if r[0][0] > 1.2 * r[1][0] else ''
 
 def compare(design, front, marks, out):
     F = [figure(design), figure(front)]; at = {}; say = []
     for w in (marks or '').replace(',', ' ').split(): k, v = w.split('=', 1); at[k] = [tuple(float(q) for q in s.split('*')) for s in v.split('/')]
-    W = [f.width + 150 for f in F]; S = Image.new('RGB', (sum(W), H + 60), (236, 238, 240)); D = ImageDraw.Draw(S); x0 = 0; M = [np.asarray(f)[..., 3] > 127 for f in F]; I = [np.asarray(f)[..., :3].max(-1) < 90 for f in F]; got = {}
+    W = [f.width + 150 for f in F]; S = Image.new('RGB', (sum(W), H + 60), (236, 238, 240)); D = ImageDraw.Draw(S); x0 = 0; M = [np.asarray(f)[..., 3] > 127 for f in F]; I = [np.asarray(f)[..., :3].max(-1) < 90 for f in F]; got = {}; doubt = {}
     for i, f in enumerate(F):
         S.paste(f, (x0 + 100, 30), f); D.text((x0 + 104, 4), ('the design', 'the turnaround')[i], fill=(20, 20, 20), font_size=20)
         for k in range(0, 101): D.line([(x0 + 60, 30 + H * (1 - k / 100)), (x0 + (95 if k % 5 == 0 else 72), 30 + H * (1 - k / 100))], fill=(90, 90, 90)); k % 5 == 0 and D.text((x0 + 8, 20 + H * (1 - k / 100)), f'{k / 100:.2f}', fill=(60, 60, 60), font_size=18)
@@ -31,7 +36,9 @@ def compare(design, front, marks, out):
         for n, v in at.items():
             z = v[min(i, len(v) - 1)]; y = 30 + H * (1 - z[0]); c = COL.get(n, '#555555'); D.line([(x0 + 95, y), (x0 + W[i], y)], fill=c, width=2); D.text((x0 + 102, y - 24), f'{n} {z[0]:.3f}', fill=c, font_size=20)
             if n in ('waist', 'thigh', 'knee'):
-                r = across(M[i], I[i], z[0], n); got[n, i] = z[1] if len(z) > 1 else float(np.mean([q[0] for q in r])) if r else None
+                r = across(M[i], I[i], z[0], n); got[n, i] = z[1] if len(z) > 1 else (min if odd(r, n) else np.mean)([q[0] for q in r]) if r else None
+                if len(z) < 2 and odd(r, n): doubt[n] = f"{odd(r, n)} in {('the design', 'the turnaround')[i]}"
+                elif len(z) < 2: read = got.setdefault('read', set()); read.add(n)
                 for _, a, b in r if len(z) < 2 else (): D.line([(x0 + 100 + a, y), (x0 + 100 + b, y)], fill=c, width=7)
         x0 += W[i]
     S.save(out, quality=92)
@@ -43,7 +50,11 @@ def compare(design, front, marks, out):
     for n, what in (('shoulder', 'shoulder height'), ('waist', 'waist height'), ('crotch', 'legs, sole to crotch'), ('knee', 'lower legs, sole to knee')):
         if n in v: off(what, *v[n], what.split(',')[0] + (' longer' if 'legs' in what else ' higher'), what.split(',')[0] + (' shorter' if 'legs' in what else ' lower'))
     for n in ('waist', 'thigh', 'knee'):
-        if got.get((n, 0)) and got.get((n, 1)): off(f'{n}, how wide', got[n, 0], got[n, 1], f'{n} thicker', f'{n} thinner')
+        if n not in at: continue
+        a, b = got.get((n, 0)), got.get((n, 1))
+        if n not in doubt and n in got.get('read', ()) and a and b and max(a, b) > 1.3 * min(a, b): doubt[n] = f'{a:.3f} in the design, {b:.3f} in the turnaround, too far apart for one body'
+        if n in doubt or not (a and b): print(f"LOOK {n}, how wide: not to be believed ({doubt.get(n, 'nothing found')}): a tail, an arm, a skirt or the other leg was counted in. Read the edges off the rulers' scale in {out} and give the width: {n}={at[n][0][0]:g}*WIDTH/{at[n][-1][0]:g}*WIDTH")
+        else: off(f'{n}, how wide', a, b, f'{n} thicker', f'{n} thinner')
     print(f"{out}: show it to the person BEFORE anybody models" + (', and say it: in the turnaround ' + ', '.join(say) + '. Draw it again, or have their yes' if say else '')); return say
 if __name__ == '__main__':
     import sys; compare(sys.argv[1], sys.argv[2], ' '.join(sys.argv[4:]), sys.argv[3])

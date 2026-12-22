@@ -2,7 +2,7 @@
 # maquette: an agent hand-models a 3D anime character from a drawing. Agents: read AGENTS.md first.
 #   ./maquette doctor                               what is installed, what is set, what is missing (no AI, a few seconds)
 #   ./maquette selftest [doll|doll_full] [--long]   builds, checks, rigs and animates the test dolls, a chibi and a full-size one (no AI; three clips, --long: all twelve)
-#   ./maquette refs prompts|draw|cut ...            a turnaround from one drawing (tools/draw_refs.py)
+#   ./maquette refs prompts|draw|compare|bend|crop|cut ...   a turnaround from one drawing (tools/draw_refs.py)
 #   ./maquette task NAME --front F --side S ...     pictures become a task, checked against each other (tools/sheet_to_task.py)
 #   ./maquette new TASK LABEL [--base RUN] [--go]   a workspace runs/LABEL for the modelling agent; --go starts one in the background
 #   ./maquette rig FROM LABEL [--go]                work in progress: rig a finished model, check it, give it the ready moves; --go starts an agent that looks at the rig and finishes it
