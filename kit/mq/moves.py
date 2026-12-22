@@ -79,6 +79,20 @@ def facing(c, s, keys, ease=6):
         v /= np.linalg.norm(v); o /= max(np.linalg.norm(o), 1e-9); t = math.atan2(np.cross(o, v) @ d, o @ v) * w; h[i, 3:6] = o * math.cos(t) + np.cross(d, o) * math.sin(t)
     h[:, 3:6] = c.take.blur(h[:, 3:6], 1.2); h[:, 3:6] /= np.maximum(np.linalg.norm(h[:, 3:6], axis=1, keepdims=True), 1e-9); return c
 
+def through(c, s, frames):
+    """One arm of a played clip goes only through its poses at these frames, on a smooth line from each to the next: through(c, 'L', [0, 30, 40, 60]). For the arm that does not act: a film knows little of how far before her chest a free hand is, and
+    what it does between two good poses is often a guess. Pick the poses that read (./mq.sh beside), leave out the ones inside her."""
+    if c.take is None: raise TypeError('through() is for a clip that is played (moves.play)')
+    K = sorted(set(float(f) for f in frames)); r = c.take.rate; n = c.take.n; at = np.clip(np.array(K) * r, 0, n - 1); u = np.interp(np.arange(n), at, np.arange(len(K))); i = np.minimum(u.astype(int), len(K) - 2); w = u - i; w = w * w * (3 - 2 * w)
+    for k in ('arm', 'hand', 'clav', 'fing', 'touch'):
+        v = c.take.T.get(k + s)
+        if v is None: continue
+        P = np.stack([v[int(round(f))] for f in at]); x = P[i] + (P[i + 1] - P[i]) * w[:, None]
+        for a_, b_ in {4: ((0, 4),), 6: ((0, 3), (3, 6)), 7: ((0, 3), (3, 6))}.get(v.shape[1], ()): x[:, a_:b_] /= np.maximum(np.linalg.norm(x[:, a_:b_], axis=1, keepdims=True), 1e-9)
+        v[:] = c.take.blur(x, 1.5)
+    if 'pair' in c.take.T and c.take.T['pair'] is not None: c.take.T['pair'][:, 3] = 0
+    return c
+
 def cut(c, a, b, *what):
     """Takes the keys between frames a and b off the channels that begin with `what` ('handR', 'armR', 'face.'; none: all of them): for a stretch to key anew."""
     for k, K in c.keys.items():
