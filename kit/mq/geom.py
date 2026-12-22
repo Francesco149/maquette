@@ -13,7 +13,7 @@ class Part:
     """v: verts (n,3); f: faces (lists, quads); uv: per vertex (n,2) in world-size units; mat: texture group."""
     def __init__(s, name, v, f, uv, mat='body', sym=None, texel=1.0, kind='solid', add=True):
         s.name, s.v, s.f, s.uv, s.mat, s.texel, s.kind = name, A(v).reshape(-1, 3), [list(map(int, q)) for q in f], A(uv).reshape(-1, 2), mat, texel, kind
-        s.sym = sym; s.joints = {}
+        s.sym = sym; s.joints = {}; s.grid = None
         used = sorted({i for q in s.f for i in q})
         if len(used) < len(s.v) and len(s.uv) == len(s.v):             # nothing loose is ever kept
             m = {a: i for i, a in enumerate(used)}; s.v, s.uv, s.f, s.kept = s.v[used], s.uv[used], [[m[i] for i in q] for q in s.f], m
@@ -215,10 +215,10 @@ class Face:
             J = K_[1:-1] - [0, K_[1, 1]]
         s.jaw = [table(list(zip(np.linspace(0, 1, 60), J[:, i]))) for i in (0, 1)]
         s.eye = A(eye); s._build(cols, socket, name, mat, texel)
-    def y(s, x, z, turn=1.):
-        """The skin's depth under a front-picture point (world units): put brows, lashes and the mouth on it. turn < 1: without all of the last turn into the side: a lash's wing stands off there and
-        shows past the far cheek, as it is drawn (strip does that)."""
-        h = (A(z) - s.chin) / s.H; a = abs(A(x)) / s.W; o = np.maximum(s.out(h), .05); a = np.minimum(a, o); k = np.clip((h - .3) / .9, 0, 1); off = s.off[0] + (s.off[1] - s.off[0]) * k * k * (3 - 2 * k)
+    turn = 1.                                                          # less while a strip is laid: without all of the last turn into the side a lash's wing stands off and shows past the far cheek, as it is drawn
+    def y(s, x, z):
+        """The skin's depth under a front-picture point (world units): put brows, lashes and the mouth on it."""
+        x, z = np.broadcast_arrays(A(x), A(z)); h = (z - s.chin) / s.H; a = abs(x) / s.W; o = np.maximum(s.out(h), .05); a = np.minimum(a, o); k = np.clip((h - .3) / .9, 0, 1); off = s.off[0] + (s.off[1] - s.off[0]) * k * k * (3 - 2 * k)
         R = np.stack(np.broadcast_arrays(*[f(h) for f in s.rails])); R = np.concatenate([R[1:2], R, 2 * R[-1:] - R[-2:-1]]); u = np.broadcast_to(a / .2, R.shape[1:]); i = np.clip(u.astype(int), 0, 4); t = u - i; p, q, r, e = (np.take_along_axis(R, (i + j)[None], 0)[0] for j in range(4))
         c = .5 * (2 * q + (r - p) * t + (2 * p - 5 * q + 4 * r - e) * t ** 2 + (3 * q - p - 3 * r + e) * t ** 3); m = s.rails[0](h)      # the cheek planes, and their own middle
         k = np.clip((h - 1.5) / .4, 0, 1); off = off + np.maximum(s.prof(h) - m - off, 0) * k * k * (3 - 2 * k)      # the crown falls back as a whole
@@ -226,7 +226,7 @@ class Face:
         d = s.prof(h) - m - off; band = np.exp(-((h - s.nz) / .17) ** 2); w = s.muzzle * band + .32 * (1 - band)      # what the profile has beyond them: the nose narrow, brow and chin broad
         g = np.clip((a / o - .72) / .28, 0, 1); edge = .20 * (1 - np.sqrt(np.maximum(1 - g * g, 0))) * np.clip(h / .35, 0, 1)                                # round into the side
         b = s.nose * np.exp(-(a / .075) ** 2 - ((h - s.nz) / .10) ** 2)
-        return s.ny + s.W * (m + off + (c - m) * s.depth + d * np.exp(-(a / w) ** 2) + edge * s.depth * turn - b - s.full(h) * np.clip(a / .4, 0, 1) ** 2)
+        return s.ny + s.W * (m + off + (c - m) * s.depth + d * np.exp(-(a / w) ** 2) + edge * s.depth * s.turn - b - s.full(h) * np.clip(a / .4, 0, 1) ** 2)
     def _S(s, u, v):
         """Grid coordinates to the surface. u: 0 middle, .8 the front outline, 1 the ear line; v: 0 jaw line, 1 hairline."""
         u, v = A(u), A(v); f = np.minimum(u / .8, 1); w = np.clip((u - .8) / .2, 0, 1)
@@ -315,10 +315,11 @@ class Face:
         """A thin ribbon on the skin along front-picture points: upper lash, crease, brow. width: one number or one per
         point; lift: how far it floats off the skin, in W (brows 0.02-0.04: they must show through the bangs' gap)."""
         L = A(line); w = np.broadcast_to(A(width), (len(L),)); n = n or max(6, 2 * len(L)); Q = curve(np.c_[L, w], n); T = np.gradient(Q[:, :2], axis=0); T /= np.linalg.norm(T, axis=1)[:, None]; N = np.stack([-T[:, 1], T[:, 0]], 1)
-        t = np.linspace(0, 1, n); tp = np.minimum(1, np.minimum(taper[0] + t / .25, taper[1] + (1 - t) / .25)); V, F, UV = [], [], []; ln = np.r_[0, np.cumsum(np.linalg.norm(np.diff(Q[:, :2], axis=0), axis=1))]
+        t = np.linspace(0, 1, n); tp = np.minimum(1, np.minimum(taper[0] + t / .25, taper[1] + (1 - t) / .25)); V, F, UV = [], [], []; ln = np.r_[0, np.cumsum(np.linalg.norm(np.diff(Q[:, :2], axis=0), axis=1))]; s.turn = .35
         for i in range(n):
             for k in (-.5, 0, .5):
-                x, z = Q[i, :2] + N[i] * k * Q[i, 2] * tp[i]; V.append((x, s.y(x, z, .35) - (lift + (.006 if k == 0 else 0)) * s.W, z)); UV.append((ln[i], (k + .5) * Q[:, 2].max()))
+                x, z = Q[i, :2] + N[i] * k * Q[i, 2] * tp[i]; V.append((x, s.y(x, z) - (lift + (.006 if k == 0 else 0)) * s.W, z)); UV.append((ln[i], (k + .5) * Q[:, 2].max()))
+        s.turn = 1.
         for i in range(n - 1):
             for k in range(2): a = i * 3 + k; F.append([a, a + 1, a + 4, a + 3])
         p = Part(name, V, F, UV, mat, texel=texel, kind='decal'); return _front(p)

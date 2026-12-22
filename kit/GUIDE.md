@@ -53,8 +53,8 @@ Earlier runs passed every gate after a third of their time and spent the rest po
    the landmarks with coordinates (chin, eye line, nose tip, eye corners, shoulder, elbow, wrist, waist, crotch, knee,
    ankle, hem), the palette from `probe`, and what the pictures do not show and how you decided it.
 2. **Bald head.** Only `FACE = Face(...)`, eyes with their iris discs, lashes, brows, ears and `EXPR = Expr(FACE, mouth=...)`
-   (CRAFT.md "Expressions"). Judge it in clay from the front, three-quarter
-   and side before any hair exists. The `face` gates must be clean except the line match, which needs the hair.
+   (CRAFT.md "Expressions"). Judge it before any hair exists: the last row of `look_face.jpg`
+   is the bare head at 40 and 55 degrees and from below, beside `look_*.png` of the same angle. Is it still her? The `face` gates must be clean except the line match, which needs the hair.
 3. **Body** with `joints` marked, bare, hands included (the kit's own arm and hand: CRAFT.md "Arm and hand"; at full size also "A full-size body"). Look at `look_bend.jpg`: knees, elbows and hips must fold like a
    body. Model the body under the clothes too, simple; arms and legs at their full width: a sleeve slides back, a skirt swings open.
 4. **Clothes**, one part per garment, inside to outside. Check after each.
@@ -85,7 +85,7 @@ crushed copy or a smooth shortcut because nobody can check it.
 
 `brief` in `ref/task.json`, if there is one, is the user's word on the design. If the file says `"generated": true`, the pictures are drawings, not renders of one model. `front`, `side` and `back` are
 measured; `look_*.png` (more angles, a bald head for the face under the hair, the original drawing) are only to look at.
-They disagree in small things: front wins for widths, side for depths, `look_original.png` for the character's expression.
+They disagree in small things: front wins for widths, side for depths (but three quarters for how the face turns: CRAFT.md), `look_original.png` for the character's expression.
 A dark contour left along a silhouette is the drawing's, not a part: do not paint a rim for it. Lines inside,
 where pieces meet, are worth painting thinly. A gate that can only be met by copying a drawing mistake: say so in `NOTES.md`
 and leave it.
