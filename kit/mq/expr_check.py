@@ -41,7 +41,7 @@ def eye_px(tag):
     return n
 
 def folds(name):
-    """Faces of the face shell that look at the viewer at rest and turn their back in the key: skin folded over."""
+    """Faces of the face shell that look at the viewer at rest and turn their back in the key: skin folded over. One that stands edge-on at rest (under the jaw) shows its back after a tilt of a few degrees: that is no fold."""
     if F is None or not F.data.shape_keys or name not in F.data.shape_keys.key_blocks: return 0
     def area(co):
         n = 0; out = []
@@ -49,7 +49,7 @@ def folds(name):
             P = co[list(p.vertices)]; x, z = P[:, 0], P[:, 2]; out.append(.5 * np.sum(x * np.roll(z, -1) - np.roll(x, -1) * z))
         return np.array(out)
     b = F.data.shape_keys.key_blocks; r = np.zeros(len(F.data.vertices) * 3, np.float32); b['Basis'].data.foreach_get('co', r); k = r.copy(); b[name].data.foreach_get('co', k)
-    a0, a1 = area(r.reshape(-1, 3)), area(k.reshape(-1, 3)); s = np.sign(np.median(a0[np.abs(a0) > 1e-8])); big = s * a0 > 2e-8 * min(1., info['face']['W'] / .115) ** 2
+    a0, a1 = area(r.reshape(-1, 3)), area(k.reshape(-1, 3)); s = np.sign(np.median(a0[np.abs(a0) > 1e-8])); full = np.array([p.area for p in F.data.polygons]); big = s * a0 > np.maximum(2e-8 * min(1., info['face']['W'] / .115) ** 2, .2 * full)
     return int((big & (s * a1 < 0)).sum())
 
 def oc(group, targets, hiders, keys, absolute=False):
@@ -81,7 +81,7 @@ def oc(group, targets, hiders, keys, absolute=False):
     worst = max(d, key=d.get); show = sorted(d, key=d.get, reverse=True)[:3]
     return dict(group=group, worst=d[worst], where=f'{worst[0]}, view {worst[1]}', rest={v: round(res[('rest', v)], 4) for v in ('f', 'q', 'ql', 's', 'sl')}, show=[list(x) for x in show if d[x] > .002])
 
-rep = dict(keys=ex['keys'], cover={}, folds={}, morph=[], swap=[], sunk=ex.get('sunk', {}))
+rep = dict(keys=ex['keys'], tris=ex.get('tris', 0), cover={}, folds={}, morph=[], swap=[], sunk=ex.get('sunk', {}))
 mode('morph'); key(''); open_px = eye_px('open'); rep['open_px'] = open_px
 for k in ('blink', 'happy'):
     if k in ex['keys']: key(k); rep['cover'][k] = round(eye_px(k) / max(open_px, 1), 4)
