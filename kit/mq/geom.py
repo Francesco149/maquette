@@ -199,7 +199,7 @@ class Face:
       depth: how fast the face turns to the side, 1 as measured on good models, .85 to 1.15"""
     def __init__(s, W, chin, eye_z, nose_y, eye, kind='chibi', profile=None, outline=None, nose=.05, nose_z=None, hair=None, depth=1.0, cols=13, socket=.10, name='face', mat='face', texel=2.0, cheek=0., muzzle=.13, tuck=.05):
         s.W, s.chin, s.H, s.ny = W, chin, eye_z - chin, nose_y; SCALE['face'] = min(1., W / .115)
-        s.prof = table([((z - chin) / s.H, (y - nose_y) / W) for z, y in profile] if profile else PROFILE[kind])
+        s.prof = table([((z - chin) / s.H, (y - nose_y) / W) for z, y in profile] if profile else [(z, y) for z, y in zip(np.interp([z for z, _ in PROFILE[kind]], [0, .5, .95, 9], [0, (nose_z - chin) / s.H if nose_z else .5, .95, 9]), [y for _, y in PROFILE[kind]])])      # the average profile, its nose at hers
         s.out = table([((z - chin) / s.H, x / W) for z, x in outline] if outline else OUTLINE[kind])
         s.nose = nose; s.nz = (nose_z - chin) / s.H if nose_z else .56; s.top = ((hair - chin) / s.H) if hair else 2.3; s.muzzle = muzzle; s.tuck = tuck
         s.depth = min(max(depth, .85), 1.15)
