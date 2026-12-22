@@ -137,7 +137,7 @@ def hidden_at_rest():
     use(None); sc.frame_set(1); bpy.context.view_layer.update(); T = scene_tree(); D = [ray_dir(a, e) for a, e in LOOK]
     for o in [o for o in CHECKED if cls.get(o.name) == 'skin']:
         V, _, F = posed(o); C_ = np.array([V[list(f)].mean(0) for f in F]); vis = np.array([any(T.ray_cast(Vector(c) + d * .0006, d, 3.)[0] is None for d in D) for c in C_])
-        gi = {g.index: g.name for g in o.vertex_groups}; leg = np.array([bool(v.groups) and any(k in gi[max(v.groups, key=lambda x: x.weight).group] for k in ('Leg', 'hips')) for v in o.data.vertices])
+        gi = {g.index: g.name for g in o.vertex_groups}; leg = np.array([bool(v.groups) and any(k in gi[max(v.groups, key=lambda x: x.weight).group] for k in ('Leg', 'hips', 'SeatSoft', 'ThighSoft')) for v in o.data.vertices])
         vis |= ~np.array([all(leg[i] for i in f) for f in F])
         hid = np.where(~vis)[0]
         if vis.any() and len(hid): d = cKDTree(C_[vis]).query(C_[hid])[0]; hid = hid[d > .025]

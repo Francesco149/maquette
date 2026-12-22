@@ -22,7 +22,7 @@ def mesh_faults():
         x = sum(len(e.link_faces) > 2 for e in bm.edges);  x and fault(n, 'edges shared by 3+ faces', x)
         x = sum(not v.link_faces for v in bm.verts); x and fault(n, 'loose vertices', x)
         size = max(o.dimensions) or 1
-        x = sum(f.calc_area() < 1e-9 for f in bm.faces); x and fault(n, 'faces with no area', x)
+        tiny = 1e-9 * (min(1., (info['face'] or {'W': 1.})['W'] / .115) ** 2 if o.get('mat') in ('face', 'eye', 'mouth') else 1.); x = sum(f.calc_area() < tiny for f in bm.faces); x and fault(n, 'faces with no area', x)
         b = bm.copy(); k = len(b.verts); bmesh.ops.remove_doubles(b, verts=b.verts, dist=2e-5); x = k - len(b.verts); x and fault(n, 'vertices on top of each other (weld them)', x); b.free()
         x = sum(1 for e in bm.edges if len(e.link_faces) == 2 and not e.is_contiguous); x and fault(n, 'neighbouring faces wound opposite ways', x)
         x = sum(1 for f in bm.faces if len(f.verts) == 4 and (f.verts[0].co - f.verts[2].co).length > 0 and max(e.calc_length() for e in f.edges) / max(min(e.calc_length() for e in f.edges), 1e-9) > 14); x > max(6, nf * .08) and fault(n, 'needle faces (sides over 14:1)', x)

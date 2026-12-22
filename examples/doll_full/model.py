@@ -41,7 +41,7 @@ fill(drape(BODY, 'top', [(.788, .003, 0), (.765, .004, 0), (.742, .004, 0), (.72
 front = lambda z: 23 + 16 * max(0., (z - .74) / .07) + 8 * max(0., (.70 - z) / .08)
 fill(drape(BODY, 'jacket', [(.815, .006, 0), (.800, .008, 0), (.780, .010, 0), (.757, .011, 0), (.735, .012, .2), (.712, .012, .5), (.688, .012, .8), (.664, .012, .8), (.644, .012, .8), (.636, .011, .8)],
            edge=lambda z: (front(z), 360 - front(z)), seg=40, armhole=HOLE), JACKET)
-pair(shell(BODY, 'sleeve.L', lambda x, y, z: x > .076 and (z > .70 or x > .125) and x < .285, .0085), JACKET)
+pair(shell(BODY, 'sleeve.L', lambda x, y, z: x > .064 and (z > .70 or x > .125) and x < .285, .0085), JACKET)
 SLIT = 34
 fill(drape(BODY, 'skirt', [(.624, .009, 0), (.606, .008, 0), (.580, .007, .1), (.550, .007, .2), (.520, .007, .2), (.490, .007, .3), (.460, .008, .5), (.430, .009, .6), (.400, .011, .7), (.385, .012, .7)], seg=44, wind=.006,
            edge=lambda z: (SLIT + 4 - 26 * min(1, max(0, (z - .43) / .19)), SLIT + 360 - 14 * min(1, max(0, (.47 - z) / .10)))), SKIRT)
@@ -56,6 +56,6 @@ def strand(n, az, el0, tip, w, mid=0.):
     a = SKULL.at(az, el0, .002); m = SKULL.at(az, (el0 + tip[1]) / 2, .007 + mid); b = SKULL.at(tip[0], tip[1], .005); return lock(n, [a, m, b], w, thick=.30, out=C, n=14)
 fill(strand('hair_bang_mid', 2, 66, (5, 2), .023), HAIR)
 for n, az, tip, w in (('hair_bang_a.L', 22, (25, -1), .023), ('hair_bang_b.L', 42, (47, -7), .022), ('hair_bang_c.L', 34, (35, 3), .011), ('hair_side.L', 60, (62, -56), .020), ('hair_side_b.L', 92, (90, -66), .027)): pair(strand(n, az, 60, tip, w), HAIR)
-def long(n, az, x, y, z): return lock(n, [SKULL.at(az, 62, .003), SKULL.at(az, -12, .010), (x * 1.05, y - .001, .850), (x * 1.05, y + .004, (.850 + z) / 2), (x, y, z)], .040, thick=.26, out=C, n=18, peak=.5)
+def long(n, az, x, y, z): return lock(n, [SKULL.at(az, 74, .001), SKULL.at(az, 20, .006), SKULL.at(az, -14, .008), (x * 1.05, y - .001, .850), (x * 1.05, y + .004, (.850 + z) / 2), (x, y, z)], .040, thick=.26, out=C, n=18, peak=.5)
 for i, a in enumerate(((112, .052, .055, .770), (134, .040, .068, .735), (156, .022, .075, .715))): pair(long(f'hair_back_{i}.L', *a), HAIR)      # clear of the jacket's back
 fill(long('hair_back_m', 180, 0, .078, .705), HAIR); grad('hair*', 'z', (.72, '#34365c'), (.90, HAIR))
