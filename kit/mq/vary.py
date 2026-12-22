@@ -118,9 +118,11 @@ def bake(plan, base=False):
         if not os.path.exists(f'{d}/out/anim/{clip}.blend'): r['broken'] = '\n'.join(l for l in (p.stdout + p.stderr).splitlines() if re.search(r'Error|line \d|Traceback', l))[-400:] or 'no bake'; return r
         open(d + '/done', 'w').write(f'{time.time() - t:.0f}')
     r['secs'] = int(open(d + '/done').read() or 0); return r
+VER = '4'                                                                  # of measure(): what an older one found is measured again
 def shoot(r, spec):
     s = f"{r['dir']}/spec.json"; h = json.dumps(spec, sort_keys=True, default=int); old = f"{r['dir']}/shot/.spec"
-    if os.path.exists(old) and open(old).read() == h: return
+    p = f"{r['dir']}/m.json"; there = not FILM or not spec.get('body') or os.path.exists(p) and json.load(open(p))['k'] == h + VER or os.path.exists(old) and any(f.startswith('body_') for f in os.listdir(r['dir'] + '/shot'))
+    if os.path.exists(old) and open(old).read() == h and there: return
     json.dump(spec | dict(clip=clip, out=r['dir'] + '/shot'), open(s, 'w'), default=int); p = subprocess.run(['bash', WS + '/mq.sh', 'varyshot', f"{r['dir']}/out/anim/{clip}.blend", s], capture_output=True, text=True)
     if 'SHOT' not in p.stdout: r['broken'] = (p.stdout + p.stderr)[-400:]
     else: open(old, 'w').write(h)
@@ -142,7 +144,7 @@ def measure(r, s):
     if turn.max() > 20: why.append(f'hand turns {turn.max():.0f} deg in a frame at {int(turn.argmax())}'); bad += .5 * (turn.max() - 20)
     if snap > 30: why.append(f'a finger snaps {snap:.0f} deg'); bad += .2 * (snap - 30)
     if FILM:
-        off, mis, bare, own = [], [], [], []; SL = DWELL[s]
+        off, mis, bare, own, way = [], [], [], [], []; SL = DWELL[s]
         for v in views:
             c = lambda p: see(v, p)
             for f in MF:
@@ -156,6 +158,11 @@ def measure(r, s):
                 wa = win(a, u(wf, ef), 1.); mis.append((min(differ(wa, win(b, u(wc, ec) + np.array([dx, dy]) * WIDE * px / SEE, Q)) for dx in range(-6, 7, 3) for dy in range(-6, 7, 3)), f, v['name'], SL[f]))      # laid over each other as well as a small shift can: where the hand is counts by itself
                 on = lambda w, e: w + (w - e) / max(np.linalg.norm(w - e), 1e-6) * .03 * px; ha = Z[k][tm(f)][:2] if k in Z.files and Z[k][tm(f)][2] > .4 else on(wf, ef); wa = win(a, ha, 1., .13)
                 if (wa[24:72, 24:72] == 1).mean() > .2: own.append((min(differ(wa, win(b, c(X['hand'][f]) + np.array([dx, dy]) * .13 * px / SEE, Q, .13), (1,)) for dx in range(-9, 10, 3) for dy in range(-9, 10, 3)), SL[f]))      # the hand alone, close to
+                def lead(K, w, e, q):
+                    """From the wrist to the middle of the hand's skin beyond it, thousandths of her height: where the hand points, and how foreshortened it is."""
+                    w, e = w * q, e * q; r = int(.07 * px * q); x0, y0 = (max(0, int(v_ - r)) for v_ in w); y, x = np.nonzero(K[y0:y0 + 2 * r, x0:x0 + 2 * r] == 1); d = np.stack([x + x0, y + y0], 1) - w; m = (np.hypot(*d.T) < .06 * px * q) & (d @ ((w - e) / max(np.linalg.norm(w - e), 1e-6)) > .004 * px * q); return d[m].mean(0) / px / q * 1000 if m.sum() > 60 else None
+                la, lb = lead(a, wf, ef, 1.), lead(b, wc, ec, Q)
+                if la is not None and lb is not None: way.append((float(np.linalg.norm(la - lb)), SL[f]))
                 def strip(K, w, e, q):
                     """How much of the forearm is bare, from the wrist up: thousandths of her height until cloth begins."""
                     l = np.linalg.norm(e - w)
@@ -166,15 +173,17 @@ def measure(r, s):
                 ba, bb_ = strip(a, wf, ef, 1.), strip(b, wc, ec, Q)
                 if np.isfinite(ba) and np.isfinite(bb_): bare.append((bb_ - ba, SL[f]))
         av = lambda q: float(np.average([x[0] for x in q], weights=[x[-1] for x in q])) if len(q) > 2 else np.nan; M['off'] = av(off); M['far'] = float(np.percentile([x for x, _ in off], 90)) if off else np.nan; M['shape'] = 100 * av(mis); w = max(mis, default=None); M['worst'] = [w[1], w[2], round(100 * w[0])] if w else None
-        M['hand'] = 100 * av(own); M['bare'] = av(bare); M['cuff'] = av([(abs(x), k_) for x, k_ in bare])
-        M['look'] = 1.5 * float(np.nan_to_num(M['shape'])) + .7 * float(np.nan_to_num(M['hand'])); bad += M['look'] + .25 * np.nan_to_num(M['off']) + .1 * np.nan_to_num(M['far']) + (0 if draft else .3 * np.nan_to_num(M['cuff']))
+        M['hand'] = 100 * av(own); M['way'] = av(way); M['bare'] = av(bare); M['cuff'] = av([(abs(x), k_) for x, k_ in bare])
+        M['look'] = 1.5 * float(np.nan_to_num(M['shape'])) + .7 * float(np.nan_to_num(M['hand'])) + .7 * float(np.nan_to_num(M['way'])); bad += M['look'] + .25 * np.nan_to_num(M['off']) + .1 * np.nan_to_num(M['far']) + (0 if draft else .3 * np.nan_to_num(M['cuff']))
+        if M['way'] > 12: why.append(f"hand points {M['way']:.0f} beside the film's way")
         if M['off'] > 25: why.append(f"hand {M['off']:.0f} off the film's place")
         if not draft and M['bare'] > 8: why.append(f"{M['bare']:.0f} more bare forearm than the film")
         if not draft and M['bare'] < -8: why.append(f"sleeve {-M['bare']:.0f} further over the wrist than the film")
     for k, sd, m_, t in r['faults']:
         if sd in ('', s): bad += (4 + .3 * min(m_, 25)) * (1. if sd else .5); why.append(f'{k} {m_} frames' + ('' if sd else ' (either side)'))
     M['score'] = float(bad); M['why'] = why; return M
-if FILM: yy, xx = np.mgrid[:SEE, :SEE]; SOFT = np.clip(1.25 - np.hypot(xx - SEE / 2 + .5, yy - SEE / 2 + .5) / (SEE / 2), 0, 1); GROW = np.ones((7, 7), np.uint8); KF = {}; CC = {}
+if FILM: yy, xx = np.mgrid[:SEE, :SEE]; SOFT = np.clip(1.25 - np.hypot(xx - SEE / 2 + .5, yy - SEE / 2 + .5) / (SEE / 2), 0, 1); GROW = np.ones((7, 7), np.uint8); KF = {}
+CC = {}
 def differ(a, b, what=(0, 1)):
     """How much of arm, sleeve and hand shows something else in the two windows, further than three points (8 thousandths) from where it would be right: a drawn line and a hem a hair further out are no difference."""
     m = np.zeros(a.shape, bool)
@@ -188,7 +197,7 @@ def KC(r, v, f):
 
 def judged(r):
     """measure, once: the pictures it needs are large and go when it is done."""
-    p = f"{r['dir']}/m.json"; k = open(f"{r['dir']}/shot/.spec").read() + '3'
+    p = f"{r['dir']}/m.json"; k = open(f"{r['dir']}/shot/.spec").read() + VER
     if os.path.exists(p) and (o := json.load(open(p)))['k'] == k: return o['m']
     m = {s: measure(r, s) for s in 'LR'}; json.dump(dict(k=k, m=m), open(p, 'w'), default=float)
     for f in os.listdir(r['dir'] + '/shot'):
@@ -247,21 +256,21 @@ def propose(r0):
                     m1 = np.array(q[f]['m'])
                     v = views[0]; w_, e_ = film_arm(v, s, f); k = kinds(panel(v, f)); y, x = np.nonzero(k == 1); near = np.hypot(x - w_[0], y - w_[1]) < .06 * v['px']; fo = (w_ - e_) / max(np.linalg.norm(w_ - e_), 1e-6); near &= ((np.stack([x, y], 1) - w_) @ fo) > .004 * v['px']
                     off_ += abs(m1[1]) > .55 and q[f]['wrist'][2] > q[f]['sh'][2] - .05
-                    if near.sum() > 60: z = np.array([x[near].mean(), y[near].mean()]) - w_; cam = CAM[v['name']]; di = cam[:3] * z[0] - cam[3:6] * z[1]; di = di / np.linalg.norm(di); K2.append((f, tuple(round(float(h), 2) for h in (di[0], -.12, di[2]))))
+                    if near.sum() > 60 and DWELL[s][f] > .3 * DWELL[s].max(): z = np.array([x[near].mean(), y[near].mean()]) - w_; cam = CAM[v['name']]; di = cam[:3] * z[0] - cam[3:6] * z[1]; di = di / np.linalg.norm(di); K2.append((f, tuple(round(float(h), 2) for h in (di[0], -.12, di[2]))))
                 if len(K2) > 3 and off_ > .3 * len(K2): O.setdefault('knuckles', dict(why='the knuckles out of the camera, along the hand as the film draws it', at={}))['at'][s] = K2
         t_ = touch(r0, s)                                                # a hand that rests lies ON something
         if t_: O.setdefault('touch', dict(why='the hand down onto what it rests on: the film has it touching there', at={}))['at'][s] = t_
         tw = np.array([z['twist'] for z in q]); j = np.flatnonzero(np.abs(tw) > 60)
         if len(j) > 3: k = int(round(-.5 * float(np.median(tw[j])) * g)); O.setdefault('share', dict(why='the elbow takes half of what the wrist twists', at={}))['at'][s] = [(int(j[0]), k), (int(j[-1]), k)]
         M = r0['m'][s]; say.append(f"{SIDE[s]} hand: " + ('; '.join(M['why']) or 'no fault found') + (f" (place {M['off']:.0f} off, outline {M['shape']:.0f}% and hand {M['hand']:.0f}% other than the film's, {M['bare']:+.0f} forearm bare)" if FILM else ''))
-        if wide and not draft: O.setdefault('cuff', dict(why='the sleeve held closer to the wrist of a raised arm', at={}))['at'][s] = dict(reach=round(cf.get('reach', .18) + .07, 2), bare=round(cf.get('bare', .35) * .5, 2)); O.setdefault('take', dict(why='the same clip, the cloth taken once more: how much of a difference is chance', at={}))['at'][s] = dict(take=1)
+        if wide and not draft: O.setdefault('cuff', dict(why='the sleeve held closer to the wrist of a raised arm; hardly longer, or it stretches', at={}))['at'][s] = dict(reach=round(cf.get('reach', .18) + .01, 2), bare=round(min(.08, cf.get('bare', .35) * .3), 2)); O.setdefault('take', dict(why='the same clip, the cloth taken once more: how much of a difference is chance', at={}))['at'][s] = dict(take=1)
     call = dict(path='offset', soft='offset', straight='offset', crook_a='crook', crook_b='crook', share='crook', touch='offset', knuckles='aim')
     for n in ('path', 'soft', 'straight', 'crook_a', 'crook_b', 'knuckles', 'touch', 'share', 'cuff', 'take'):
         if n not in O: continue
         o = O[n]; on = f", only='{next(iter(o['at']))}'" if len(o['at']) == 1 else ''; tab = 'dict(' + ',\n             '.join(f'{s}={v!r}' for s, v in o['at'].items()) + ')'; f = call.get(n)
         if n in ('cuff', 'take'): L.append(f'def {n}(c, s{on}):\n    """{o["why"]}"""\n    moves.sleeve(c, s, **{tab}[s])')
         elif f == 'offset': L.append(f'def {n}(c, s, k=1.{on}):\n    """{o["why"]}"""\n    K = {tab}[s]\n    moves.offset(c, s, [(f, {{x: v * k for x, v in d.items()}}) for f, d in K])')
-        elif f == 'aim': L.append(f'def {n}(c, s{on}):\n    """{o["why"]}"""\n    moves.aim(c, s, {tab}[s])')
+        elif f == 'aim': L.append(f'def {n}(c, s{on}):\n    """{o["why"]}"""\n    moves.aim(c, s, {tab}[s], ease=9)')
         else: L.append(f'def {n}(c, s, k=1.{on}):\n    """{o["why"]}"""\n    K = {tab}[s]\n    moves.{f}(c, s, [(f, v * k) for f, v in K])')
     os.makedirs(os.path.dirname(FILE), exist_ok=True); open(FILE, 'w').write('\n\n\n'.join(L) + '\n'); print('What the clip as it is shows:\n  - ' + '\n  - '.join(say) + f'\nwritten: {os.path.relpath(FILE, WS)}: ' + ', '.join(n for n in O))
 
@@ -353,8 +362,8 @@ if not both:
     if both: both['final'] = True
 json.dump(dict(best=best, rows=[dict(plan=r['plan'], dir=r['dir'], m=r['m'], faults=[f[:3] for f in r['faults']]) for r in ROWS]), open(TAB, 'w'), indent=1, default=float)
 for s in SHOW:
-    print(f"\n{SIDE[s]} (lower is better; place and bare in thousandths of her height, outline of arm and sleeve, and of the hand alone, in % other than the film's)\n  score  place outline  hand  bare twist  candidate")
-    for r in rank[s][:12]: m = r['m'][s]; z = lambda k, f: format(m[k], f) if FILM and np.isfinite(m.get(k, np.nan)) else '-'; print(f"  {m['score']:5.1f}  {z('off', '4.0f'):>5} {z('shape', '5.0f'):>7} {z('hand', '4.0f'):>5} {z('bare', '+4.0f'):>5} {m['twist']:5.0f}  {word(r['plan'].get(s, []))}" + (': ' + '; '.join(m['why']) if m['why'] else ''))
+    print(f"\n{SIDE[s]} (lower is better; place and bare in thousandths of her height, outline of arm and sleeve, and of the hand alone, in % other than the film's; points: its middle, seen from the wrist)\n  score  place outline  hand points  bare twist  candidate")
+    for r in rank[s][:12]: m = r['m'][s]; z = lambda k, f: format(m[k], f) if FILM and np.isfinite(m.get(k, np.nan)) else '-'; print(f"  {m['score']:5.1f}  {z('off', '4.0f'):>5} {z('shape', '5.0f'):>7} {z('hand', '4.0f'):>5} {z('way', '4.0f'):>6} {z('bare', '+4.0f'):>5} {m['twist']:5.0f}  {word(r['plan'].get(s, []))}" + (': ' + '; '.join(m['why']) if m['why'] else ''))
 for r in ROWS:
     if r['plan'].get('all'): print(f"both sides, {r['plan']['all'][0]}: L {r['m']['L']['score']:.1f} R {r['m']['R']['score']:.1f} (as it is {r0['m']['L']['score']:.1f}, {r0['m']['R']['score']:.1f})")
 if both: print('\ntogether: ' + ', '.join(f"{s} {both['m'][s]['score']:.1f}" for s in 'LR') + ('; fails: ' + '; '.join(f'{k} {t}' for k, _, _, t in both['faults']) if both['faults'] else '' if draft else '; no fault of the checks') + f". As it was: L {r0['m']['L']['score']:.1f}, R {r0['m']['R']['score']:.1f}")

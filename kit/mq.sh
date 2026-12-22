@@ -47,7 +47,7 @@ case "${1:-help}" in
           [ $t = last ] && break; ck --fast > "out/anim/$n.check.log" 2>&1; [ "$(python3 mq/takes.py "$n" $([ $t = 5 ] && echo last))" = again ] || break; done
         grep -E 'BAKED|NOTE' "out/anim/$n.log"
         if [ "${3:-}" = --fast ]; then [ $t != last ] || ck --fast > "out/anim/$n.check.log" 2>&1
-        else rm -rf "out/anim/$n"; ck > "out/anim/$n.check.log" 2>&1 & for i in 0 1; do ck --draw $i/2 > /dev/null 2>&1 & done; ck --trail > /dev/null 2>&1 & wait; fi
+        else rm -rf "out/anim/$n"; { [ $t != last ] || ck > "out/anim/$n.check.log" 2>&1; } & for i in 0 1; do ck --draw $i/2 > /dev/null 2>&1 & done; ck --trail > /dev/null 2>&1 & wait; fi
         grep -E 'CHECKED|Error|Traceback|line [0-9]' "out/anim/$n.check.log"; [ "${3:-}" = --fast ] && exit 0; d=out/anim/$n/
         P=$(python3 -c "import glob,sys; n=len(glob.glob('${d}q_*.png')); k=min(12,n); print(' '.join(str(f) for f in sorted({round(1+i*(n-1)/max(1,k-1)) for i in range(k)})))"); L=(); for v in q f s c d e; do for f in $P; do L+=("$f=$d${v}_$(printf %04d "$f").png"); done; done
         sheet "out/look_anim_$n.jpg" --cols "$(echo $P | wc -w | tr -d ' ')" --size 300x300 --bg '#454f5c' "${L[@]}" &
