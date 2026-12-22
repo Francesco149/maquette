@@ -30,7 +30,8 @@ def bend(views, marks, out, H=1400):
 def crops(views, heads, out, n=1254):
     os.makedirs(out, exist_ok=True); F = {}
     for k, p in views.items():                                         # wide hair and ears come along, up to 1.6 heads across
-        I, x0, y0, x1, y1 = figure(p); h = y1 - y0; r = np.flatnonzero((I[y0:y0 + int(1.12 * h / heads), :, 3] > 127).any(0)); F[k] = I, y0, h, (r[0] + r[-1]) / 2, np.ptp(r) / h
+        I, x0, y0, x1, y1 = figure(p); h = y1 - y0; r = np.flatnonzero((I[y0:y0 + int(1.12 * h / heads), :, 3] > 127).any(0)); f = np.flatnonzero((I[y1 - int(.12 * h):y1, :, 3] > 127).any(0)); F[k] = I, y0, h, r[0], np.ptp(r) / h, (f[0] + f[-1]) / 2
     w = float(np.clip(1.08 * max(f[4] for f in F.values()), 1.4 / heads, 1.6 / heads)); bg = clear(next(iter(F.values()))[0])
-    for k, (I, y0, h, cx, _) in F.items():
-        s = w * h; g = (np.arange(n) + .5) / n; sy, sx = np.meshgrid(y0 - .04 * s + g * s - .5, cx - s / 2 + g * s - .5, indexing='ij'); Q = np.dstack([I[..., :3] * I[..., 3:] / 255, I[..., 3]]); R = np.dstack([nd.map_coordinates(Q[..., c], [sy, sx], order=1, cval=0) for c in range(4)]); f = f'{out}/in_{k}.png'; flat(R, bg).save(f); print(f, f'enlarged {n / s:.1f} times')
+    for k, (I, y0, h, left, wide, feet) in F.items():
+        s = w * h; cx = left + wide * h / 2 if wide < .97 * w else feet if k == 'front' else left + .46 * s      # what is wider than the frame loses hair, never the face: in front it is over the feet, turned at the left
+        g = (np.arange(n) + .5) / n; sy, sx = np.meshgrid(y0 - .04 * s + g * s - .5, cx - s / 2 + g * s - .5, indexing='ij'); Q = np.dstack([I[..., :3] * I[..., 3:] / 255, I[..., 3]]); R = np.dstack([nd.map_coordinates(Q[..., c], [sy, sx], order=1, cval=0) for c in range(4)]); f = f'{out}/in_{k}.png'; flat(R, bg).save(f); print(f, f'enlarged {n / s:.1f} times')

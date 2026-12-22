@@ -45,6 +45,12 @@ Three ways to use one:
 MQ_IMAGE='my-image-tool --prompt {prompt} --aspect {aspect} --image {images} --out {out}'
 ```
 
+For a command-line agent that can draw, `tools/draw_codex.sh` is such a script, for Codex on a ChatGPT plan (a picture takes one to four minutes); change its one `codex exec` line for another program:
+
+```sh
+MQ_IMAGE='/path/to/maquette/tools/draw_codex.sh {out} {aspect} {prompt} {images}'
+```
+
 Whatever drew it: look at the turnaround hard before going on. The model can only be as consistent as the pictures it is measured from, and `./maquette task` refuses views that disagree.
 
 ## A film of her
