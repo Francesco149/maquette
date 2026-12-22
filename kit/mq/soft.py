@@ -8,7 +8,7 @@ import math
 import numpy as np
 SUF = 'Soft'
 #            carried by                         swings a second (a part .05 large), how soon it dies down, furthest swing in its own radius
-KIND = dict(bust=(('chest', 'upperChest'), 3.1, .17, .34), seat=(('hips',), 4.4, .26, .15), thigh=(('UpperLeg',), 5.4, .30, .11), belly=(('spine', 'hips'), 4.6, .30, .12))
+KIND = dict(bust=(('chest', 'upperChest'), 3.1, .17, .46), seat=(('hips',), 4.4, .26, .20), thigh=(('UpperLeg',), 5.4, .30, .15), belly=(('spine', 'hips'), 4.6, .30, .16))
 GIVES = dict(bust=('spine', 'chest', 'upperChest', 'Shoulder'), seat=('hips',), thigh=('UpperLeg',), belly=('hips', 'spine', 'chest'))      # whose weight it takes
 G = 5.9                                                                   # gravity in body heights a second squared, for somebody 1.65 m tall
 
@@ -56,7 +56,8 @@ class Swing:
         s.C, s.B, s.x = C, {}, {}; more = more or {}
         for b, d in (info.get('soft') or {}).items():
             amt = float(more.get(d['kind'], d['amount'])); _, hz, damp, lim = KIND[d['kind']]; bn = C.B[b]; s.B[b] = dict(amt=amt, w=2 * math.pi * hz * math.sqrt(.05 / d['r']), damp=damp, lim=lim * d['r'] * min(1.5, max(amt, .01)), par=d['parent'], tip=bn.tail_local.copy())
-    def step(s, dt):
+    def step(s, dt, rest=1.):
+        """rest: 1 it swings, 0 it lies as modelled (a clip that ends standing ends still: the next one begins there)."""
         from mathutils import Vector
         C = s.C; down = Vector((0, 0, -1))
         for b, d in s.B.items():
@@ -65,5 +66,5 @@ class Swing:
             u, v, T0, V0 = s.x[b]; V = (T - T0) / dt; A = (V - V0) / dt if V0 is not None else Vector()      # u: how far the tip is from where her body carries it; it feels her body's speeding up the other way round
             v = v + (-A - u * d['w'] ** 2 - v * 2 * d['damp'] * d['w'] + (down - q @ down) * G) * dt; u = u + v * dt
             if u.length > 6 * d['lim']: u = u.normalized() * 6 * d['lim']; v = v * .5
-            s.x[b] = [u, v, T, V]; o = u * d['amt']; ln = o.length; o = o * (d['lim'] * math.tanh(ln / d['lim']) / ln) if ln > 1e-9 else o      # it gives way less the further it goes: no stop one could see
+            s.x[b] = [u, v, T, V]; o = u * d['amt'] * rest; o = o / (1 + o.length / d['lim'])      # it gives way less the further it goes: no stop one could see
             h = C.arm.matrix_world @ (par.matrix @ C.B[d['par']].matrix_local.inverted() @ C.B[b].head_local); r = T - h; C.set_world(C.arm, b, r.rotation_difference(r + o) @ q)
