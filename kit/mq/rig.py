@@ -594,16 +594,16 @@ class Rig:
         """What sits on something: stiff, with the mean of the spot it touches; bending, point by point with what it lies on; held at both ends, from the one spot to the other. Last of all, when what it sits on has its weights."""
         from scipy.spatial import cKDTree
         done = {n for n in s.kind if s.word(n) not in ('on', 'over', 'span')}
-        def spot(X, b):                                                    # the mean weights of b where X lies closest to it
+        def spot(X, b, most=4):                                                  # the mean weights of b where X lies closest to it
             D = s.sorted.D[b]; dd = sort.KD(X).query(D)[0]; at = D[dd <= max(np.percentile(dd, 2), dd.min() + .003)]; names, _ = s.weights[b]; W, _ = s.copy_part(at[:: max(1, len(at) // 60)], b); limb = lambda q: q[:4] if q.startswith(('left', 'right')) else 'trunk'; L = np.array([limb(names[k]) + ('Leg' if 'Leg' in names[k] or 'Foot' in names[k] else '') for k in W.argmax(1)]); one = max(set(L), key=list(L).count)
-            w = W[L == one].mean(0, keepdims=True); w[0, np.argsort(-w[0])[2:]] = 0; return names, w / w.sum()      # of a pouch between hip and hanging sleeve only the hip; two bones: a hose has two ends, and a point holds four
+            w = W[L == one].mean(0, keepdims=True); w[0, np.argsort(-w[0])[most:]] = 0; return names, w / w.sum()      # of a pouch between hip and hanging sleeve only the hip
         def put(n):
             if n in done or n in s.under_way: return
             s.under_way.add(n); X = s.V(n); w, _, x = s.kind[n].partition(':')
             if w == 'span':
                 q = s.sorted.reach(n, [m for m in s.ob if m != n and s.sorted.size[m] > .2 * s.sorted.size[n] and not m.startswith('hand') and s.cls[m] not in ('head', 'hair')]); near = []
                 for e in (q['u'] < .08, q['u'] > .92):
-                    m = min((m for m in s.ob if m != n and s.cls[m] not in ('head', 'hair', 'held') and s.word(m) != 'span'), key=lambda m: s.sorted.tree(m).query(X[e])[0].mean()); put(m); near.append(spot(X[e], m))
+                    m = min((m for m in s.ob if m != n and s.cls[m] not in ('head', 'hair', 'held') and s.word(m) != 'span'), key=lambda m: s.sorted.tree(m).query(X[e])[0].mean()); put(m); near.append(spot(X[e], m, 2))      # a point holds four bones, two an end
                 names = list(dict.fromkeys(near[0][0] + near[1][0])); W = np.zeros((2, len(names)))
                 for i, (nm, v) in enumerate(near): W[i, [names.index(b) for b in nm]] = v[0]
                 f = np.clip(q['u'] * 1.2 - .1, 0, 1)[:, None]; s.weights[n] = (names, W[0] * (1 - f) + W[1] * f)
@@ -628,7 +628,7 @@ class Rig:
             if z.max() < lo or z.min() > hi: continue
             fd = .03 if not only else .02; g = np.clip(np.minimum((z - lo) / fd + 1, (hi - z) / fd + 1), 0, 1); g = g * g * (3 - 2 * g)
             if s.kind[n] == 'cloth' and z.min() > s.J['knee.L'].z: g = np.where(z < hi, 1., g)                 # a jacket's tail under the band hangs from it
-            if s.kind[n] == 'suit': g = g * np.clip(1.5 - s.sorted.near(X, [m for m, k in s.kind.items() if k == 'band']) / .013, 0, 1)      # only what is under it: the arms hang at the same height
+            if s.kind[n] == 'suit': g = g * np.clip(2.5 - s.sorted.near(X, [m for m, k in s.kind.items() if k == 'band']) / .013, 0, 1)      # only what is under it: the arms hang at the same height
             if c == 'skirt' and s.skirt[n]['top'] < lo + .012: g = np.where(z < hi, np.clip((z - lo) / .008, 0, 1), g)      # it swings from the belt's lower edge
             elif c == 'skirt': g = np.where(z > lo, g, 0) * np.clip((z - (hi - .03)) / .03 + 1, 0, 1)   # a skirt turns on its waist, under the band
             names, W = s.weights[n]; names = list(names)
@@ -739,7 +739,7 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
         swing) and not at the wrist, where the arm shows."""
         X = s.V('body'); names, W = s.weights['body']; names = list(names); g = np.zeros(len(X))
         bl = [b for b in s.bones if not any(b.startswith(c) for c in s.chains) and not b.endswith(('Helper', 'Twist', 'Soft'))]; dom = s.seg_dist(X, bl)[0].argmin(1)
-        G = [(n, BVHTree.FromPolygons([tuple(v) for v in s.V(n)], [tuple(p.vertices) for p in s.ob[n].data.polygons])) for n, c in s.cls.items() if c in ('cloth', 'sleeve', 'band') and (not s.small(n) or s.kind[n][3:] in s.bones and s.sorted.why[n].startswith('a ring'))]
+        G = [(n, BVHTree.FromPolygons([tuple(v) for v in s.V(n)], [tuple(p.vertices) for p in s.ob[n].data.polygons])) for n, c in s.cls.items() if (c in ('cloth', 'sleeve', 'band') or c == 'skirt' and s.V(n)[:, 2].max() > s.skirt[n]['top'] + .05) and (not s.small(n) or s.kind[n][3:] in s.bones and s.sorted.why[n].startswith('a ring'))]
         if not G: return
         hits = {}
         for i, x in enumerate(X):
@@ -751,6 +751,7 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
             u = Vector(u / ln); best = None; pit = 'UpperArm' in b and (t < .22 or ln > s.R['elbow.L'] * 1.35); top = pit and u.z > -.35      # on top and in front of the shoulder it may be the sleeve's, in the armpit it is the trunk's
             if pit: b = 'chest'                           # the armpit and the side below it belong to the trunk
             for n, T in G:
+                if s.kind[n] == 'skirt' and (b not in HUM or x[2] < s.skirt[n]['top'] + .02): continue      # a skirt worn up to her chest is a dress there
                 if leg and s.kind[n] not in ('suit', 'band') or 'Arm' in b and s.kind[n] in ('band', 'on:neck', 'on:upperChest'): continue
                 if s.kind[n] != 'suit' and not leg and not (top and s.cls[n] == 'sleeve' and n not in s.sheets) and (s.cls[n] == 'sleeve') == (b in HUM or 'Shoulder' in b) and any(s.cls[m] == 'sleeve' for m, _ in G): continue      # the trunk follows the jacket, the arm its sleeve
                 h = T.ray_cast(Vector(x) + u * 1e-4, u, reach)
@@ -758,7 +759,7 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
                 if h[0] is not None and (best is None or h[3] < best[1]): best = (n, h[3], h[0])
             if best is None and (b in HUM or 'Shoulder' in b) and b not in ('head', 'neck'):      # at an open armhole the line meets nothing: the nearest jacket
                 for n, T in G:
-                    if s.cls[n] == 'sleeve' and not (top and n not in s.sheets) or s.small(n): continue      # at the shoulder a tight sleeve's own top counts as well: skin under it that kept to the jacket would stick out as she lifts the arm
+                    if s.kind[n] == 'skirt' or s.cls[n] == 'sleeve' and not (top and n not in s.sheets) or s.small(n): continue      # at the shoulder a tight sleeve's own top counts as well: skin under it that kept to the jacket would stick out as she lifts the arm
                     q_ = T.find_nearest(Vector(x), reach * .6)
                     if q_[0] is not None and (best is None or q_[3] < best[1]): best = (n, q_[3], q_[0])
             if best is None: continue

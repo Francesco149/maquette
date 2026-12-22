@@ -58,7 +58,7 @@ class Sort:
             if (sd == 'left') != (V[:, 0].mean() > s.mx): continue
             for b, a, c in LIMBS: look(sd + b, J[a + sx], J[c + sx], .06, 1.3 if b.startswith('Lower') else .88, s.R[a + sx] * 3.2, s.R[c + sx])
         c = J['neck']; look('neck', c - (0, 0, .05), c + (0, 0, .05), .25, 1.15, s.R['neck'] * 2.2, s.R['neck'], 1.); up = best is None and s.sz - .02 < X[:, 2].mean() < s.nz + .03
-        if up: m = X.mean(0); look('upperChest', m - (0, 0, .05), m + (0, 0, .05), .3, .7, s.R['neck'] * 5, s.R['neck'], 1.)
+        if up: m = X.mean(0); look('upperChest', m - (0, 0, .05), m + (0, 0, .05), .3, .7, s.R['neck'] * 5, s.R['neck'], .75)
         return best and best[1]
 
     def legs(s, n):
@@ -215,6 +215,10 @@ class Sort:
             wraps = any(sectors(round_axis(s.D[n], p, q)[2]) >= 9 for p, q in [(s.J['neck'], np.array((s.mx, s.J['hip.L'][1], s.hz)))] + [(s.J[a + x], s.J[c + x]) for _, a, c in LIMBS for x in ('.L', '.R')])
             if s.size[n] < .2 and e[1] > .4 * e[0] and not wraps and (h := s.host(n)): s.put(n, 'on:' + h, 'a stiff piece as wide as it is long')
             else: s.put(n, 'cloth', 'worn close to her')
+        area = {n: float(np.linalg.norm(np.cross(s.P[n][0][s.P[n][1][:, 1]] - s.P[n][0][s.P[n][1][:, 0]], s.P[n][0][s.P[n][1][:, 2]] - s.P[n][0][s.P[n][1][:, 0]]), axis=1).sum()) for n in s.P if len(s.P[n][1])}
+        for n in sorted([n for n in big if s.kind[n] == 'cloth' and n in area], key=area.get):      # the fur along a jacket's edge is as long as the jacket, and still its trim
+            h = min(((float(np.percentile(s.tree(m).query(s.D[n])[0], 85)), m) for m in big if m != n and s.kind[m] == 'cloth' and area.get(m, 0) > 1.15 * area[n]), default=(9, ''))
+            if h[0] < .017: s.put(n, 'over:' + h[1], 'sewn along it')
         for n in [n for n in names if n not in s.kind and s.size[n] >= .04]:      # a short sock on a short leg
             if any(np.median(r[m := (t > -.1) & (t < 1.1)]) < 2.2 * s.R[a + x] and sectors(f[m]) >= 11 for _, a, c in LIMBS for x in ('.L', '.R') for t, r, f in [round_axis(s.D[n], s.J[a + x], s.J[c + x])] if ((t > -.1) & (t < 1.1)).mean() > .5): s.put(n, 'cloth', 'round a limb, close to it')
         tiny = [n for n in names if n not in s.kind]; lone = [n for n in tiny if n in flat and s.size[n] >= .05 and (s.kind.get(flat[n]) == 'suit' or s.size[n] > 3 * np.sort(s.hi[n] - s.lo[n])[0])]
