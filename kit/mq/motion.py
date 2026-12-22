@@ -54,10 +54,12 @@ def follow(arm, margin=1.6, drape=.75):
     N = len(cols); M = arm.matrix_world; P = arm.pose.bones
     pts = [(M @ P[sd + 'LowerLeg'].head, P[sd + 'LowerLeg'].bone.length * .22) for sd in ('left', 'right')]
     pts += [(M @ P[sd + 'UpperLeg'].head).lerp(M @ P[sd + 'UpperLeg'].tail, t) for sd in ('left', 'right') for t in (.15, .35, .55, .75)]
-    pts = pts[:2] + [(p, arm.pose.bones['leftUpperLeg'].bone.length * .21) for p in pts[2:]]
+    g = arm.get('mq_girth') or (0, 0, 0); pts = pts[:2] + [(p, max(P['leftUpperLeg'].bone.length * .21, (g[0] + (g[1] - g[0]) * t) * 1.12 / margin)) for p, t in zip(pts[2:], (.15, .35, .55, .75) * 2)]      # heavy thighs lift a skirt further
     shins = [((M @ P[sd + 'LowerLeg'].head).lerp(M @ P[sd + 'LowerLeg'].tail, t), P[sd + 'LowerLeg'].bone.length * r) for sd in ('left', 'right') for t, r in ((.35, .17), (.65, .15))]
     feet = [(M @ P[sd + 'Foot'].head, P[sd + 'Foot'].bone.length * .3) for sd in ('left', 'right')]
     feet += [((M @ P[sd + 'Foot'].head) * 1.75 - (M @ P[sd + 'Foot'].tail) * .75, P[sd + 'Foot'].bone.length * .22) for sd in ('left', 'right')]      # and the heel (a sandal's reaches further than a foot's): it swings up behind as the toes push off
+    hem = min((M @ arm.data.bones[c + '.1'].tail_local).z for c in cols); short = hem > (M @ arm.data.bones['leftLowerLeg'].head_local).z      # it ends on her thighs: a thigh coming up carries it, lying on top of it
+    over = [((M @ P[sd + 'UpperLeg'].head).lerp(M @ P[sd + 'UpperLeg'].tail, t), (g[0] + (g[1] - g[0]) * t) * 1.15 + .004, world_dir(arm, sd + 'UpperLeg')) for sd in ('left', 'right') for t in (.25, .4, .55, .7, .85)] if short else []
     cy = (M @ P['hips'].head).y; ctr = M @ P['hips'].head
     def aim(b, targets, rest_w):
         pb = P[b]; h = M @ pb.head; r = rest_dir(arm, b); cur = world_dir(arm, b); th = 2 * math.pi * int(b[5:].split('.')[0]) / N
@@ -67,6 +69,13 @@ def follow(arm, margin=1.6, drape=.75):
             want = (K + out * rad * margin) - h
             if w <= 0 or want.length < 1e-6: continue
             cand = base.slerp(want.normalized(), min(1, 4 * w))           # both columns either side clear it
+            if cand.dot(out) > best.dot(out): best = cand
+        for K, rad, ax in over:
+            k = K - ctr; phi = math.atan2(k.x, -k.y); da = abs((phi - th + math.pi) % (2 * math.pi) - math.pi); w = max(0, 1 - da / (2 * math.pi / N) * .8); up = out - ax * out.dot(ax) + Vector((0, 0, .6)) * max(0., 1 + ax.z); up -= ax * up.dot(ax)
+            if w <= 0 or up.length < 1e-6 or Vector((k.x, k.y, 0)).dot(out) < 0: continue
+            want = K + up.normalized() * rad - h
+            if want.length < pb.bone.length * .5: continue
+            cand = base.slerp(want.normalized(), min(1, 3 * w))
             if cand.dot(out) > best.dot(out): best = cand
         set_world(arm, b, r.rotation_difference(best)); bpy.context.view_layer.update()
     for c in cols:

@@ -540,7 +540,8 @@ def face(c, t, objs):
         for kb in o.data.shape_keys.key_blocks[1:]: n = kb.name; kb.value = ej if n == 'eyeJoy' else bl[n] if n in bl else chan(c, 'face.' + n, t, 0.) * fit if n in LIDS else chan(c, 'face.' + n, t, 0.)
 
 # ------------------------------------------------------------ springs
-SPR = {'hair': dict(stiff=.05, damp=.1, grav=1., pad=.008, limit=35), 'sleeve': dict(stiff=.1, damp=.12, grav=.8, pad=.018, limit=50), 'skirt': dict(stiff=.3, damp=.2, grav=.5, pad=.006, limit=25)}
+SPR = {'hair': dict(stiff=.05, damp=.1, grav=1., pad=.008, limit=35), 'sleeve': dict(stiff=.1, damp=.12, grav=.8, pad=.018, limit=50), 'skirt': dict(stiff=.3, damp=.2, grav=.5, pad=.006, limit=25),
+       'tail': dict(stiff=.09, damp=.12, grav=.12, pad=.006, limit=32)}      # a tail and a long ear hold their shape and trail behind
 LED = .55                                                                    # how far a third of a frame takes hair and skirt to where the film has them
 DRESSED = .034                                                               # a sleeve round an arm, for the hair
 def kind_of(ch): return 'skirt' if ch.startswith('skirt') else ch.split('_')[0]
@@ -548,7 +549,7 @@ def kind_of(ch): return 'skirt' if ch.startswith('skirt') else ch.split('_')[0]
 def chains():
     out = {}
     for b in B:
-        if b.name.startswith(('hair', 'sleeve', 'skirt')) and '.' in b.name and not (RIGI and RIGI.get('sheets') and b.name.startswith('sleeve')): out.setdefault(b.name.rsplit('.', 1)[0], []).append(b.name)
+        if b.name.startswith(('hair', 'sleeve', 'skirt', 'tail_')) and '.' in b.name and not (RIGI and RIGI.get('sheets') and b.name.startswith('sleeve')): out.setdefault(b.name.rsplit('.', 1)[0], []).append(b.name)
     return {k: sorted(v) for k, v in out.items()}
 
 class Springs:
@@ -580,12 +581,13 @@ class Springs:
                         if a_ > lim: dd = td.slerp(dd, lim / a_)
                         X[i] = X[i - 1] + dd.normalized() * L
                     pen, out = hull_pen(X[i], None if k != 'skirt' else ('head',))
+                    if k == 'tail': pen -= max(0., hull_pen(tg[i])[0] + cf['pad'])      # rooted in her seat or her hair: only what is further in than where she carries it
                     if out is not None and pen + cf['pad'] > 0: X[i] = X[i] + out * (pen + cf['pad'])
                     for a, b, r in (arms if k == 'hair' else []):       # hair gives way to an arm in its sleeve: halfway along each bone and at its end
                         for q, gain in (((X[i] + X[i - 1]) / 2, 1.6), (X[i], 1.)):
                             ab = b - a; tt = max(0, min(1, (q - a).dot(ab) / max(ab.length_squared, 1e-9))); dd = q - a - ab * tt; ln = dd.length
                             if 1e-7 < ln < r + cf['pad']: dd.y = max(dd.y, 0.); X[i] = X[i] + (dd.normalized() if dd.length > 1e-6 else Vector((0, 1, 0))) * (r + cf['pad'] - ln) * gain      # always backward, never through her
-                    for a, b, r in (legs if k != 'hair' else []):
+                    for a, b, r in (legs if k in ('skirt', 'sleeve') else []):
                         ab = b - a; tt = max(0, min(1, (X[i] - a).dot(ab) / max(ab.length_squared, 1e-9))); cc = a + ab * tt; dd = X[i] - cc
                         if dd.length < r + cf['pad']: X[i] = cc + (dd.normalized() if dd.length > 1e-7 else Vector((0, -1, 0))) * (r + cf['pad'])
             if k == 'skirt' and legs:                                     # a knee comes through between two columns as well as at their joints: at every height the wall lies outside the leg behind it
@@ -649,7 +651,7 @@ def steady_chains(c, D, UP):
     """The skirt's columns and the hanging hair over the whole clip, no frame on its own (steady.ease); back into REC as each bone's own rotation. D: where each bone points (a skirt's as seen from the
     hips), UP: how the bone it hangs from is turned."""
     bs = list(D[0]) if D else []; N = max(1, len({b.split('.')[0] for b in bs if b.startswith('skirt')})); E = {}
-    for k in ('skirt', 'hair'):
+    for k in ('skirt', 'hair', 'tail_'):
         q = [b for b in bs if b.startswith(k)]
         if not q: continue
         th = [2 * math.pi * int(b[5:].split('.')[0]) / N for b in q] if k == 'skirt' else None; X = steady.ease(np.array([[list(d[b]) for b in q] for d in D]), None if th is None else np.array([(math.sin(t), -math.cos(t), 0) for t in th]), c.loop, .045 if k == 'skirt' else .08); E.update({b: X[:, i] for i, b in enumerate(q)})
@@ -660,7 +662,7 @@ def steady_chains(c, D, UP):
 def bake(c, conf, springs=True, data=None):
     name = c.name + ('' if springs else '_lod'); arm.animation_data_create(); arm.animation_data.action = None   # no action while simulating: it would be played back over the pose
     film = c.take if getattr(c, 'take', None) and c.take.cloth and 'free' not in c.springs else None; lent = Lent.of(c, c.frames + (0 if c.loop else 1)) if springs else None; sp = Springs(conf.get('springs', {}) | {k: v for k, v in c.springs.items() if k not in ('free', 'soft')}, film); flesh = soft.Swing(NS, RIGI, c.springs.get('soft')) if springs else None; LOCKS.clear(); sub = 3; n = c.frames + (0 if c.loop else 1)
-    pre = c.frames * (1 if c.frames >= 120 else 2) if c.loop else 12; faces = face_parts(); MS = []; HIPS, UPS = [], []; SK = [b.name for b in B if b.name.startswith(('skirt', 'hair')) and '.' in b.name and P[b.name].parent]; rest_i = {b.name: b.matrix_local.inverted() for b in B}
+    pre = c.frames * (1 if c.frames >= 120 else 2) if c.loop else 12; faces = face_parts(); MS = []; HIPS, UPS = [], []; SK = [b.name for b in B if b.name.startswith(('skirt', 'hair', 'tail_')) and '.' in b.name and P[b.name].parent]; rest_i = {b.name: b.matrix_local.inverted() for b in B}
     for i in range(-pre if springs and not lent else 0, n):      # nothing in the simple version remembers a run-up
         f = i % c.frames if c.loop else max(i, 0); CYCLE[0] = i // c.frames if c.loop else 0
         for k in range(sub if springs and not lent else 1):
@@ -677,14 +679,14 @@ def bake(c, conf, springs=True, data=None):
         if data is not None:
             upd() if c.marks else None; data.append(dict(frame=i + 1, marks=prop.marks(NS, c, i), fix=info['fix'], contact={sd: bool(info['plant'][sd]) if sd in info.get('plant', {}) else bool(cl.get(sd) and cl[sd][1] >= .99) for sd in SIDES},
                              down=info.get('down'), ankle={sd: list(wpos(SIDES[sd][0] + 'LowerLeg', 'tail')) for sd in SIDES}, toe={sd: list(wpos(SIDES[sd][0] + 'Toes', 'tail')) for sd in SIDES},
-                             root=list(wpos('hips')), rot={pb.name: list(pb.rotation_quaternion) for pb in P if not pb.name.startswith(('hair', 'skirt', 'sleeve')) and not pb.name.endswith(soft.SUF)}))
+                             root=list(wpos('hips')), rot={pb.name: list(pb.rotation_quaternion) for pb in P if not pb.name.startswith(('hair', 'skirt', 'sleeve', 'tail_')) and not pb.name.endswith(soft.SUF)}))
     if lent: MS = [MS[i % c.frames if c.loop else 0] for i in range(-pre, 0)] + MS if MS else MS      # as long a run-up as in a full bake: the cloth remembers it
     if c.loop and springs and not lent:                                # the springs' last frames ease into the first: a seamless loop
         K = min(6, len(REC) // 3)
         for j in range(K):
             w = (j + 1) / (K + 1); r = REC[len(REC) - K + j]
             for b, (q, l) in r.items():
-                if b.startswith(('hair', 'sleeve', 'skirt')) or b.endswith(soft.SUF): q0 = REC[0][b][0]; r[b] = (q.slerp(q0 if q.dot(q0) >= 0 else -q0, w), l)
+                if b.startswith(('hair', 'sleeve', 'skirt', 'tail_')) or b.endswith(soft.SUF): q0 = REC[0][b][0]; r[b] = (q.slerp(q0 if q.dot(q0) >= 0 else -q0, w), l)
     if not lent: steady_chains(c, HIPS, UPS)
     if os.environ.get('MQ_LEND') and springs and not lent: Lent.keep(os.environ['MQ_LEND'])
     if SLV.on: RUN[name] = dict(Ms=np.array(MS)[:, :, :3], pre=len(MS) - n)      # the sleeves are laid apart from all this, once everything they hang from and rest on is known (fall.py)
@@ -717,7 +719,7 @@ class Lent:
         for i, b in enumerate(s.b): P[b].rotation_quaternion = s.q[f, i]; P[b].scale = s.s[f, i]
         upd()
     @staticmethod
-    def keep(f): bs = sorted(b for b in REC[0] if b.startswith(('hair', 'skirt')) or b.endswith(soft.SUF)); np.savez(f + '.tmp.npz', bones=np.array(bs), q=np.array([[r[b][0] for b in bs] for r in REC]), s=np.array([[z.get(b, (1., 1., 1.)) for b in bs] for z in SIZE])); os.replace(f + '.tmp.npz', f)
+    def keep(f): bs = sorted(b for b in REC[0] if b.startswith(('hair', 'skirt', 'tail_')) or b.endswith(soft.SUF)); np.savez(f + '.tmp.npz', bones=np.array(bs), q=np.array([[r[b][0] for b in bs] for r in REC]), s=np.array([[z.get(b, (1., 1., 1.)) for b in bs] for z in SIZE])); os.replace(f + '.tmp.npz', f)
 
 def deform(on):
     for o in bpy.data.objects:

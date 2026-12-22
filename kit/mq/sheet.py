@@ -7,11 +7,11 @@ Each picture is fitted into its cell (never enlarged past it); a label goes unde
 import argparse, math, os, sys
 from concurrent.futures import ThreadPoolExecutor
 from PIL import Image, ImageDraw, ImageFont
-ap = argparse.ArgumentParser(); ap.add_argument('out'); ap.add_argument('files', nargs='+'); ap.add_argument('--cols', type=int); ap.add_argument('--rows', type=int); ap.add_argument('--size', default='400x400'); ap.add_argument('--bg', default='#8a9aab'); ap.add_argument('--fg', default='#ffffff'); ap.add_argument('--font', type=int, default=16); ap.add_argument('--gap', type=int, default=2); a = ap.parse_args()
+ap = argparse.ArgumentParser(); ap.add_argument('out'); ap.add_argument('files', nargs='+'); ap.add_argument('--cols', type=int); ap.add_argument('--rows', type=int); ap.add_argument('--size', default='400x400'); ap.add_argument('--bg', default='#8a9aab'); ap.add_argument('--fg', default='#ffffff'); ap.add_argument('--font', type=int, default=16); ap.add_argument('--gap', type=int, default=2); ap.add_argument('--crop', type=float, default=1., help='only the middle of each picture, this much of its width'); a = ap.parse_args()
 W, H = (int(x) for x in a.size.split('x')); L = [f.split('=', 1) if '=' in os.path.basename(f) or ('=' in f and not os.path.exists(f)) else ('', f) for f in a.files]; n = len(L)
 cols = a.cols or (math.ceil(n / a.rows) if a.rows else math.ceil(n ** .5)); rows = math.ceil(n / cols); th = a.font + 8 if any(t for t, _ in L) else 0; g = a.gap
 def cell(p):
-    im = Image.open(p).convert('RGBA'); k = min(W / im.width, H / im.height)
+    im = Image.open(p).convert('RGBA'); c = round(im.width * (1 - a.crop) / 2); im = im.crop((c, 0, im.width - c, im.height)) if c else im; k = min(W / im.width, H / im.height)
     if k != 1: im = im.resize((max(1, round(im.width * k)), max(1, round(im.height * k))), Image.LANCZOS)
     return im
 with ThreadPoolExecutor(8) as ex: ims = list(ex.map(lambda x: cell(x[1]), L))

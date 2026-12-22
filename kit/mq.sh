@@ -24,12 +24,12 @@ case "${1:-help}" in
          bl mq/inspect_mesh.py -- "$W" | grep -E 'Error|Traceback|File' ; bl mq/expr_check.py -- "$W" | grep -E 'Error|Traceback|File|^EXPR'
          uv run -q --script mq/gates.py "$W" ;;
   review) R=$(mktemp -d); cp out/look_*.jpg "$R"/; cp ref/*.png "$R"/; cp mq/look.sh "$R/look"; cp mq/fh_look.py "$R/"; cp mq/REVIEW.md "$R/AGENTS.md"; echo '@AGENTS.md' > "$R/CLAUDE.md"; fresh out/review.md ;;
-  rig) "$B" -b --disable-autoexec out/model.blend -P mq/rig.py -- "$W" 2>&1 | grep -E '^(RIGGED|FAULTS|HELD)|Error|Traceback|File "' | tee out/rig.log
+  rig) "$B" -b --disable-autoexec out/model.blend -P mq/rig.py -- "$W" 2>&1 | grep -E '^(RIGGED|FAULTS|HELD|NOTE)|Error|Traceback|File "' | tee out/rig.log
        grep -q '^RIGGED' out/rig.log || exit 1
        "$B" -b --disable-autoexec out/rig.blend -P mq/weights.py -- "$W" "${2:-}" 2>&1 | grep -E '^WEIGHTS|Error|Traceback'; "$0" poses ;;
-  poses) shift; mkdir -p out/rig; rm -f out/rig/pose_*.png
-         "$B" -b --disable-autoexec out/rig.blend -P mq/poses.py -- "$W" "$@" 2>&1 | grep -E '^POSE|^JOINT|Error|Traceback|File "'
-         if [ $# -lt 2 ]; then sheet out/look_rig.jpg --rows 3 out/rig/pose_*_front.png out/rig/pose_*_q.png out/rig/pose_*_side.png
+  poses) shift; mkdir -p out/rig; rm -f out/rig/pose_*.png out/rig/share*.json; N=1; [[ "$*" =~ ^(--stats)?$ ]] && [ "${MQ_JOBS:-3}" -gt 1 ] && N=2      # wide sleeves fall anew in every pose: two halves side by side
+         for i in $(seq 0 $((N - 1))); do "$B" -b --disable-autoexec out/rig.blend -P mq/poses.py -- "$W" "$@" --share "$i/$N" 2>&1 | grep -E '^JOINT|Error|Traceback|File "' & done; wait; python3 mq/rig_check.py "$W"; [[ " $* " = *' --stats '* ]] && exit
+         if [ $# -lt 2 ]; then L=(); for v in front q side; do for p in arms_down arms_up stride cheeks crouch kick fists twist overhead lunge across; do [ -f "out/rig/pose_${p}_$v.png" ] && L+=("$p=out/rig/pose_${p}_$v.png"); done; done; sheet out/look_rig.jpg --rows 3 --crop .74 --size 296x400 "${L[@]}"
            sheet out/look_bones.jpg --rows 1 --size 700x700 out/rig/bones_front.png out/rig/bones_side.png out/rig/bones_handL.png
          else sheet out/look_rig_zoom.jpg --rows 2 --size 600x600 out/rig/zoom_*.png && rm -f out/rig/zoom_*.png; fi ;;
   anim) shift; C=; F=(); for a in "$@"; do case "$a" in --*) F+=("$a");; *) C=${C:+$C,}$a;; esac; done; has() { [[ " ${F[*]-} " = *" $1 "* ]]; }
