@@ -36,7 +36,7 @@ Write the answers into `config.env` (copy `config.example.env`), so that nobody 
 
 The modeller measures front, side and back, so these must be flat, level, and agree with each other.
 
-1. They have one: go to 3. Else `./maquette refs draw sheet DRAWING work/NAME --note "..."`. With an image tool of your own instead:
+1. They have one: go to 3. Else `./maquette refs draw sheet DRAWING work/NAME --heads 2.5 --note "..."` (`--heads`: how many heads tall she is; 6.5 for full size). With an image tool of your own instead:
    `./maquette refs prompts sheet --note "..."` prints the prompt, what to attach and the shape. Make three.
 2. Look at all three beside the drawing: same face and clothes, arms away from the body, same heights in every view, no ink rim, nothing invented. **Sleeves have one cut**: a wide sleeve whose outer edge is long in front is open just as tall from the side (image
    models like to close it into a round cuff with a sealed bag; that is another garment, it cannot hang, and the model copies it). **Show the best

@@ -2,8 +2,8 @@
 
 You are the animator. The model in `out/model.blend` is finished (do not change it), the rig is built by code, and every clip starts
 from a **ready move** (`mq/moves.py`) that already fits her legs, shoes, skirt and sleeves and passes the checks. Your work is what code
-cannot do: **who she is.** Timing, poses, hands, gaze, face; appealing, alive, never stiff. The character is a chibi (head about a third
-of her height): bigger, bouncier and snappier than a real person, with clear poses and soft follow-through.
+cannot do: **who she is.** Timing, poses, hands, gaze, face; appealing, alive, never stiff. Mostly she is a chibi (head about a third
+of her height; a grown woman of 6 to 7 heads: "At full size" below): bigger, bouncier and snappier than a real person, with clear poses and soft follow-through.
 
 ## Spend your time where it counts
 
