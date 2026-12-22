@@ -26,11 +26,12 @@ if S.get('body') or S.get('cells'):
     for c in S.get('cells', []):
         for f in c['frames']: jobs.setdefault(f, []).append(('cell', c['view'], c))
     for f in sorted(jobs):
-        go(f)
+        go(f); T = {}
         for kind, V, c in jobs[f]:
             a, e = math.radians(V['az']), math.radians(V['el']); r = Vector((math.cos(a), math.sin(a), 0)); d = Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e))); u = d.cross(r); o = Vector(V['center'])
             if kind == 'body': C, wide, size, name = o, max(V['size']) / V['px'], [round(x * S['body']['k']) for x in V['size']], f"body_{V['name']}_{f:04d}"
             else:
                 q = F[c['side']][min(f, END - 1)]; w, l = Vector(q['wrist']), Vector(q['el']); p = w + (l - w).normalized() * c['back'] - o; C, wide, size, name = o + r * p.dot(r) + u * p.dot(u), c['wide'], [c['size']] * 2, f"cell_{c['side']}_{V['name']}_{f:04d}"
-            shots.camera([V['az'], V['el']], 100, [*C, wide]); sc.render.resolution_x, sc.render.resolution_y = size; sc.render.filepath = f'{out}/{name}.png'; bpy.ops.render.render(write_still=True)
+            T.setdefault(tuple(size), {})[f'{out}/{name}.png'] = ([V['az'], V['el']], [*C, wide])
+        for size, cams in T.items(): shots.many(cams, size)
 print('SHOT', clip); sys.stdout.flush(); os._exit(0)

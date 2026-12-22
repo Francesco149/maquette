@@ -28,6 +28,20 @@ def camera(view, res, focus=None):
     cam.location = c + d * 5; cam.rotation_euler = (math.pi / 2 - e, 0, a); cam.data.clip_end = 20
     s.camera = cam; s.render.resolution_x = s.render.resolution_y = res; s.render.resolution_percentage = 100
 
+def many(cams, res):
+    """Several views of this one moment in one render ({path: (view, focus)}): what takes the time is working out the scene, and it is worked out once. The same pixels as one after the other, in less than half the time."""
+    s = bpy.context.scene; r = s.render; wh = res if isinstance(res, (list, tuple)) else (res, res)
+    if len(cams) == 1: (p, (v, f)), = cams.items(); camera(v, max(wh), f); r.resolution_x, r.resolution_y = wh; r.filepath = p; bpy.ops.render.render(write_still=True); return
+    for v in r.views: v.use = False
+    for i, (v, f) in enumerate(cams.values()):                            # Blender takes a view's camera by the end of its name
+        camera(v, max(wh), f); o = s.camera; n = f'mqmany_{i}'; c = bpy.data.objects.get(n)
+        if not c: c = bpy.data.objects.new(n, bpy.data.cameras.new(n)); s.collection.objects.link(c); c.data.type = 'ORTHO'
+        c.location, c.rotation_euler, c.data.ortho_scale, c.data.clip_end = o.location, o.rotation_euler, o.data.ortho_scale, o.data.clip_end; w = r.views.get(f'mq{i}') or r.views.new(f'mq{i}'); w.camera_suffix = f'_{i}'; w.use = True
+    r.resolution_x, r.resolution_y = wh; one = s.camera; s.camera = bpy.data.objects['mqmany_0']; r.use_multiview = True; r.views_format = 'MULTIVIEW'; t = next(iter(cams)); r.filepath = t + '.part'
+    try: bpy.ops.render.render(write_still=True)
+    finally: r.use_multiview = False; s.camera = one
+    for i, p in enumerate(cams): os.replace(next(q for q in (f'{t}.part_{i}.png', f'{t}_{i}.part', f'{t}.part_{i}') if os.path.exists(q)), p)
+
 def mode(m):
     s = bpy.context.scene; s.render.film_transparent = True; s.view_settings.view_transform = 'Standard'
     s.render.image_settings.file_format = 'PNG'; s.render.image_settings.color_mode = 'RGBA'
