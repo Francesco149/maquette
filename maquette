@@ -75,7 +75,7 @@ new)
   if [ -n "$BASE" ]; then [ -f "$R/$BASE/model.py" ] || die "no finished run '$BASE'"; mkdir -p "$W/base" "$W/parts"; cp "$R/$BASE/model.py" "$W/base/$BASE.py"; cp "$R/$BASE"/out/look_{views,turn,clay}.jpg "$W/base/" 2>/dev/null || true
     printf "# everything of her that stays: body, hands, feet, face and its expressions. What is new goes into parts/*.py\nstart_from('%s', drop=['hair_*'])\n" "$BASE" > "$W/model.py"; fi
   commit "$W"; echo "workspace: $W"
-  P='Read AGENTS.md and CRAFT.md in this folder first, then model the character in ref/ by them. Work until ./mq.sh check passes and what the blind review calls SERIOUS is fixed. Do not ask questions: decide and note it in NOTES.md.'
+  P='Read AGENTS.md and CRAFT.md in this folder first, then model the character in ref/ by them. Work until ./mq.sh check passes and ./mq.sh done has no open fault. Do not ask questions: decide and note it in NOTES.md.'
   if [ -n "$GO" ]; then go "$W" "mq-${A[1]}" "$P"; else echo "the modelling agent works in that folder with this instruction:"; echo "  $P"; fi ;;
 rig)
   shift; GO=; A=(); for a in "$@"; do [ "$a" = --go ] && GO=1 || A+=("$a"); done; [ ${#A[@]} = 2 ] || die 'maquette rig FROM LABEL [--go]'; L=${A[1]}; name "$L"; F=$R/${A[0]}; W=$R/$L; [ -f "$F/out/model.blend" ] || die "$F has no built model"; [ -e "$W" ] && die "$W exists: pick another label"
