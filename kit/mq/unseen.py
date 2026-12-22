@@ -64,7 +64,7 @@ def robbed(ws, S, twice):
     for t in twice:
         q = np.flatnonzero(S.part == S.names.index(t['part'])) if t['part'] in S.names else []
         if not len(q): continue
-        q = q[cKDTree(Z[t['part']]).query(S.P[q], distance_upper_bound=S.step)[0] < S.step]; top = np.max([S.seen(*a) for a in ROUND], 0) if top is None else top; out.append((round(float(S.area[q[top[q] > .15]].sum() * 1e4), 2), t))
+        top = np.max([S.seen(*a) for a in ROUND], 0) if top is None else top; L = Z[t['part']]; out.append((round(float(L[top[q[cKDTree(S.P[q]).query(L[:, :3])[1]]] > .15, 3].sum() * 1e4), 2), t))
     return sorted(out, key=lambda t: -t[0])
 
 def mark(I, S, pts, view, focus):

@@ -105,12 +105,12 @@ def stamp(part, view, picture=None, box=None, mirror=False, facing=.25):
     _add(part, f)
 def cell(part, picture): _add(part, ('cell', picture))
 
-def claimed_twice(p, inside, texel, P, C, size):
-    """Two places of a part on one texel are fine while they ask for one colour (mirrored halves); if not, the later one wins and the other place shows a stain that nobody painted there."""
-    i = np.flatnonzero(inside); i = i[np.argsort(texel[i], kind='stable')]; t = texel[i]; first = i[np.searchsorted(t, t)]; bad = (abs(C[i, :3] - C[first, :3]).max(1) > .1) & (np.linalg.norm(P[i] - P[first], axis=1) > .003)
+def claimed_twice(p, own, texel, P, C, size):
+    """Two places of a part on one texel are fine while they ask for one colour (mirrored halves); if not, the later one wins and the other place shows a stain that nobody painted there. own: how much skin each sample stands for, 0 past its triangle's edge."""
+    i = np.flatnonzero(own); i = i[np.argsort(texel[i], kind='stable')]; t = texel[i]; first = i[np.searchsorted(t, t)]; bad = (abs(C[i, :3] - C[first, :3]).max(1) > .1) & (np.linalg.norm(P[i] - P[first], axis=1) > .003)
     if not bad.any(): return
     a, b = i[bad], first[bad]; c = P[b].round(2); u, n = np.unique(c, axis=0, return_counts=True); q = (c == u[n.argmax()]).all(1); hx = lambda k: '#%02x%02x%02x' % tuple((np.median(C[k, :3], 0) * 255).round().astype(int)); wh = lambda k: tuple(float(v) for v in np.median(P[k], 0).round(3))
-    TWICE.append(dict(part=p.name, texels=int(bad.sum()), share=round(float(bad.sum() / max(len(np.unique(t)), 1)), 5), at=[wh(b[q]), wh(a[q])], rgb=[hx(b[q]), hx(a[q])], lost=P[b]))
+    TWICE.append(dict(part=p.name, texels=int(bad.sum()), share=round(float(bad.sum() / max(len(np.unique(t)), 1)), 5), at=[wh(b[q]), wh(a[q])], rgb=[hx(b[q]), hx(a[q])], lost=np.c_[P[b], own[b]]))
 def render(mat, group, size):
     """Rasterise every part's triangles into the atlas with their positions and normals, run the layers, pad the edges."""
     global SOFT; SOFT = .0012 * (geom.SCALE['face'] if mat in ('face', 'eye', 'mouth') else 1.)      # a face a seventh of her height has finer lines
@@ -127,7 +127,7 @@ def render(mat, group, size):
                 if abs(D) < 1e-9 or gx.size == 0: continue
                 w1 = ((gx - t[0, 0]) * d1[1] - (gy - t[0, 1]) * d1[0]) / D; w2 = (d0[0] * (gy - t[0, 1]) - d0[1] * (gx - t[0, 0])) / D; w0 = 1 - w1 - w2; m = (w0 > -.02) & (w1 > -.02) & (w2 > -.02)
                 if not m.any(): continue
-                W = np.stack([w0[m], w1[m], w2[m]], 1); I = [q[a], q[b], q[d]]; X.append(gx[m]); Y.append(gy[m]); PP.append(W @ p.v[I]); NN.append(W @ NV[I]); IN.append(W.min(1) > 0)
+                W = np.stack([w0[m], w1[m], w2[m]], 1); I = [q[a], q[b], q[d]]; X.append(gx[m]); Y.append(gy[m]); PP.append(W @ p.v[I]); NN.append(W @ NV[I]); IN.append((W.min(1) > 0) * np.linalg.norm(np.cross(p.v[q[b]] - p.v[q[a]], p.v[q[d]] - p.v[q[a]])) / abs(D))
         if not X: continue
         X, Y = np.concatenate(X).astype(int), np.concatenate(Y).astype(int); P, N = np.vstack(PP), np.vstack(NN); C = np.ones((len(P), 4)); C[:, :3] = (1, 0, 1); painted = False
         for who, fn in LAYERS:
