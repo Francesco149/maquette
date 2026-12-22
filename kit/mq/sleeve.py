@@ -451,7 +451,6 @@ class Sleeves:
             X = s.fall(L, A, TR, fps, TAKES[tk % len(TAKES)], guide.at(TRUST[tk % len(TRUST)]) if guide else None, [None if i < warm else (i - warm - pre) % loop if loop else max(0, i - warm - pre) for i in range(len(A))])[warm:]; Y = X[pre:]; Mp = Ms[pre:]; tr = TR[warm + pre:]
             if loop and pre >= loop:                                    # the cycle before and this one differ by almost nothing once it has settled: one fades into the other, and the loop closes
                 b = s.spine[0]; hp = lambda M: M[b, :, :3] @ s.rest[b][:3, 3] + M[b, :, 3]; Z = X[pre - loop:pre] + hp(Ms[pre]) - hp(Ms[pre - loop]); s.drift = float(np.abs(Z - Y[:loop]).max()); w = np.linspace(0, 1, loop, endpoint=False)[:, None, None]; Y = Y[:loop] * (1 - w) + Z * w
-            elif loop and len(Y) == loop and pre: w = np.linspace(0, 1, pre + 1)[1:, None, None]; Y[-pre:] = Y[-pre:] * (1 - w) + X[:pre] * w      # a short lead-in (a candidate's): the end goes over into it
             n = len(Y); film = steady.Film(s, L, Mp[:n], tr[:n], bool(loop)); film.K = np.array([s.reach(L, M) for M in Mp[:n]]); Y, d = film.settle(Y); s.deep = max(s.deep, d); s.X[L['part']] = Y; G = s.fit(L, Y, film)
             for f in range(len(Y)):
                 for k, b in enumerate(L['ib']): out[f][b] = G[f, k]

@@ -4,7 +4,7 @@
 # ///
 """Many candidates of one clip side by side under its film (./mq.sh vary CLIP [FILE] ...): baked, checked, measured, ranked, drawn as one sheet.
   vary CLIP                          FILE is vary/CLIP.py; if there is none it is written: the clip is baked, held against the film, and what is usually wrong becomes the first candidates
-  vary CLIP FILE [NAME ...]          only these candidates
+  vary CLIP FILE [NAME ...]          only these candidates; NAME+NAME*1.5 is one too: two together, the second half as strong again
      --rounds N   (2) after the first round the best of each side are put together, made stronger and weaker, and tried again; 0: only the clip as it is against the film    --draft  no cloth, no checks: a minute a candidate, for hands and fingers
      --at L:20,28,50 R:18,50         the moments (by itself: where the hand rests, where it is fastest, where it lands)    --view side  another camera of the film    --film NAME    --side L
   vary CLIP --take best              the winner into clips/CLIP.py; or --take L=soft+crook*1.5 R=path
@@ -12,7 +12,7 @@ FILE holds plain functions, each a candidate: def soft(c, s, k=1.): moves.offset
 Left and right are judged and chosen apart, from the same bakes: eight functions are eight bakes and sixty-four pairs. The pair that won is baked once more together. A name with _ in front is a helper.
 A candidate borrows hair and skirt from the clip as it is and gets one take of cloth; the last word is ./mq.sh anim CLIP."""
 import sys, os, ast, json, re, math, hashlib, subprocess, textwrap, time, shutil
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import numpy as np, cv2
 from PIL import Image, ImageDraw, ImageFont
 WS = os.path.abspath(sys.argv[1]); A = sys.argv[2:]; opt = {}; pos = []
@@ -95,13 +95,18 @@ def beats(X):
     Fa = [f for f in range(2, n - 2) if v[f] > .4 * top and v[f] == v[max(0, f - 5):f + 6].max()]; La = [a for a, _ in R if a > 3]; pick = []
     mid = [r for r in R if r[0] > 3 and r[1] < n - 4]
     for a, b in mid: pick += [(a + b) // 2] if b - a < 40 else [a + (b - a) // 4, b - (b - a) // 4]
-    for f in sorted(Fa, key=lambda f: -v[f]) + [f + 4 for f in Fa] + La + [n // 2, 4]:
-        if len(pick) < 8 and all(abs(f - p) >= (5 if n > 60 else 3) for p in pick) and 0 <= f < n: pick.append(f)
+    for f in sorted(Fa, key=lambda f: -v[f]) + [f + 4 for f in Fa] + La:
+        if len(pick) < 7 and all(abs(f - p) >= (5 if n > 60 else 3) for p in pick) and 0 <= f < n: pick.append(f)
+    far = np.linalg.norm(X - X[0], axis=1); far = np.flatnonzero(far > .5 * far.max()); a, b = far[0], far[-1]
+    while len(pick) < 8:                                                 # and the widest gaps while the hand is away: a wave that never rests has its turns there
+        q = sorted({a, b, *(p for p in pick if a < p < b)}); g = max(zip(q, q[1:]), key=lambda z: z[1] - z[0], default=(0, 0))
+        if g[1] - g[0] < 10: break
+        pick.append((g[0] + g[1]) // 2)
     return R, Fa, La, [int(f) for f in sorted(pick)[:8]]
 
 # ------------------------------------------------------------ baking
 stat = lambda p: f'{os.path.getmtime(p):.0f}' if os.path.exists(p) else ''
-KEY = stat(f'{WS}/out/rig.blend') + open(f'{WS}/clips.py').read() + stat(f'{WS}/motion/{film}.clip.gz') + ('draft' if draft else '')
+KEY = '2' + stat(f'{WS}/out/rig.blend') + open(f'{WS}/clips.py').read() + stat(f'{WS}/motion/{film}.clip.gz') + ('draft' if draft else '')
 DONE = {}
 def bake(plan, base=False):
     src = BASE + block(plan, BASE.count('\ndef taken_') + 1); h = hashlib.sha1((KEY + src).encode()).hexdigest()[:10]; d = f'{OUT}/{h}'; r = dict(plan=plan, dir=d, src=src)
@@ -121,7 +126,7 @@ def shoot(r, spec):
     else: open(old, 'w').write(h)
 
 # ------------------------------------------------------------ measuring
-LIM = dict(twist=95, up=62, side=32); Q = .5; SEE = 96; WIDE = .28; BACK = .035
+LIM = dict(twist=95, up=62, side=32); Q = 1.; SEE = 96; WIDE = .28; BACK = .035
 def faults(r):
     out = []; p = f"{r['dir']}/out/anim/{clip}.md"
     for l in open(p) if os.path.exists(p) and not draft else []:
@@ -137,7 +142,7 @@ def measure(r, s):
     if turn.max() > 20: why.append(f'hand turns {turn.max():.0f} deg in a frame at {int(turn.argmax())}'); bad += .5 * (turn.max() - 20)
     if snap > 30: why.append(f'a finger snaps {snap:.0f} deg'); bad += .2 * (snap - 30)
     if FILM:
-        off, mis, bare = [], [], []; SL = DWELL[s]
+        off, mis, bare, own = [], [], [], []; SL = DWELL[s]
         for v in views:
             c = lambda p: see(v, p)
             for f in MF:
@@ -147,8 +152,10 @@ def measure(r, s):
                 k = f"hand_{v['name']}_{SIDE[s]}"
                 if k in Z.files and Z[k][tm(f)][2] > .4: off.append((np.linalg.norm(c(X['hand'][f]) - Z[k][tm(f)][:2]) / px * 1000, SL[f]))
                 a = KF[v['name'], f]; b = KC(r, v['name'], f); u = lambda w, e: w + (e - w) / max(np.linalg.norm(e - w), 1e-6) * BACK * px
-                def win(K, at, q): z = SEE / (WIDE * px * q); return cv2.warpAffine(K, np.float32([[z, 0, SEE / 2 - at[0] * q * z], [0, z, SEE / 2 - at[1] * q * z]]), (SEE, SEE), flags=cv2.INTER_NEAREST, borderValue=4)
+                def win(K, at, q, wide=WIDE): z = SEE / (wide * px * q); return cv2.warpAffine(K, np.float32([[z, 0, SEE / 2 - at[0] * q * z], [0, z, SEE / 2 - at[1] * q * z]]), (SEE, SEE), flags=cv2.INTER_NEAREST, borderValue=4)
                 wa = win(a, u(wf, ef), 1.); mis.append((min(differ(wa, win(b, u(wc, ec) + np.array([dx, dy]) * WIDE * px / SEE, Q)) for dx in range(-6, 7, 3) for dy in range(-6, 7, 3)), f, v['name'], SL[f]))      # laid over each other as well as a small shift can: where the hand is counts by itself
+                on = lambda w, e: w + (w - e) / max(np.linalg.norm(w - e), 1e-6) * .03 * px; ha = Z[k][tm(f)][:2] if k in Z.files and Z[k][tm(f)][2] > .4 else on(wf, ef); wa = win(a, ha, 1., .13)
+                if (wa[24:72, 24:72] == 1).mean() > .2: own.append((min(differ(wa, win(b, c(X['hand'][f]) + np.array([dx, dy]) * .13 * px / SEE, Q, .13), (1,)) for dx in range(-9, 10, 3) for dy in range(-9, 10, 3)), SL[f]))      # the hand alone, close to
                 def strip(K, w, e, q):
                     """How much of the forearm is bare, from the wrist up: thousandths of her height until cloth begins."""
                     l = np.linalg.norm(e - w)
@@ -159,8 +166,8 @@ def measure(r, s):
                 ba, bb_ = strip(a, wf, ef, 1.), strip(b, wc, ec, Q)
                 if np.isfinite(ba) and np.isfinite(bb_): bare.append((bb_ - ba, SL[f]))
         av = lambda q: float(np.average([x[0] for x in q], weights=[x[-1] for x in q])) if len(q) > 2 else np.nan; M['off'] = av(off); M['far'] = float(np.percentile([x for x, _ in off], 90)) if off else np.nan; M['shape'] = 100 * av(mis); w = max(mis, default=None); M['worst'] = [w[1], w[2], round(100 * w[0])] if w else None
-        M['bare'] = av(bare); M['cuff'] = av([(abs(x), k_) for x, k_ in bare])
-        bad += 1.5 * np.nan_to_num(M['shape']) + .25 * np.nan_to_num(M['off']) + .1 * np.nan_to_num(M['far']) + (0 if draft else .3 * np.nan_to_num(M['cuff']))
+        M['hand'] = 100 * av(own); M['bare'] = av(bare); M['cuff'] = av([(abs(x), k_) for x, k_ in bare])
+        M['look'] = 1.5 * float(np.nan_to_num(M['shape'])) + .7 * float(np.nan_to_num(M['hand'])); bad += M['look'] + .25 * np.nan_to_num(M['off']) + .1 * np.nan_to_num(M['far']) + (0 if draft else .3 * np.nan_to_num(M['cuff']))
         if M['off'] > 25: why.append(f"hand {M['off']:.0f} off the film's place")
         if not draft and M['bare'] > 8: why.append(f"{M['bare']:.0f} more bare forearm than the film")
         if not draft and M['bare'] < -8: why.append(f"sleeve {-M['bare']:.0f} further over the wrist than the film")
@@ -168,28 +175,37 @@ def measure(r, s):
         if sd in ('', s): bad += (4 + .3 * min(m_, 25)) * (1. if sd else .5); why.append(f'{k} {m_} frames' + ('' if sd else ' (either side)'))
     M['score'] = float(bad); M['why'] = why; return M
 if FILM: yy, xx = np.mgrid[:SEE, :SEE]; SOFT = np.clip(1.25 - np.hypot(xx - SEE / 2 + .5, yy - SEE / 2 + .5) / (SEE / 2), 0, 1); GROW = np.ones((7, 7), np.uint8); KF = {}; CC = {}
-def differ(a, b):
+def differ(a, b, what=(0, 1)):
     """How much of arm, sleeve and hand shows something else in the two windows, further than three points (8 thousandths) from where it would be right: a drawn line and a hem a hair further out are no difference."""
     m = np.zeros(a.shape, bool)
     for p, q in ((a, b), (b, a)):
         for c in np.unique(p): m |= (p == c) & ~cv2.dilate((q == c).astype(np.uint8), GROW).astype(bool)
-    w = ((a < 2) | (b < 2)) * SOFT; return float((w * m).sum() / max(w.sum(), 1e-6))
+    w = (np.isin(a, what) | np.isin(b, what)) * SOFT; return float((w * m).sum() / max(w.sum(), 1e-6))
 def KC(r, v, f):
     k = (r['dir'], v, f)
     if k not in CC: CC[k] = kinds(cv2.imread(f"{r['dir']}/shot/body_{v}_{f:04d}.png"))
     return CC[k]
 
+def judged(r):
+    """measure, once: the pictures it needs are large and go when it is done."""
+    p = f"{r['dir']}/m.json"; k = open(f"{r['dir']}/shot/.spec").read() + '3'
+    if os.path.exists(p) and (o := json.load(open(p)))['k'] == k: return o['m']
+    m = {s: measure(r, s) for s in 'LR'}; json.dump(dict(k=k, m=m), open(p, 'w'), default=float)
+    for f in os.listdir(r['dir'] + '/shot'):
+        if f.startswith('body_'): os.remove(f"{r['dir']}/shot/{f}")
+    return m
 def work(plans):
     """Bake, shoot and measure these; side by side as far as MQ_JOBS and the machine's slots allow."""
     def one(p):
         r = bake(p)
         if 'broken' not in r: shoot(r, SPEC)
         return r
-    with ThreadPoolExecutor(int(os.environ.get('MQ_JOBS') or 3)) as ex: R = list(ex.map(one, plans))
-    for r in R:
-        nm = ' | '.join(f'{s} {word(r["plan"].get(s, []))}' for s in 'LR') + ''.join(f' +{x}' for x in r['plan'].get('all', []))
+    with ThreadPoolExecutor(int(os.environ.get('MQ_JOBS') or 3)) as ex:
+      R = []
+      for q in as_completed([ex.submit(one, p) for p in plans]):          # each is said as soon as it is there
+        r = q.result(); R.append(r); nm = ' | '.join(f'{s} {word(r["plan"].get(s, []))}' for s in 'LR') + ''.join(f' +{x}' for x in r['plan'].get('all', []))
         if 'broken' in r: print(f'  {nm}: does not bake: {r["broken"]}'); continue
-        r['faults'] = faults(r); r['m'] = {s: measure(r, s) for s in 'LR'}; ROWS.append(r); CC.clear(); print(f"  {nm}: " + ', '.join(f"{s} {r['m'][s]['score']:.1f}" for s in 'LR') + f" ({r['secs']} s)", flush=True)
+        r['faults'] = faults(r); r['m'] = judged(r); ROWS.append(r); CC.clear(); print(f"  {(time.time() - T0) / 60:4.0f} min  {nm}: " + ', '.join(f"{s} {r['m'][s]['score']:.1f}" for s in 'LR') + f" ({r['secs']} s)", flush=True)
     return R
 
 # ------------------------------------------------------------ the usual faults, as candidates
@@ -202,7 +218,7 @@ def touch(r0, s):
         f = (a + b) // 2
         if f >= len(W) or np.nanmax(W[f][[4, 9]]) < .5: continue
         o = subprocess.run(['bash', WS + '/mq.sh', 'eyeat', r0['dir'], clip, str(f), 'hand' + s], capture_output=True, text=True).stdout; m = re.search(r'x=(-?[\d.]+), y=(-?[\d.]+), z=(-?[\d.]+)', o)
-        if m and .004 < math.hypot(*map(float, m.groups())) < .025: d = dict(zip('xyz', map(float, m.groups()))); K += [(a, d), (b, d)]
+        if m and .004 < math.hypot(*map(float, m.groups())) < .025: d = dict(zip('xyz', map(float, m.groups()))); K += [(int(a), d), (int(b), d)]
     return K or None
 def propose(r0):
     """Reads the clip as it is against its film; what is usually wrong becomes a function with the numbers in it."""
@@ -216,28 +232,28 @@ def propose(r0):
         else: hi = np.flatnonzero(d > .85 * d.max()); up = np.flatnonzero(d > .5 * d.max()); lift = (int(up[0]), int(hi[0]), int(hi[-1]), int(up[-1]))
         def arm(S, E, W): u, l = np.asarray(E) - S, np.asarray(W) - E; u = u / np.linalg.norm(u); l = l / np.linalg.norm(l); return np.array([math.degrees(math.atan2(g * u[0], -u[2])), math.degrees(math.asin(np.clip(-u[1], -1, 1))), math.degrees(math.acos(np.clip(u @ l, -1, 1)))])
         if lift:
-            a, b, c, e = lift; at = sorted({b, (b + c) // 2, c}); val['T' + s] = lift
+            a, b, c, e = lift; c2 = int(max(b + 6, c - 10)); at = sorted({b, (b + c) // 2, c}); val['T' + s] = lift
             if FILM:
                 K = []
                 for f in at:
                     t = tm(f); x = arm(B(s, 'UpperArm', t), B(s, 'LowerArm', t), B(s, 'Hand', t)) - arm(q[f]['sh'], q[f]['el'], q[f]['wrist']); x[0] = (x[0] + 180) % 360 - 180; K.append((f, dict(zip(('out', 'fwd', 'elbow'), (int(round(z)) for z in np.clip(x, -30, 30))))))
                 if max(abs(z) for _, k in K for z in k.values()) >= 5: O.setdefault('path', dict(why='the arm where the film has it: upper arm and elbow, moment by moment', at={}))['at'][s] = K
             O.setdefault('soft', dict(why='the elbow still soft while the hand comes up, straight only at the top', at={}))['at'][s] = [(a, dict(elbow=9)), (b, dict(elbow=9)), (min(b + 10, c), dict(elbow=0))]
-            O.setdefault('straight', dict(why='the elbow opens at the top, the arm a little further out', at={}))['at'][s] = [(b, dict(elbow=-12, out=3)), (c, dict(elbow=-12, out=3))]
-            for nm, k in (('crook_a', 22), ('crook_b', -22)): O.setdefault(nm, dict(why='the elbow swung round, the hand where it is: the hanging corner of the sleeve and the twist of the wrist go with it', at={}))['at'][s] = [(a, k // 2), (min(b + 6, c), k), (c, k)]
+            O.setdefault('straight', dict(why='the elbow opens at the top, the arm a little further out', at={}))['at'][s] = [(b + 4, dict(elbow=-12, out=3)), (c2, dict(elbow=-12, out=3))]
+            for nm, k in (('crook_a', 22), ('crook_b', -22)): O.setdefault(nm, dict(why='the elbow swung round, the hand where it is: the hanging corner of the sleeve and the twist of the wrist go with it', at={}))['at'][s] = [(b, k // 2), (min(b + 12, c2), k), (c2, k)]      # gone again before the arm drops: a turn that ends in a fast move is a jerk
             if FILM:                                                     # how a hand is turned the solved skeleton does not know (which way the palm looks is for the eye); but knuckles that point into the camera while the film draws the hand lengthwise are easily seen
-                K2 = []
-                for f in sorted(set(BEAT[s])):
-                    if not a <= f <= e: continue
+                K2 = []; off_ = 0
+                for f in range(b, e + 1, 4):
                     m1 = np.array(q[f]['m'])
                     v = views[0]; w_, e_ = film_arm(v, s, f); k = kinds(panel(v, f)); y, x = np.nonzero(k == 1); near = np.hypot(x - w_[0], y - w_[1]) < .06 * v['px']; fo = (w_ - e_) / max(np.linalg.norm(w_ - e_), 1e-6); near &= ((np.stack([x, y], 1) - w_) @ fo) > .004 * v['px']
-                    if near.sum() > 60 and abs(m1[1]) > .55 and q[f]['wrist'][2] > q[f]['sh'][2] - .03: z = np.array([x[near].mean(), y[near].mean()]) - w_; cam = CAM[v['name']]; di = cam[:3] * z[0] - cam[3:6] * z[1]; di = di / np.linalg.norm(di); K2.append((f, tuple(round(float(h), 2) for h in (di[0], -.12, di[2]))))
-                if len(K2) > 1: O.setdefault('knuckles', dict(why='the knuckles out of the camera, along the hand as the film draws it', at={}))['at'][s] = K2
+                    off_ += abs(m1[1]) > .55 and q[f]['wrist'][2] > q[f]['sh'][2] - .05
+                    if near.sum() > 60: z = np.array([x[near].mean(), y[near].mean()]) - w_; cam = CAM[v['name']]; di = cam[:3] * z[0] - cam[3:6] * z[1]; di = di / np.linalg.norm(di); K2.append((f, tuple(round(float(h), 2) for h in (di[0], -.12, di[2]))))
+                if len(K2) > 3 and off_ > .3 * len(K2): O.setdefault('knuckles', dict(why='the knuckles out of the camera, along the hand as the film draws it', at={}))['at'][s] = K2
         t_ = touch(r0, s)                                                # a hand that rests lies ON something
         if t_: O.setdefault('touch', dict(why='the hand down onto what it rests on: the film has it touching there', at={}))['at'][s] = t_
         tw = np.array([z['twist'] for z in q]); j = np.flatnonzero(np.abs(tw) > 60)
         if len(j) > 3: k = int(round(-.5 * float(np.median(tw[j])) * g)); O.setdefault('share', dict(why='the elbow takes half of what the wrist twists', at={}))['at'][s] = [(int(j[0]), k), (int(j[-1]), k)]
-        M = r0['m'][s]; say.append(f"{SIDE[s]} hand: " + ('; '.join(M['why']) or 'no fault found') + (f" (place {M['off']:.0f} off, outline {M['shape']:.0f}% other than the film's, {M['bare']:+.0f} forearm bare)" if FILM else ''))
+        M = r0['m'][s]; say.append(f"{SIDE[s]} hand: " + ('; '.join(M['why']) or 'no fault found') + (f" (place {M['off']:.0f} off, outline {M['shape']:.0f}% and hand {M['hand']:.0f}% other than the film's, {M['bare']:+.0f} forearm bare)" if FILM else ''))
         if wide and not draft: O.setdefault('cuff', dict(why='the sleeve held closer to the wrist of a raised arm', at={}))['at'][s] = dict(reach=round(cf.get('reach', .18) + .07, 2), bare=round(cf.get('bare', .35) * .5, 2)); O.setdefault('take', dict(why='the same clip, the cloth taken once more: how much of a difference is chance', at={}))['at'][s] = dict(take=1)
     call = dict(path='offset', soft='offset', straight='offset', crook_a='crook', crook_b='crook', share='crook', touch='offset', knuckles='aim')
     for n in ('path', 'soft', 'straight', 'crook_a', 'crook_b', 'knuckles', 'touch', 'share', 'cuff', 'take'):
@@ -300,8 +316,8 @@ SPEC = dict(facts=True, body=dict(frames=MF, k=Q, views=views) if FILM else None
 if FILM: KF.update({(v['name'], f): kinds(panel(v, f)) for v in views for f in MF})
 work([{}]); r0 = ROWS[0] if ROWS else sys.exit('the clip as it is could not be drawn')
 if not FN: propose(r0); FN, other_ = read(FILE)
-names = [n for n in (only or FN)]; [sys.exit(f'no candidate {n} in {os.path.relpath(FILE, WS)}; there are: ' + ', '.join(FN)) for n in names if n not in FN]; sided = [n for n in names if FN[n]['side']]; whole = [n for n in names if not FN[n]['side']]
-lists = {s: [[(n, 1.)] for n in sided if s in FN[n]['only'] and s in SHOW] for s in 'LR'}
+asked = [plan_of(w) for w in only] or [[(n, 1.)] for n in FN]; sided = [p for p in asked if all(FN[n]['side'] for n, _ in p)]; whole = [n for p in asked for n, _ in p if not FN[n]['side']]
+lists = {s: [p for p in sided if all(s in FN[n]['only'] for n, _ in p) and s in SHOW] for s in 'LR'}
 def pair(L, R): return [{k: v for k, v in (('L', a), ('R', b)) if v} for a, b in [(L[i] if i < len(L) else None, R[i] if i < len(R) else None) for i in range(max(len(L), len(R)))]]
 if int(opt.get('rounds', 2)) < 1: lists = dict(L=[], R=[]); whole = []
 if lists['L'] or lists['R']: print(f"round 1: {len(sided)} candidates a side, beats L {BEAT['L']} R {BEAT['R']}", flush=True)
@@ -314,9 +330,9 @@ def ranked(s):
         if k not in seen or r['m'][s]['score'] < seen[k]['m'][s]['score']: seen[k] = r
     return sorted(seen.values(), key=lambda r: r['m'][s]['score'])
 for rd in range(2, int(opt.get('rounds', 2)) + 1):
-    nxt = {}
+    nxt = {}                                                             # cloth is chance: what is level with the clip as it is may still help another
     for s in 'LR':
-        R = ranked(s); base = r0['m'][s]['score']; good = [r['plan'][s] for r in R if r['plan'].get(s) and r['m'][s]['score'] < base - .3][:3]; have = {word(r['plan'].get(s, [])) for r in ROWS}; g = []
+        R = ranked(s); base = r0['m'][s]['score']; good = [r['plan'][s] for r in R if r['plan'].get(s) and r['m'][s]['score'] < base + 1.5][:3]; have = {word(r['plan'].get(s, [])) for r in ROWS}; g = []
         def put(p):
             p = [(n, round(k, 2)) for n, k in p]
             if word(p) not in have and len({n for n, _ in p}) == len(p): have.add(word(p)); g.append(p)
@@ -335,13 +351,14 @@ if not both:
     if both: both['final'] = True
 json.dump(dict(best=best, rows=[dict(plan=r['plan'], dir=r['dir'], m=r['m'], faults=[f[:3] for f in r['faults']]) for r in ROWS]), open(TAB, 'w'), indent=1, default=float)
 for s in SHOW:
-    print(f"\n{SIDE[s]} (lower is better; place and bare in thousandths of her height, outline in % other than the film's)\n  score  place outline  bare twist  candidate")
-    for r in rank[s][:12]: m = r['m'][s]; z = lambda k, f: format(m[k], f) if FILM and np.isfinite(m.get(k, np.nan)) else '-'; print(f"  {m['score']:5.1f}  {z('off', '4.0f'):>5} {z('shape', '5.0f'):>7} {z('bare', '+4.0f'):>5} {m['twist']:5.0f}  {word(r['plan'].get(s, []))}" + (': ' + '; '.join(m['why']) if m['why'] else ''))
+    print(f"\n{SIDE[s]} (lower is better; place and bare in thousandths of her height, outline of arm and sleeve, and of the hand alone, in % other than the film's)\n  score  place outline  hand  bare twist  candidate")
+    for r in rank[s][:12]: m = r['m'][s]; z = lambda k, f: format(m[k], f) if FILM and np.isfinite(m.get(k, np.nan)) else '-'; print(f"  {m['score']:5.1f}  {z('off', '4.0f'):>5} {z('shape', '5.0f'):>7} {z('hand', '4.0f'):>5} {z('bare', '+4.0f'):>5} {m['twist']:5.0f}  {word(r['plan'].get(s, []))}" + (': ' + '; '.join(m['why']) if m['why'] else ''))
 for r in ROWS:
     if r['plan'].get('all'): print(f"both sides, {r['plan']['all'][0]}: L {r['m']['L']['score']:.1f} R {r['m']['R']['score']:.1f} (as it is {r0['m']['L']['score']:.1f}, {r0['m']['R']['score']:.1f})")
 if both: print('\ntogether: ' + ', '.join(f"{s} {both['m'][s]['score']:.1f}" for s in 'LR') + ('; fails: ' + '; '.join(f'{k} {t}' for k, _, _, t in both['faults']) if both['faults'] else '' if draft else '; no fault of the checks') + f". As it was: L {r0['m']['L']['score']:.1f}, R {r0['m']['R']['score']:.1f}")
 pick = {}
 for s in SHOW:
     q = ([both] if both else []) + [r for r in rank[s] if r is not both and word(r['plan'].get(s, [])) != word(best[s])][:4]; q = q if r0 in q else q + [r0]; pick[s] = q
+    if FILM and rank[s]: l = min(rank[s], key=lambda r: r['m'][s]['look']); pick[s] = q if l in q or word(l['plan'].get(s, [])) in [word(r['plan'].get(s, [])) for r in q] else q[:-1] + [l, r0]      # and the one that looks most like the film, whatever else is wrong with it: that can often be mended
 p = sheet(pick)
 print(f"\n{p}   film on top, then the pair that won, the next best, the clip as it is: LOOK at it before you take anything, the numbers do not see everything\n{len(ROWS)} bakes, {(time.time() - T0) / 60:.0f} min. Take it: ./mq.sh vary {clip} --take best   (or --take L=NAME R=NAME+NAME*1.5)")

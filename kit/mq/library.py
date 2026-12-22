@@ -201,6 +201,10 @@ def touches(C, c, K, t, v, pad):
     for sd, T in K.table.items(): q = T[i] * (1 - f) + T[j] * f; R[sd] = (float(q[0]), o + e @ Vector(q[1:4])); K.now = getattr(K, 'now', {}); K.now[sd] = float(q[4])
     return {sd: r for sd, r in R.items() if r[0] > .01}
 
+def straighter(own, more):
+    """The elbow's bend with what is keyed on top: an elbow opened further than straight stays nearly straight, it does not bend the other way (the arm would turn over)."""
+    b = own + more; m = min(10., own); return b if more >= 0 or b >= m or m <= 0 else m * math.exp((b - m) / max(m, 1.))
+
 def pose(C, c, t, v, pad, ask, info):
     """clip.pose_frame for a clip that plays a library clip: her pose at frame t. v(channel): what is keyed on top."""
     K = c.take; me = K.me = getattr(K, 'me', None) or Body(C)
@@ -220,7 +224,7 @@ def pose(C, c, t, v, pad, ask, info):
     upd(); Uc = U @ ch.inverted()                                          # what is keyed on her chest carries the arms along
     held = {}
     for sd, (nm, g) in C.SIDES.items():
-        A = S['arm' + sd]; d, h, bend = Uc @ v3(A[:3]), Uc @ v3(A[3:6]), float(A[6]) + v(f'elbow{sd}'); o, f = C.rest_angles(U.inverted() @ d, g)
+        A = S['arm' + sd]; d, h, bend = Uc @ v3(A[:3]), Uc @ v3(A[3:6]), straighter(float(A[6]), v(f'elbow{sd}')); o, f = C.rest_angles(U.inverted() @ d, g)
         cu = S.get('fing' + sd)
         hands.put(C, sd, v, [(float(cu[i]) if cu is not None else 22. if i else 9.) + v(f'fingers{sd}.curl') * (1. if i else .34) + v(f'{fn.lower()}{sd}.curl') for i, fn in enumerate(C.FING)], v(f'fingers{sd}.spread'))
         Wh = Uc @ (axes(Vector(S['hand' + sd][:3]), Vector(S['hand' + sd][3:6])) @ me.hand[sd].transposed()).to_quaternion() if 'hand' + sd in S else None
