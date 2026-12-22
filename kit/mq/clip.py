@@ -648,7 +648,7 @@ def steady_chains(c, D, UP):
 
 def bake(c, conf, springs=True, data=None):
     name = c.name + ('' if springs else '_lod'); arm.animation_data_create(); arm.animation_data.action = None   # no action while simulating: it would be played back over the pose
-    film = c.take if getattr(c, 'take', None) and c.take.cloth and 'free' not in c.springs else None; lent = Lent.of(c, c.frames + (0 if c.loop else 1)); sp = Springs(conf.get('springs', {}) | {k: v for k, v in c.springs.items() if k != 'free'}, film); LOCKS.clear(); sub = 3; n = c.frames + (0 if c.loop else 1)
+    film = c.take if getattr(c, 'take', None) and c.take.cloth and 'free' not in c.springs else None; lent = Lent.of(c, c.frames + (0 if c.loop else 1)) if springs else None; sp = Springs(conf.get('springs', {}) | {k: v for k, v in c.springs.items() if k != 'free'}, film); LOCKS.clear(); sub = 3; n = c.frames + (0 if c.loop else 1)
     pre = c.frames * (1 if c.frames >= 120 else 2) if c.loop else 12; faces = face_parts(); MS = []; HIPS, UPS = [], []; SK = [b.name for b in B if b.name.startswith(('skirt', 'hair')) and '.' in b.name and P[b.name].parent]; rest_i = {b.name: b.matrix_local.inverted() for b in B}
     for i in range(-pre if not lent else 0, n):
         f = i % c.frames if c.loop else max(i, 0); CYCLE[0] = i // c.frames if c.loop else 0
@@ -702,7 +702,7 @@ def bake(c, conf, springs=True, data=None):
     return act, n
 
 class Lent:
-    """Hair and skirt as the clip's last bake had them, for a candidate that differs in an arm (vary.py): neither is simulated again, and a third of the poses do. MQ_LEND=FILE: written by the first bake, read by the others."""
+    """Hair and skirt as the clip's last bake had them, for a candidate that differs in an arm (vary.py): neither is simulated again, and a third of the poses do. MQ_LEND=FILE: written by the first bake, read by the others; and by the full bake (MQ_FULL) of the one that was taken, so that its cloth falls as it did on the sheet."""
     def __init__(s, f): D = np.load(f); s.b = [str(x) for x in D['bones']]; s.q, s.s = D['q'], D['s']
     @staticmethod
     def of(c, n):
@@ -802,7 +802,7 @@ if __name__ == '__main__':
     if '--merge' in A: deform(True); merge(WS); sys.exit(0)
     for name, c in CLIPS.items():
         if want and name not in want: continue
-        meshes_out(True); solve_pass(c, conf); data = []; bake(c, conf, True, data); None if DRAFT or os.environ.get('MQ_LEND') else bake(c, conf, False); meshes_out(False)
+        meshes_out(True); solve_pass(c, conf); data = []; bake(c, conf, True, data); None if DRAFT or os.environ.get('MQ_LEND') and not os.environ.get('MQ_FULL') else bake(c, conf, False); meshes_out(False)
         json.dump({name: dict(frames=c.frames, loop=c.loop, fps=c.fps, travel=list(c.travel), contacts=c.contacts, data=data)}, open(f'{WS}/out/anim/{name}.json', 'w'))
         deform(True); bpy.ops.wm.save_as_mainfile(filepath=f'{WS}/out/anim/{name}.blend', copy=True); deform(False)
         print(f'BAKED {name}: {c.frames} frames, arm fixes up to {max([max(d["fix"].values()) for d in data] + [0]):.0f} deg')

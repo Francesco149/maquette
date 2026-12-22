@@ -297,7 +297,9 @@ if 'take' in opt:
         for w in opt['take']: s, _, x = w.partition('='); plan.update({s: plan_of(x)} if s in ('L', 'R') else {'all': plan.get('all', []) + [s]})
     b = block(plan, BASE.count('\ndef taken_') + 1)
     if not b: print('the clip as it is was best: nothing to take'); sys.exit()
-    open(SRC, 'a').write(b); print(f'clips/{clip}.py now ends with ' + '; '.join(f'{s} {word(plan[s])}' for s in 'LR' if plan.get(s)) + f'. Next: ./mq.sh anim {clip}'); sys.exit()
+    open(SRC, 'a').write(b); lend = f'{OUT}/{hashlib.sha1((KEY + BASE).encode()).hexdigest()[:10]}.lend.npz'
+    if os.path.exists(lend): said = hashlib.sha1(b''.join(open(f'{WS}/{x}', 'rb').read() for x in ('clips.py', f'clips/{clip}.py', 'out/rig.json'))).hexdigest(); json.dump(dict(said=said, lend=lend), open(f'{OUT}/taken.json', 'w'))      # so that ./mq.sh anim lays the cloth as the sheet showed it (takes.py --lent)
+    print(f'clips/{clip}.py now ends with ' + '; '.join(f'{s} {word(plan[s])}' for s in 'LR' if plan.get(s)) + f'. Next: ./mq.sh anim {clip}'); sys.exit()
 view = opt.get('view', 'front'); CELL = 230; VIEW0 = dict(name='front', az=20, el=5, size=[480, 896], center=[0, 0, .5], px=734.)
 if FILM and view not in [v['name'] for v in J['views']]: view = views[0]['name']
 print(f"{clip}: {'film ' + film if FILM else 'no film read (./mq.sh film): only faults are measured'}; {'drafts' if draft else 'with cloth'}", flush=True)

@@ -41,7 +41,7 @@ case "${1:-help}" in
         { echo '# Animation check'; for n in $ALL; do cat "out/anim/$n.md" 2>/dev/null; done; } > out/anim_report.md
         [ -n "$FAST" ] || "$0" merge
         for n in ${C//,/ }; do grep -HE 'FAIL|note' "out/anim/$n.md" 2>/dev/null | sed 's#^out/anim/##; s#\.md:- #: #'; done; echo 'look at out/look_flicker_CLIP.jpg and out/look_time_CLIP.jpg too: what changes for one frame shows on no other sheet' ;;
-  anim1) n=$2; rm -f "out/anim/$n.md" "out/anim/$n.takes.json"; ck() { "$B" -b --disable-autoexec "out/anim/$n.blend" -P mq/anim_check.py -- "$W" "$n" "$@"; }
+  anim1) n=$2; rm -f "out/anim/$n.md" "out/anim/$n.takes.json"; LEND=$(python3 mq/takes.py --lent "$n"); [ -z "$LEND" ] || export MQ_LEND=$LEND MQ_FULL=1; ck() { "$B" -b --disable-autoexec "out/anim/$n.blend" -P mq/anim_check.py -- "$W" "$n" "$@"; }
         for t in 1 2 3 4 5 last; do                                      # cloth is chance: a sleeve with a fault is taken again, at most five times, and the best take kept (takes.py)
           rm -f "out/anim/$n.blend"; "$B" -b --disable-autoexec out/rig.blend -P mq/clip.py -- "$W" "$n" > "out/anim/$n.log" 2>&1; [ -f "out/anim/$n.blend" ] || { grep -E 'Error|Traceback|line [0-9]' "out/anim/$n.log"; exit 1; }
           [ $t = last ] && break; ck --fast > "out/anim/$n.check.log" 2>&1; [ "$(python3 mq/takes.py "$n" $([ $t = 5 ] && echo last))" = again ] || break; done
