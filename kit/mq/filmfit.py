@@ -51,7 +51,9 @@ hinge, flex0, fore = {}, {}, {}
 for s in ('left', 'right'):
     u, l = unit(H(s + 'LowerArm') - H(s + 'UpperArm')), unit(H(s + 'Hand') - H(s + 'LowerArm')); hinge[s] = unit(torch.linalg.cross(u, l)); flex0[s] = float(torch.rad2deg(torch.acos((u @ l).clamp(-1, 1)))); fore[s] = l
 # what is sought, frame by frame: name, how many numbers, how far it usually goes (deg; thousandths for root), how fast it may change its mind
-VAR = [('root', 3, 60., 2.2), ('hips', 3, 9., .7), ('back', 3, 18., .9), ('look', 3, 22., 1.2)] + [(s + k, n, sg, ac) for s in ('left', 'right') for k, n, sg, ac in (('Shoulder', 3, 9., 1.2), ('UpperArm', 3, 70., 2.6), ('Elbow', 1, 60., 2.6), ('Twist', 1, 40., 2.6), ('Hand', 3, 30., 3.), ('Step', 3, 40., 3.), ('Foot', 3, 25., 2.))]      # a foot is a body of its own: where it is and how it is turned, in the room (the leg between is solved from both ends, in Blender)
+VAR = [('root', 3, 60., 2.2), ('hips', 3, 24. if PROP else 9., 1.4 if PROP else .7), ('back', 3, 18., 1.3 if PROP else .9), ('look', 3, 22., 1.6 if PROP else 1.2)]      # (a stroke turns the hips by 45 degrees in a third of a second, a gesture never)
+VAR += [(s + k, n, sg, ac) for s in ('left', 'right') for k, n, sg, ac in (('Shoulder', 3, 9., 1.2), ('UpperArm', 3, 70., 2.6), ('Elbow', 1, 60., 2.6), ('Twist', 1, 40., 2.6), ('Hand', 3, 30., 3.), ('Step', 3, 40., 3.), ('Foot', 3, 25., 2.))]      # a foot is a body of its own: where it is and how it is turned, in the room (the leg between is solved from both ends, in Blender)
+LEG = {s: float((H(s + 'LowerLeg') - H(s + 'UpperLeg')).norm() + (H(s + 'Foot') - H(s + 'LowerLeg')).norm()) * .998 for s in ('left', 'right')}
 X = {n: torch.zeros(T, k, requires_grad=True) for n, k, _, _ in VAR}; R = np.pi / 180
 L0 = [torch.linalg.inv(G0[par[i]]) @ G0[i] if par[i] >= 0 else G0[i] for i in range(nb)]; A0 = G0[:, :3, :3]
 def fk(X):
@@ -72,6 +74,13 @@ iG0 = torch.linalg.inv(G0)
 def see(G, o, p_='p', w_='w'): D = G @ iG0; Dp = torch.einsum('tbij,nj->tnbi', D[:, :, :3, :3], o[p_]) + D[:, None, :, :3, 3]; p = (Dp * o[w_][None, :, :, None]).sum(2) - o['o']; return torch.stack([o['wh'][0] / 2 + p @ o['r'] * o['px'], o['wh'][1] / 2 - p @ o['u'] * o['px']], -1)
 for o in obs:                                                              # the hand and the arm are few points, the head a thousand: every bone weighs by the root of its points
     own = o['w'].argmax(1); cnt = torch.bincount(own, minlength=nb).float().clamp_min(1); o['b'] = (1 / cnt.sqrt())[own] * torch.tensor([2.2 if 'Hand' in bones[i] else 1.6 if 'Arm' in bones[i] else 1. for i in own]); o['own'] = own; o['mine'] = {s: torch.nonzero(own == ix[s + 'Hand'])[:, 0] for s in ('left', 'right')}
+HINT = os.path.splitext(a[0])[0] + '.turns.json'; HINT = json.load(open(HINT)) if os.path.exists(HINT) else {}; TURN = {}
+for b_, K_ in HINT.items():                                               # which way hips, chest or head look, said by whoever looked at the film: {"hips": [[36, -40], [60, -50]]}, frame at 30 a second, degrees, 0 to the front, plus to her left. A film's side camera paints a turned trunk opener than its front camera does, and no pose is both
+    f_, d_ = np.array(K_, float).T; t_ = np.arange(T) / fps * 30; TURN[dict(chest='upperChest').get(b_, b_)] = (torch.tensor(np.interp(t_, f_, d_), dtype=torch.float32), torch.tensor(((t_ >= f_[0] - .7) & (t_ <= f_[-1] + .7)).astype(np.float32)))
+def told(G):
+    e = 0.
+    for b_, (d, w) in TURN.items(): D = G[:, ix[b_], :3, :3] @ torch.tensor(np.linalg.inv(P['rest'][ix[b_]][:3, :3]), dtype=torch.float32); e = e + (((torch.rad2deg(torch.atan2(D[:, 1, 0], D[:, 0, 0])) - d) / 6) ** 2 * w).sum() * 6 / T
+    return e
 def loss(hard=0.):
     G = fk(X); e = 0.
     for o in obs: d = (see(G, o) - o['q']).norm(dim=-1) / o['px'] * 1000 / 7.; h = torch.where(d < 1, .5 * d * d, d - .5); h = h / (1 + hard * h / 4); e = e + (h * o['c'] * o['b']).sum() / T / len(obs)      # later on, a point far off is a point the tracker lost, and says little
@@ -83,11 +92,14 @@ def loss(hard=0.):
     for o in obs:
         for s, (q, c) in o.get('hands', {}).items(): p = middle(G, s) - o['o']; d = torch.relu((torch.stack([o['wh'][0] / 2 + p @ o['r'] * o['px'], o['wh'][1] / 2 - p @ o['u'] * o['px']], -1) - q).norm(dim=-1) / o['px'] * 1000 - 10) / 8.; w_ = c * (1.15 - o['c'][:, o['mine'][s]].mean(1)) if len(o['mine'][s]) > 3 else c; w_ = w_ * (1 - o['prop']['sure'] * ((q - o['prop']['c']).norm(dim=1) / o['px'] > .19).float()) if PROP == s else w_; e = e + (torch.where(d < 1, .5 * d * d, d - .5) * w_).sum() * 14 / T / len(obs)      # the middle of a patch of skin is not quite the middle of the hand; sure points know better; and a patch further from the held thing's plate than its handle is long is not the hand that holds it
     if PROP: e = e + prop_loss(G)
+    if TURN: e = e + told(G)
     p = 0.
     for n, k, sg, ac in VAR:
         x = X[n]; j = (((x[2:] - 2 * x[1:-1] + x[:-2]) / ac) ** 2).sum(1); p = p + .02 * ((x / sg) ** 2).sum() / T + .12 * (torch.where(j < 9, j, 6 * (j + 1e-9).sqrt() - 9) if PROP else j).sum() / T + 2. * ((x[0] / 2) ** 2).sum() / 10
         if back: p = p + 2. * ((x[-1] / 2) ** 2).sum() / 10
     for s in ('left', 'right'): p = p + .02 * (G[:, ix[s + 'LowerArm'], 2, 3] * 1000).sum() / T      # an elbow hidden in a sleeve hangs: of all the ways a hand can be where it is seen, the lowest elbow
+    for s in ('left', 'right'):                                              # no leg is longer than it is, no foot goes through the floor: in a jump a skirt hides both feet, and what the hips do says where they are
+        f_, h_ = G[:, ix[s + 'Foot'], :3, 3], G[:, ix[s + 'UpperLeg'], :3, 3]; p = p + ((torch.relu((f_ - h_).norm(dim=1) - LEG[s]) * 1000 / 4) ** 2).sum() / T * .5 + ((torch.relu(float(G0[ix[s + 'Foot']][2, 3]) - .004 - f_[:, 2]) * 1000 / 5) ** 2).sum() / T * .5
     for s in ('left', 'right'): f = flex0[s] + X[s + 'Elbow'][:, 0]; p = p + (torch.relu(6 - f) ** 2 + torch.relu(f - 148) ** 2).sum() / T * .02
     return e + p, e, G
 def run(N, h0, h1, k=1.):

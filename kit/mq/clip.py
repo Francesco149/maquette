@@ -799,6 +799,6 @@ if __name__ == '__main__':
     for name, c in CLIPS.items():
         if want and name not in want: continue
         meshes_out(True); solve_pass(c, conf); data = []; bake(c, conf, True, data); None if DRAFT else bake(c, conf, False); meshes_out(False)
-        json.dump({name: dict(frames=c.frames, loop=c.loop, fps=c.fps, travel=list(c.travel), contacts=c.contacts, marks=[m for d in data for m in d.pop('marks')], held=list(c.held), data=data)}, open(f'{WS}/out/anim/{name}.json', 'w'))
+        json.dump({name: dict(frames=c.frames, loop=c.loop, fps=c.fps, travel=list(c.travel), contacts=c.contacts, marks=[m for d in data for m in d.pop('marks')], held=list(c.held), **(dict(when=[round(c.take.when(f), 2) for f in range(c.frames + 1)]) if c.take and c.take.tm is not None else {}), data=data)}, open(f'{WS}/out/anim/{name}.json', 'w'))
         deform(True); bpy.ops.wm.save_as_mainfile(filepath=f'{WS}/out/anim/{name}.blend', copy=True); deform(False)
         print(f'BAKED {name}: {c.frames} frames, arm fixes up to {max([max(d["fix"].values()) for d in data] + [0]):.0f} deg')

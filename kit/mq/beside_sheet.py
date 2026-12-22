@@ -6,6 +6,7 @@
 import sys, os, json, numpy as np, cv2
 from PIL import Image, ImageDraw, ImageFont
 mode, WS, clip, film, *A = sys.argv[1:]; D = f'{WS}/out/film'; J = json.load(open(f'{D}/{film}.cams.json' if os.path.exists(f'{D}/{film}.cams.json') else f'{D}/cams.json')); Z = np.load(f'{D}/{film}.fit.npz'); fps = float(Z['fps']); T = len(Z['G']); n = round((T - 1) / fps * 30); what = next((a for a in A if not a[0].isdigit()), 'body'); spec = next((a for a in A if a[0].isdigit()), None)
+AN = f'{WS}/out/anim/{clip}.json'; WHEN = json.load(open(AN))[clip].get('when') if os.path.exists(AN) else None; when = lambda f: WHEN[min(f, len(WHEN) - 1)] if WHEN else f; n = len(WHEN) - 1 if WHEN else n      # a clip with a time of its own: which frame of the film each of its frames is
 hand = what in ('handL', 'handR'); face = [v['name'] for v in J['views'] if v.get('face')]; body = [v['name'] for v in J['views'] if not v.get('face')]; views = face or body[:1] if what == 'face' else body
 k = {'body': 10, 'face': 10}.get(what, 12); size = {'body': 560, 'face': 420}.get(what, 300); wide = .30 if what == 'face' else .13
 if spec is None: F = [round(i * n / (k - 1)) for i in range(k)]
@@ -22,7 +23,7 @@ rows, off = [], []
 for v in [q for q in J['views'] if q['name'] in views]:
     nm = v['name']; x0, y0 = v['box'][:2]; W, H = v['size']; top, low = [], []
     for f in F:
-        t = min(len(V) - 1, round(f / 30 * fps)); im = V[t][y0:y0 + H, x0:x0 + W]; me = Image.open(f'{D}/beside/{nm}_{f:04d}.png').convert('RGB')
+        t = min(len(V) - 1, round(when(f) / 30 * fps)); im = V[t][y0:y0 + H, x0:x0 + W]; me = Image.open(f'{D}/beside/{nm}_{f:04d}.png').convert('RGB')
         if what == 'body': a = Image.fromarray(im).resize(me.size, Image.LANCZOS)
         else:
             c = np.array(R[nm][str(f)][:2]); h = Z[f'hand_{nm}_{"left" if what == "handL" else "right"}'][t] if hand and f'hand_{nm}_left' in Z else None

@@ -78,7 +78,7 @@ def warp(K):
 class Take:
     """A library clip on a time of its own: at(t) is its pose at frame t of the clip it plays in."""
     def __init__(s, path, frames=None, speed=1., amount=1., mirror=False, start=0., end=None, time=None):
-        J = json.load(gzip.open(path, 'rt')); s.name, s.loop, s.src = J['name'], J['loop'], path; s.own = bool(J.get('own')); s.face = {k: np.array(v, float) for k, v in J.get('face', {}).items()}; T = {k: np.array([r if r is not None else 0. for r in v], float) if v[0] is not None and not isinstance(v[0], list) else np.array([r for r in v], float) if v[0] is not None else None for k, v in J['tracks'].items()}; n0 = J['frames']; s.ankle = J['ankle']; s.arm = J['arm']; s.a = int(start); s.mirror = bool(mirror); s.cloth = {k: np.array(v, float) for k, v in J.get('cloth', {}).items()}; s.sure = {k: np.array(v, float) for k, v in J.get('sure', {}).items()}
+        J = json.load(gzip.open(path, 'rt')); s.name, s.loop, s.src = J['name'], J['loop'] and not time, path; s.own = bool(J.get('own')); s.face = {k: np.array(v, float) for k, v in J.get('face', {}).items()}; T = {k: np.array([r if r is not None else 0. for r in v], float) if v[0] is not None and not isinstance(v[0], list) else np.array([r for r in v], float) if v[0] is not None else None for k, v in J['tracks'].items()}; n0 = J['frames']; s.ankle = J['ankle']; s.arm = J['arm']; s.a = int(start); s.mirror = bool(mirror); s.cloth = {k: np.array(v, float) for k, v in J.get('cloth', {}).items()}; s.sure = {k: np.array(v, float) for k, v in J.get('sure', {}).items()}
         for x, y in [J['at']] if 'at' in J else []:                          # a film of her begins where she stood, not at the middle of the floor
             for k in ('p', 'footL', 'footR'): T[k] = T[k].copy(); T[k][:, :2] += (x, y)
         if s.loop: T = {k: None if v is None else v[:-1] for k, v in T.items()}      # the last frame is the first again
@@ -94,7 +94,6 @@ class Take:
         s.cloth, s.sure = ({k: v[:-1] if s.loop else v[a:b] for k, v in q.items()} for q in (s.cloth, s.sure))
         s.tm = None
         if time:                                                         # its own time laid out anew: [(frame here, frame there), ...]
-            if s.loop: raise TypeError('time= is for a one-shot')
             s.tm = warp(time); f = np.clip(s.tm - a, 0, s.n - 1.); at = lambda v: np.stack([np.interp(f, np.arange(len(v)), x) for x in v.reshape(len(v), -1).T], 1).reshape(len(f), *v.shape[1:])
             T = {k: None if v is None else at(v) for k, v in T.items()}; s.down = {k: at(v.astype(float)) > .5 for k, v in s.down.items()}; s.face = {k: at(v) for k, v in s.face.items()}; s.cloth = {k: at(v) for k, v in s.cloth.items()}; s.sure = {k: at(v) for k, v in s.sure.items()}; s.n = len(f)
         s.T = T                                                          # corners rounded, as our own keys are: a hand made clip shuts a fist in one frame
