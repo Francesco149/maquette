@@ -237,51 +237,31 @@ def side(d, l, d0, r):
     n = d / l[:, None]; n0 = d0 / (np.linalg.norm(d0, axis=1, keepdims=True) + 1e-12); h = np.einsum('ij,ij->i', d, n0); over = h < 0; g = np.where(over[:, None], n0 * (r - h)[:, None], n * (r - l)[:, None]); return g, np.linalg.norm(g, axis=1) + 1e-12
 
 class Hand:
-    """Her arm and hand as cloth meets them: every bone of palm, thumb and fingers a capsule as thick as the skin on it (as thick as the wrist, a hand came out through the front of its own sleeve, thumb first), and the
-    lines through them, from the upper arm to each fingertip, by which a wall that has got to the wrong side of the arm is told and led back."""
-    FAR = .06; EVERY = 3; STEP = .002; NEAR = .016; SPREAD = .05                          # how near the hand cloth is looked at; steps between two looks; how fast a wall is led back; how much of it round the crossing (body heights)
-    def __init__(s, bi, bt, skin, sd, arm, C, F):
-        """bi: bone -> number; bt: bone -> (head, tail) at rest; skin: [(points, the bone each follows most)]; arm: its two capsules; C, F: the cloth and its faces"""
-        s.V = C.X; pin = set(int(p) for p in C.pins); hem = np.array(sorted({i for l in loops_of(F) for i in l if i not in pin}), int); c = C.X[C.F].mean(1); d = np.linalg.norm(c[:, None] - C.X[hem][None], axis=2) if len(hem) else np.full((len(c), 1), 9.); s.hem, s.dh = hem[d.argmin(1)] if len(hem) else d.argmin(1), d.min(1)      # each face's nearest point on the open edge
-        F = [[b for b in (sd + f + g for g in (('Metacarpal', 'Proximal', 'Distal') if f == 'Thumb' else ('Proximal', 'Intermediate', 'Distal'))) if b in bi] for f in ('Middle', 'Index', 'Ring', 'Little', 'Thumb')]; F = [f for f in F if f]; ha = sd + 'Hand'; w = bt[ha][0]; C = []; s.lines = []
+    """Her hand as cloth meets it: every bone of palm, thumb and fingers a capsule as thick as the skin on it, the forearm with them. (One capsule from the wrist to the middle finger, as thick as the wrist: the thumb came out through the front of its own sleeve.)"""
+    FAR = .06; EVERY = 3; NEAR = .016                                       # how near the hand cloth is looked at; steps between two looks; how far beyond contact counts until the next (body heights)
+    def __init__(s, bi, bt, skin, sd, arm):
+        """bi: bone -> number; bt: bone -> (head, tail) at rest; skin: [(points, the bone each follows most)]; arm: its two capsules"""
+        F = [[b for b in (sd + f + g for g in (('Metacarpal', 'Proximal', 'Distal') if f == 'Thumb' else ('Proximal', 'Intermediate', 'Distal'))) if b in bi] for f in ('Middle', 'Index', 'Ring', 'Little', 'Thumb')]; F = [f for f in F if f]; ha = sd + 'Hand'; w = bt[ha][0]; C = []
         X = {}; [X.setdefault(b, []).append(p) for V, who in skin for p, b in zip(V, who) if b.startswith(sd)]; X = {b: np.array(v) for b, v in X.items()}
         def off(P, a, b): t = np.clip((P - a) @ (b - a) / ((b - a) @ (b - a)), 0, 1); return np.linalg.norm(P - a - t[:, None] * (b - a), axis=1)
         palm = [bt[f[0]][0] for f in F] or [bt[ha][1]]; own = np.array([off(X[ha], w, e) for e in palm]) if ha in X else None
         for k, e in enumerate(palm):
-            line = [len(C)]; d = own[k][own.argmin(0) == k] if own is not None else []; C.append((bi[ha], w, bi[ha], e, float(np.clip(np.percentile(d, 75), .25 * arm[1][5], arm[1][5])) if len(d) > 3 else arm[1][5] * .7))
-            for b in F[k] if F else []: a, e = bt[b]; d = off(X[b], a, e) if b in X else []; line.append(len(C)); C.append((bi[b], a, bi[b], e, float(np.clip(np.percentile(d, 75), .1 * arm[1][5], arm[1][5])) if len(d) > 3 else arm[1][5] * .3))
-            s.lines.append(line)
-        (u, a0, _, el, ra, _), (f, _, _, wr, rb, rc) = arm; C += [(f, el, f, wr, rc), (u, a0 + (el - a0) * .4, u, el, ra)]; s.n = len(C) - 1; s.b, s.r = np.array([c[0] for c in C]), np.array([c[4] for c in C]); s.p, s.q = np.array([c[1] for c in C]), np.array([c[3] for c in C]); s.lines = [[s.n, s.n - 1] + l for l in s.lines]
+            d = own[k][own.argmin(0) == k] if own is not None else []; C.append((bi[ha], w, bi[ha], e, float(np.clip(np.percentile(d, 75), .25 * arm[1][5], arm[1][5])) if len(d) > 3 else arm[1][5] * .7))
+            for b in F[k] if F else []: a, e = bt[b]; d = off(X[b], a, e) if b in X else []; C.append((bi[b], a, bi[b], e, float(np.clip(np.percentile(d, 75), .1 * arm[1][5], arm[1][5])) if len(d) > 3 else arm[1][5] * .3))
+        _, (f, el, _, wr, _, rc) = arm; C.append((f, el, f, wr, rc)); s.n = len(C); s.b, s.r = np.array([c[0] for c in C]), np.array([c[4] for c in C]); s.p, s.q = np.array([c[1] for c in C]), np.array([c[3] for c in C])
     def ends(s, M): M = M[..., s.b, :, :]; return [np.einsum('...kij,kj->...ki', M[..., :3], x) + M[..., 3] for x in (s.p, s.q)]
     def look(s, F, P, A, B, pad):
         """What is near which bone of the hand, points and the middles of faces: only that is tried until the next look."""
-        A, B = A[:s.n], B[:s.n]; lo, hi = np.minimum(A, B).min(0) - s.FAR, np.maximum(A, B).max(0) + s.FAR; near = ((P > lo) & (P < hi)).all(1); v = np.flatnonzero(near); f = np.flatnonzero(near[F].any(1)); s.F = F[f]; s.v = v; X = np.vstack([P[v], P[s.F].mean(1)])
-        ab = B - A; l2 = (ab * ab).sum(1); t = np.clip((X @ ab.T - (A * ab).sum(1)) / l2, 0, 1).T; d = X[None] - A[:, None] - t[..., None] * ab[:, None]; s.k, s.i = np.nonzero((d * d).sum(2) < (s.r[:s.n, None] + pad + s.NEAR) ** 2)
-    def push(s, P, was, A, B, A0, B0, pad, lost):
+        lo, hi = np.minimum(A, B).min(0) - s.FAR, np.maximum(A, B).max(0) + s.FAR; near = ((P > lo) & (P < hi)).all(1); v = np.flatnonzero(near); f = np.flatnonzero(near[F].any(1)); s.F = F[f]; s.v = v; X = np.vstack([P[v], P[s.F].mean(1)])
+        ab = B - A; l2 = (ab * ab).sum(1); t = np.clip((X @ ab.T - (A * ab).sum(1)) / l2, 0, 1).T; d = X[None] - A[:, None] - t[..., None] * ab[:, None]; s.k, s.i = np.nonzero((d * d).sum(2) < (s.r[:, None] + pad + s.NEAR) ** 2)
+    def push(s, P, was, A, B, A0, B0, pad):
         """Out of the hand, faces too (a finger is thinner than the cloth's threads are apart), to the side they were on a step ago. -> (points, how far each, which capsule's motion it feels, where on it)"""
         if not len(s.k): return None
         k, i, nv = s.k, s.i, len(s.v); X = np.vstack([P[s.v], (P[s.F[:, 0]] + P[s.F[:, 1]] + P[s.F[:, 2]] + P[s.F[:, 3]]) / 4]); a = A[k]; ab = B[k] - a; d = X[i] - a; t = np.clip((d * ab).sum(1) / (ab * ab).sum(1), 0, 1); d -= t[:, None] * ab; l = np.sqrt((d * d).sum(1)) + 1e-12; r = s.r[k] + pad; m = np.flatnonzero(l < r)
         if not len(m): return None
-        no = np.r_[lost[s.v], lost[s.F].any(1)]; m = m[~no[i[m]]]; k, i, t = k[m], i[m], t[m]; a = A0[k]; f = s.F[i[i >= nv] - nv]; Y = np.empty((len(m), 3)); Y[i < nv] = was[s.v[i[i < nv]]]; Y[i >= nv] = was[f].mean(1); g, w = side(d[m], l[m], Y - a - t[:, None] * (B0[k] - a), r[m])
+        k, i, t = k[m], i[m], t[m]; a = A0[k]; f = s.F[i[i >= nv] - nv]; Y = np.empty((len(m), 3)); Y[i < nv] = was[s.v[i[i < nv]]]; Y[i >= nv] = was[f].mean(1); g, w = side(d[m], l[m], Y - a - t[:, None] * (B0[k] - a), r[m])
         b = i >= nv; at = np.r_[s.v[i[~b]], f.T.ravel()]; j = np.r_[np.flatnonzero(~b), np.tile(np.flatnonzero(b), 4)]; n = len(P); W = np.bincount(at, w[j], n); q = np.flatnonzero(W > 0); D = np.stack([np.bincount(at, g[j, c] * w[j], n)[q] for c in range(3)], 1) / W[q, None]; K = np.zeros(n, int); T = np.zeros(n); K[at] = k[j]; T[at] = t[j]
         return q, D, K[q], T[q]
-    def astray(s, P, F, A, B):
-        """Where a line through her arm goes through the cloth. Down a line from the shoulder she is inside; the wall by which it leaves lies on the wrong side of her from there on. It is led the shorter way: across her arm until its
-        open edge has passed (she is out by the opening then), or outward until it has passed her fingertips. One she enters from outside, the hand being out by the opening, is led off the same way. An arm that left by the opening crosses nothing. -> [(points, way)]"""
-        a, b, c = P[F[:, 0]], P[F[:, 1]], P[F[:, 2]]; d_ = P[F[:, 3]]; lo, hi = np.minimum(np.minimum(a, b), np.minimum(c, d_)), np.maximum(np.maximum(a, b), np.maximum(c, d_)); k, f = np.nonzero(((np.minimum(A, B)[:, None] <= hi) & (np.maximum(A, B)[:, None] >= lo)).all(2))
-        if not len(k): return []
-        k, f = np.r_[k, k], np.r_[f, f]; h = len(f) // 2; o = a[f]; e1 = np.vstack([b[f[:h]], c[f[h:]]]) - o; e2 = np.vstack([c[f[:h]], d_[f[h:]]]) - o; D = B[k] - A[k]; x = np.cross(D, e2); det = (e1 * x).sum(1); det = np.where(np.abs(det) < 1e-15, 1e-15, det); w = A[k] - o; u = (w * x).sum(1) / det; y = np.cross(w, e1); v = (D * y).sum(1) / det; t = (e2 * y).sum(1) / det; ok = (u >= 0) & (v >= 0) & (u + v <= 1) & (t >= 0) & (t <= 1)
-        if not ok.any(): return []
-        n = nrm(np.cross(e1, e2))[ok]; way = np.sign((n * D[ok]).sum(1)); at = {}; [at.setdefault(int(k_), []).append((float(t_), int(f_), w_, n_)) for k_, t_, f_, w_, n_ in zip(k[ok], t[ok], f[ok], way, n)]; out = {}
-        for l in s.lines:
-            bad = False; Z = [(i, *z) for i, j in enumerate(l) for z in sorted(at.get(j, ()), key=lambda z: z[0])]; X = [A[l[i]] + t_ * (B[l[i]] - A[l[i]]) for i, t_, *_ in Z]
-            for z, ((i, _, f_, w_, n_), x) in enumerate(zip(Z, X)):
-                fold = w_ < 0 and bad; g = n_ if w_ > 0 or bad else -n_; bad = w_ > 0; back = next((X[y] for y in range(z + 1, len(Z)) if bad and Z[y][3] < 0), None); far = 0. if fold else (back - x) @ g if back is not None else ((B[l[i:]] - x) @ g).max()      # out and in again: a fold lies across her arm, and goes back over it
-                if not fold and s.dh[f_] < far: h = x - P[s.hem[f_]]; g = h / max(np.linalg.norm(h), 1e-9); far = s.dh[f_]
-                if f_ not in out or far < out[f_][1]: out[f_] = (g, far)
-        r = []; V = s.V
-        for f_, (n_, _) in out.items(): d = np.linalg.norm(V - V[F[f_]].mean(0), axis=1); q = np.flatnonzero(d < s.SPREAD); r.append((q, n_ * (1 - sm((d[q] - .012) / (s.SPREAD - .012)))[:, None]))
-        return r
 
 def L_imp(V, F, pins):
     """How much each point counts when bones are fitted: the open edge and the cloth just behind it most."""
@@ -364,7 +344,7 @@ class Sleeves:
         bt = {b.name: (np.array(b.head_local), np.array(b.tail_local)) for b in B}; skin = []
         for nm, c in cls.items():
             if c == 'skin' and nm in objs: o = objs[nm]; gi = {g.index: g.name for g in o.vertex_groups}; skin.append((np.array([v.co for v in o.data.vertices]), [gi[max(v.groups, key=lambda x: x.weight).group] if v.groups else '' for v in o.data.vertices]))
-        for L in s.sl: L['hand'] = Hand(s.bi, bt, skin, L['sd'], L['caps'][:2], L['C'], L['F'])
+        for L in s.sl: L['hand'] = Hand(s.bi, bt, skin, L['sd'], L['caps'][:2])
         s.tr = []                                                      # the trunk: points spread over the robe, the sash and the skirt, skinned once a frame
         for nm, c in cls.items():
             o = objs.get(nm)
@@ -429,7 +409,7 @@ class Sleeves:
             if led: guide.begin(L, when[f], M, T1['P'])
             for k in range(sub):
                 x = (k + 1) / sub; xp = k / sub; N = C.normal(P) if k % 3 == 0 else N; rel = V - go; V = V - rel * min(1., cf['drag'] * air * h) - N * (np.einsum('ij,ij->i', rel, N) * min(1., cf['air'] * air * h))[:, None]; V[:, 2] -= cf['grav'] * h      # air: it moves with her
-                was = P.copy(); old = P.copy(); P = P + V * h * w; P[pins] = p0 + (p1 - p0) * x; C.pull(P, cf, h)
+                was, old = P, P.copy(); P = P + V * h * w; P[pins] = p0 + (p1 - p0) * x; C.pull(P, cf, h)
                 if led:                                                   # led, hardly thrown. What lies on the arm is the arm's: in a film her elbow is not quite where hers is, and a sleeve drawn slimmer would be pulled through it. What hangs is the film's
                     q = guide.pull(P) * w                                     # along the arm and round it the film leads even what lies on it (how far a sleeve slides back, which side it covers); into the arm, never
                     for (_, _, _, _, ra, rb), (a0, b0), (a1, b1) in zip(L['caps'], c0, c1):
@@ -442,22 +422,23 @@ class Sleeves:
                     i_ = 0 if nt == 'up' else 1; A, B_ = c0[i_][0] + (c1[i_][0] - c0[i_][0]) * x, c0[i_][1] + (c1[i_][1] - c0[i_][1]) * x; ax = nrm(B_ - A); q = L['top' + nt]; back = u0 - cf['slip'] - (P[q] - A) @ ax; m = back > 0
                     if m.any(): P[q[m]] += ax * (np.minimum(back[m], .003) * wt[m])[:, None]
                 if len(L['cuff']) and cf['bare'] < 1 and up_ > .05:                     # a raised arm keeps its sleeve up to the wrist, as drawn: the cuff, where it lies on the forearm, slides back only `bare` of it
-                    A_, B2 = c0[1][0] + (c1[1][0] - c0[1][0]) * x, c0[1][1] + (c1[1][1] - c0[1][1]) * x; ab = B2 - A_; ln = np.linalg.norm(ab); ax_ = ab / max(ln, 1e-9); q = L['cuff']; u = (P[q] - A_) @ ax_; rad = np.linalg.norm(P[q] - A_ - u[:, None] * ax_, axis=1); on = (rad < L['caps'][1][5] + cf['pad'] + .03) & (u > -.03)
-                    short = (1 - cf['bare']) * ln - u; m = on & (short > 0)
-                    if m.any(): P[q[m]] += ax_ * np.minimum(short[m], .004)[:, None] * (.5 * up_ * (1. - .8 * (bd0 + (bd1 - bd0) * x)))
-                lost = np.zeros(C.n, bool); HA, HB = (a + (b - a) * x for a, b in zip(h0, h1))
-                if k % H.EVERY == 0: stray = H.astray(P, C.F, HA, HB); H.look(C.F, P, HA, HB, cf['pad'])
-                for q, g in stray: g = g * H.STEP * w[q]; P[q] += g; old[q] += g; lost[q[np.abs(g).sum(1) > .3 * H.STEP]] = True      # a wall on the wrong side of her arm: over it, not thrown
-                for (_, _, _, _, ra, rb), (a0, b0), (a1, b1) in [z for i, z in enumerate(zip(L['caps'], c0, c1)) if i != 2]:      # the arm inside it
-                    A, A0, D, D0 = a0 + (a1 - a0) * x, a0 + (a1 - a0) * xp, (b0 + (b1 - b0) * x), (b0 + (b1 - b0) * xp); ab = D - A; t = np.clip((P - A) @ ab / (ab @ ab), 0, 1); c = A + t[:, None] * ab; d = P - c; l = np.linalg.norm(d, axis=1) + 1e-12; r = ra + (rb - ra) * t + cf['pad']; m = (l < r) & free & ~lost      # (on its way back it may pass: pushed out of the arm on the side it has slipped to, it would never get there)
-                    if m.any(): g, dp = side(d[m], l[m], was[m] - A0 - t[m, None] * (D0 - A0), r[m]); n = g / dp[:, None]; dp = dp[:, None]; P[m] += g; cm = (c - (A0 + t[:, None] * (D0 - A0)))[m]; s.rub(P, old, m, n, dp, cm, cf['rub']); touch.append((np.flatnonzero(m), n, cm / h))
-                z = H.push(P, was, HA, HB, *(a + (b - a) * xp for a, b in zip(h0, h1)), cf['pad'], lost)
-                if z is not None: q, g, k_, t = z; g = g * w[q]; l = np.linalg.norm(g, axis=1, keepdims=True); n = g / np.maximum(l, 1e-12); cm = ((h1[0] - h0[0])[k_] * (1 - t)[:, None] + (h1[1] - h0[1])[k_] * t[:, None]) / sub; P[q] += g; s.rub(P, old, q, n, l, cm, cf['rub']); touch.append((q, n, cm / h))      # the hand
-                p, d = s.pen(P, T0, T1, x); dp = p + cf['pad'] + cf['gap'] * sm(np.einsum('ij,ij->i', N, d) * 2) - L['allow']; m = (dp > 0) & free; g = d * np.minimum(np.maximum(dp, 0), .004)[:, None]      # the robe, the sash, the skirt; the wall that looks away from them lies on the one that looks at them
-                for i_, n, _ in touch: g[i_] *= 1 - sm(np.einsum('ij,ij->i', d[i_], n) / -.3)[:, None]      # cloth between her arm and her body stays there, pressed: pushed off the robe all the same, that wall climbed over her arm and tore open on it
-                if m.any(): q = np.minimum(dp[m], .004)[:, None]; P[m] += g[m]; s.rub(P, old, m, d[m], q, go * h, cf['rub'] * .6); touch.append((np.flatnonzero(m), d[m], go))
+                    A_, B2 = c0[1][0] + (c1[1][0] - c0[1][0]) * x, c0[1][1] + (c1[1][1] - c0[1][1]) * x; ab = B2 - A_; ln = np.linalg.norm(ab); ax_ = ab / max(ln, 1e-9); q = L['cuff']; u = (P[q] - A_) @ ax_; rad = np.linalg.norm(P[q] - A_ - u[:, None] * ax_, axis=1); on = (rad < L['caps'][1][5] + cf['pad'] + .03 + .02 * (u < .35 * ln)) & (u > -.06)
+                    short = (1 - cf['bare']) * ln - u; pull = np.minimum(np.maximum(short, 0), .004) * (.5 * up_ * (1. - .8 * (bd0 + (bd1 - bd0) * x)))
+                    pull = np.maximum(pull, np.clip(.35 * ln - u, 0, .004) * min(1., 3 * up_)); m = on & (pull > 0)      # and never as far as the elbow: a bent one slides out of the opening
+                    if m.any(): P[q[m]] += ax_ * pull[m][:, None]
+                HA, HB = (a + (b - a) * x for a, b in zip(h0, h1))
+                if k % H.EVERY == 0: H.look(C.F, P, HA, HB, cf['pad'])
+                for i_, (_, _, _, _, ra, rb), (a0, b0), (a1, b1) in [(i, *z) for i, z in enumerate(zip(L['caps'], c0, c1)) if i != 2]:      # the arm inside it
+                    A, A0, D, D0 = a0 + (a1 - a0) * x, a0 + (a1 - a0) * xp, (b0 + (b1 - b0) * x), (b0 + (b1 - b0) * xp); ab = D - A; t = np.clip((P - A) @ ab / (ab @ ab), 0, 1); c = A + t[:, None] * ab; d = P - c; l = np.linalg.norm(d, axis=1) + 1e-12; r = ra + (rb - ra) * t + cf['pad']; m = (l < r) & free
+                    if m.any(): g, dp = side(d[m], l[m], was[m] - A0 - t[m, None] * (D0 - A0), r[m]); n = g / dp[:, None]; dp = dp[:, None]; P[m] += g; cm = (c - (A0 + t[:, None] * (D0 - A0)))[m]; s.rub(P, old, m, n, dp, cm, cf['rub']); touch.append((np.flatnonzero(m), n, cm / h, r[m] if i_ < 2 else None))      # (the crook is air: cloth pressed there gives way)
+                z = H.push(P, was, HA, HB, *(a + (b - a) * xp for a, b in zip(h0, h1)), cf['pad'])
+                if z is not None: q, g, k_, t = z; g = g * w[q]; l = np.linalg.norm(g, axis=1, keepdims=True); n = g / np.maximum(l, 1e-12); cm = ((h1[0] - h0[0])[k_] * (1 - t)[:, None] + (h1[1] - h0[1])[k_] * t[:, None]) / sub; P[q] += g; s.rub(P, old, q, n, l, cm, cf['rub']); touch.append((q, n, cm / h, H.r[k_] + cf['pad']))      # the hand
+                p, d = s.pen(P, T0, T1, x); dp = p + cf['pad'] + cf['gap'] * sm(np.einsum('ij,ij->i', N, d) * 2) - L['allow']; m = (dp > 0) & free; far = np.full(C.n, 9.)      # the robe, the sash, the skirt; the wall that looks away from them lies on the one that looks at them
+                for i_, n, _, r in [z for z in touch if z[3] is not None]: far[i_] = np.minimum(far[i_], steady.press(np.einsum('ij,ij->i', d[i_], n), r, .004, .2, .8, .95))
+                far[far > 8] = .004
+                if m.any(): q = np.minimum(dp, far)[m][:, None]; P[m] += d[m] * q; s.rub(P, old, m, d[m], np.minimum(q, .004), go * h, cf['rub'] * .6); touch.append((np.flatnonzero(m), d[m], go, None))
                 Vn = (P - old) / h; V = Vn
-                for i_, n, vc in touch: V[i_] -= n * np.maximum(0, np.einsum('ij,ij->i', V[i_] - vc, n))[:, None]      # what a contact pushed out does not fly off
+                for i_, n, vc, _ in touch: V[i_] -= n * np.maximum(0, np.einsum('ij,ij->i', V[i_] - vc, n))[:, None]      # what a contact pushed out does not fly off
                 sp = np.linalg.norm(V - go, axis=1, keepdims=True); V = go + (V - go) * np.minimum(1, cf['vmax'] / np.maximum(sp, 1e-9)); V[pins] = (p1 - p0) * fps
             p0, c0, b0_, h0 = p1, c1, b1_, h1; out[f] = P
         return out

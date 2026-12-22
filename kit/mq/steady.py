@@ -11,9 +11,15 @@ def sm(x): x = np.clip(x, 0, 1); return x * x * (3 - 2 * x)
 def nrm(v): return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
 dot = lambda a, b: np.einsum('...i,...i->...', a, b)
 
-PACE = .006; LOOSE = .12; SWEEPS = 70; TIE = .9; REACH = .022; MOST = .007; PITS = .06; FLIP = 50.; CROOKED = .045                 # how much a point may change its pace from frame to frame as seen from its arm (body heights), and the share of the arm's own change it may have on top; sweeps;
+PACE = .006; LOOSE = .12; SWEEPS = 70; TIE = .9; REACH = .022; MOST = .007; PITS = .06; FLIP = 50.; GIVE = .5, .4, 1.; CROOKED = .045                 # how much a point may change its pace from frame to frame as seen from its arm (body heights), and the share of the arm's own change it may have on top; sweeps;
 # a bone's tie to itself in the frames beside (against its cloth); the size of a bone for that; the furthest the fit is pushed off the cloth to clear a contact; how far from the armhole the
-# cloth is kept fair; degrees a bone may turn in a frame before it counts as having changed its mind
+# cloth is kept fair; degrees a bone may turn in a frame before it counts as having changed its mind;
+# how far into an arm (of its thickness) cloth may be pressed by the body behind it, from how straight behind on, and fully from where
+
+def press(dn, r, most, give, lo, hi):
+    """How far her clothes may push cloth that lies on a capsule of her arm (r: where it lies, dn: the push against the way out of the arm). Between an arm and the body there is less room than cloth and pads need: behind the arm it gives into it a little, beside that it stays
+    where it is. Pushed on regardless, that wall climbs over the arm and tears open on it."""
+    c = np.maximum(-dn, 1e-3); return np.maximum(give * r * np.clip((c - lo) / (hi - lo), 0, 1), most * (1 - sm(c / .3)))
 
 class Film:
     """One sleeve L of the Sleeves S over the frames Ms (trunks TR), a loop or not."""
@@ -22,7 +28,7 @@ class Film:
         s.L, s.C, s.cf = L, L['C'], S.cf; n = s.n = len(Ms); V = L['V']; C = s.C; i = np.arange(n); s.pv, s.nx = ((i - 1) % n, (i + 1) % n) if loop else (np.maximum(i - 1, 0), np.minimum(i + 1, n - 1)); s.loop = loop
         s.mid = np.ones(n) if loop else ((i > 0) & (i < n - 1)) * 1.                    # a clip's first and last frame have one neighbour: nothing to compare
         s.at = S.above(L, Ms).transpose(1, 0, 2); s.free = (C.w > 0)[:, None, None] * 1.; s.allow = L['allow'][:, None]
-        turn = lambda b, p: np.einsum('fij,j->fi', Ms[:, b, :, :3], p) + Ms[:, b, :, 3]; s.caps = [(turn(b, p), turn(c, q), ra, rb) for i, (b, p, c, q, ra, rb) in enumerate(L['caps']) if i != 2]; s.H = L['hand']; s.HA, s.HB = (x[:, :s.H.n].transpose(1, 0, 2) for x in s.H.ends(Ms)); s.ways = None      # upper arm, forearm, the crook of the elbow; the hand by itself, bone by bone
+        turn = lambda b, p: np.einsum('fij,j->fi', Ms[:, b, :, :3], p) + Ms[:, b, :, 3]; s.caps = [(turn(b, p), turn(c, q), ra, rb) for i, (b, p, c, q, ra, rb) in enumerate(L['caps']) if i != 2]; s.H = L['hand']; s.HA, s.HB = (x.transpose(1, 0, 2) for x in s.H.ends(Ms)); s.ways = None      # upper arm, forearm, the crook of the elbow; the hand by itself, bone by bone
         s.pin = np.array([S.pinned(L, M) for M in Ms]).transpose(1, 0, 2); q, _, _, far = L['by']; s.byq, s.byt, s.far = q, np.array([S.by(L, M) for M in Ms]).transpose(1, 0, 2), far[:, None]
         z = max(len(t['R']) for t in TR); R = np.zeros((n, z) + TR[0]['R'].shape[1:]); c = np.zeros((n, z, 2)); s.nz = np.array([len(t['R']) for t in TR]); s.z0 = np.array([t['z0'] for t in TR]); s.dz = S.DZ
         for f, t in enumerate(TR): R[f, :s.nz[f]] = t['R']; c[f, :s.nz[f]] = t['c']
@@ -70,11 +76,12 @@ class Film:
         """Off the arm, the hand and her clothes; on the side of the arm it belongs to. Every push is felt in the frames beside. -> how deep a point still sat in her clothes"""
         N = s.normal(P); on = []
         for k, (a, b, ra, rb) in enumerate(s.caps):
-            ab = b - a; t = np.clip(dot(P - a, ab) / dot(ab, ab), 0, 1); d = P - a - t[..., None] * ab; l = np.linalg.norm(d, axis=-1) + 1e-12; r = ra + (rb - ra) * t + s.cf['pad']; m = np.nonzero(l < r); d, l, r = d[m], l[m], r[m]; g, w = s.out(d, l, r, s.ways[k][m] if s.ways else None); P[m] += g * s.free[m[0], 0]; on.append((m, g / w[:, None]))
+            ab = b - a; t = np.clip(dot(P - a, ab) / dot(ab, ab), 0, 1); d = P - a - t[..., None] * ab; l = np.linalg.norm(d, axis=-1) + 1e-12; r = ra + (rb - ra) * t + s.cf['pad']; m = np.nonzero(l < r); d, l, r = d[m], l[m], r[m]; g, w = s.out(d, l, r, s.ways[k][m] if s.ways else None); P[m] += g * s.free[m[0], 0]; k < 2 and on.append((m, g / w[:, None], r))
         if s.ways: s.look(P) if s.tick % 24 == 0 else None; s.tick += 1; s.hand(P, on)
-        p, d = s.pen(P); dp = p + s.cf['pad'] + s.cf['gap'] * sm(dot(N, d) * 2) - s.allow; g = d * np.clip(dp, 0, most)[..., None]
-        for m, n in on: g[m] *= 1 - sm(dot(d[m], n) / -.3)[:, None]                # what her arm presses to her body stays between them (as in Sleeves.fall)
-        P += g * s.free; P[s.L['pins']] = s.pin
+        p, d = s.pen(P); dp = p + s.cf['pad'] + s.cf['gap'] * sm(dot(N, d) * 2) - s.allow; far = np.full(dp.shape, 9.)
+        for m, n, r in on: far[m] = np.minimum(far[m], press(dot(d[m], n), r, most, *GIVE))
+        far[far > 8] = most
+        P += d * np.clip(dp, 0, far)[..., None] * s.free; P[s.L['pins']] = s.pin
         return float(np.maximum(0, p - s.allow)[(s.C.w > 0) & ((s.C.along > PITS) | (len(s.C.pins) == 0))].max(initial=0.))      # (in the armpit there is never room, and nobody looks)
 
     @staticmethod
@@ -101,7 +108,7 @@ class Film:
         if not len(k): return
         nv, n, fr = len(i), len(P), P.shape[1]; Q = P.reshape(-1, 3); v = i * fr + f[:nv]; F = F * fr + f[nv:, None]; X = np.concatenate([Q[v], (Q[F[:, 0]] + Q[F[:, 1]] + Q[F[:, 2]] + Q[F[:, 3]]) / 4]); d = X - a; t = np.clip(dot(d, ab) / l2, 0, 1); d -= t[:, None] * ab; l = np.sqrt(dot(d, d)) + 1e-12; r = s.H.r[k] + s.cf['pad']; m = np.flatnonzero(l < r)
         if not len(m): return
-        g, w = s.out(d[m], l[m], r[m], n0[m]); b = m >= nv; at = np.r_[v[m[~b]], F[m[b] - nv].T.ravel()]; j = np.r_[np.flatnonzero(~b), np.tile(np.flatnonzero(b), 4)]; W = np.bincount(at, w[j], n * fr); q = np.flatnonzero(W > 0); g = np.stack([np.bincount(at, g[j, c] * w[j], n * fr)[q] for c in range(3)], 1) / W[q, None]; m = (q // fr, q % fr); P[m] += g * s.free[m[0], 0]; on.append((m, nrm(g)))
+        g, w = s.out(d[m], l[m], r[m], n0[m]); m0 = m; b = m >= nv; at = np.r_[v[m[~b]], F[m[b] - nv].T.ravel()]; j = np.r_[np.flatnonzero(~b), np.tile(np.flatnonzero(b), 4)]; W = np.bincount(at, w[j], n * fr); q = np.flatnonzero(W > 0); g = np.stack([np.bincount(at, g[j, c] * w[j], n * fr)[q] for c in range(3)], 1) / W[q, None]; m = (q // fr, q % fr); P[m] += g * s.free[m[0], 0]; rr = np.zeros(n * fr); rr[at] = r[m0][j]; on.append((m, nrm(g), rr[q]))
 
     def fair(s, P, k=.6):
         """Cloth crushed past what cloth does (a face turned over against its neighbours: its lining would show) is drawn toward the points round it; so is, always, the cloth right by the armhole: a sleeve
