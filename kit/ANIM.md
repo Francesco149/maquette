@@ -30,7 +30,7 @@ def soft(c, s, k=1.):                                   # s: 'L' or 'R', it is c
 | `lag(c, s, a, b, frames)` | this side later (or sooner) than the other: two arms never move as one |
 | `sleeve(c, s, bare=.15, reach=.25, take=1)` | how much of a raised forearm shows, how far the sleeve grows with it, another fall of the same cloth |
 
-The table's score is outline, place, bare forearm, wrist and cloth faults added up. It cannot see a melted fist or a dead pose: **the sheet decides, the table only says where to look first.** Left and right are chosen apart.
+The table's score is outline, place, bare forearm, wrist and cloth faults added up. It cannot see a melted fist or a dead pose: **the sheet decides, the table only says where to look first.** It hardly sees which way an open hand points. Cloth is chance: two rows less than 3 apart are level; one that is good in several rows is better than one that was lucky once. Left and right are chosen apart.
 
 **Budget for a clip that has a film: an hour, about 25 calls, two `vary`, two full bakes.** Stop when the checks pass, you have watched it once and the sheet's top row reads like the film's at every beat. Stop too when a second `vary` gains less than a tenth: what is left goes into `NOTES.md`. A fault nobody can see is no fault: no hunting inside sleeves or pleats, between frames, or for weights.
 Every call re-reads your whole context: one look per question, one sheet per look, no re-reading of guides, no long files. Do not build tools; if one is missing, say so in `NOTES.md`. Every command, its pictures and your source at that moment are kept by themselves (`./mq.sh journal`; `journal restore ID DIR` brings a state back): no copies of your own.
@@ -39,7 +39,7 @@ Every call re-reads your whole context: one look per question, one sheet per loo
 
 | Command | What |
 |---|---|
-| `./mq.sh vary CLIP [FILE] [NAMES] [--draft] [--at L:20,50 R:18] [--view side] [--rounds 1]` | above. `--draft`: no cloth, no checks, for hands and fingers. -> `out/look_vary_CLIP.jpg` |
+| `./mq.sh vary CLIP [FILE] [NAMES] [--draft] [--at L:20,50 R:18] [--view side] [--rounds 1]` | above. NAMES: only these, and sums: `tuck*1.4+cuff soft+cuff`. `--draft`: no cloth, no checks, for hands and fingers. -> `out/look_vary_CLIP.jpg` |
 | `./mq.sh anim CLIP --draft` | 1 to 3 minutes: body, hands, face and hair, wide sleeves stiff, no checks. Look with `beside`, `hand`, `eye` |
 | `./mq.sh anim CLIP [--fast]` | with its cloth and every check: FAIL lines with frames. A sleeve with a fault is taken again by itself, up to five times. Without `--fast` the pictures too: `out/look_anim_CLIP.jpg`, `look_trail_CLIP.jpg` (paths), `look_worst_CLIP.jpg`, `out/anim/CLIP.mp4`, `CLIP_close.mp4` |
 | (both) | `out/look_flicker_CLIP.jpg`: the moments where something changes most from one frame to the next (red: a fault). **Look at it every time**: on no other sheet. `out/look_time_CLIP.jpg`: time as a picture; what snaps is a step |
