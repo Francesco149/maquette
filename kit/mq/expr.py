@@ -620,8 +620,9 @@ def _raster(parts, box, W, H, tex, ss_=1):
 def finish():
     s = STATE.get('expr')
     if not s: return None
-    n = lambda: sum(len(q) - 2 for p in geom.PARTS.values() if p.mat not in ('eyecell', 'mouthcell') for q in p.f)
-    n0 = n(); r = s.finish(); s._socket(); return dict(r, tris=n() - n0 + sum(len(q) - 2 for p in s.sockets for q in p.f))      # tris: the kit's own mouth and sockets
+    n = lambda P: sum(len(q) - 2 for p in P if p.mat not in ('eyecell', 'mouthcell') for q in p.f)
+    n0 = n(geom.PARTS.values()); r = s.finish(); n1 = n(geom.PARTS.values()); s._socket(); own = n(s.sockets)
+    return dict(r, tris=own + max(n1 - n0, n(p for p in geom.PARTS.values() if p.mat == 'mouth')))      # tris: the kit's own mouth and sockets: what it added, or its parts where the model had cut rings for them already
 
 def bake(tex):
     s = STATE.get('expr')
