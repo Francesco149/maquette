@@ -64,6 +64,18 @@ A sheet of twelve frames cannot show a fault that lasts one, and an agent that l
 It fails the check, names the frames, and draws `out/look_flicker_CLIP.jpg`: the worst moments, five frames in a row each, close to, the place ringed. `out/look_time_CLIP.jpg` is time as a picture: the same strip of
 pixels through head, hands and feet, frame after frame, side by side; a part that snaps is a step. `./mq.sh watch CLIP close START END` shows any stretch frame by frame from near.
 
+## Candidates side by side
+
+What a film leaves open is one arm by a few degrees: an elbow a little too straight on the way up and the cuff slides off the wrist, turned a little otherwise and the sleeve's corner stands out like a wing. No rule says which; it has to be tried. An agent that tries one after the other
+spends a day on a clip, most of it writing scripts to bake and lay out what it tries. `./mq.sh vary CLIP` does that part:
+
+- the clip as it is is held against its film, in the film's own cameras: outline of arm, sleeve and hand (each window follows its own hand, so shape and place are judged apart), how far the hand is off, how much forearm shows between hand and cuff, how far the wrist is bent and twisted, what the cloth checks say. What is looked at longest counts most;
+- what is usually wrong is written down as candidates with the numbers read off the film (`vary/CLIP.py`, plain functions; the agent adds its own);
+- each is baked with its cloth. Left and right come from the same bakes and are chosen apart. The best are put together, made stronger and weaker, and tried again; the pair that won is baked once more;
+- one sheet: the film on top, a row a candidate, the moments that carry the clip as columns. The numbers rank, the eye decides.
+
+A candidate borrows hair and skirt from the first bake, gets one take of cloth and the checks that concern an arm; the full bake at the end has the last word. Cloth is chance: a row called `take` is the same clip with another fall of the cloth, and shows how large a difference has to be to mean anything.
+
 ## Teaching an agent what an action looks like
 
 An agent knows the words "she waves" and the poses that belong to them, and little of what lies between. Asked to key from nothing it makes every joint move all the time. Measured against a professional that is the difference one feels: in a

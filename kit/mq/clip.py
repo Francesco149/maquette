@@ -35,7 +35,7 @@ CLIPS = {}
 class Clip:
     def __init__(s, name, frames, loop=False, travel=(0, 0, 0), fps=30):
         s.name, s.frames, s.loop, s.travel, s.fps = name, int(frames), loop, Vector(travel), fps
-        s.keys = {}; s.drag = {}; s.ik = {}; s.contacts = {'L': [], 'R': []}; s.springs = {}; s.plants = {'L': [], 'R': []}; s.airs = []; s.layers = []; s.take = None; CLIPS[name] = s
+        s.keys = {}; s.drag = {}; s.ik = {}; s.contacts = {'L': [], 'R': []}; s.springs = {}; s.plants = {'L': [], 'R': []}; s.airs = []; s.layers = []; s.take = None; s.sleeves = {}; CLIPS[name] = s
     def key(s, frame, ch=None, ease='auto', root=None, **kw):
         ch = dict(ch or {}); ch.update({k.replace('__', '.'): v for k, v in kw.items()})
         if root is not None:
@@ -313,7 +313,7 @@ def hand_to(c, sd, t, v, pad, ask, aim=None):
     """The hand to its target (Clip.hand_ik, or aim: how much and the wrist's place in the world, a library clip's touch), starting from the arm as it is."""
     nm, s = SIDES[sd]; w = aim[0] if aim else v(f'hand{sd}.w') if sd in c.ik else 0
     if w > 0:                                                        # the hand to its target, starting from that arm
-        ref = 'chest' if aim else c.ik[sd]; T = aim[1].copy() if aim else wpos(ref) + delta(ref) @ Vector((v(f'hand{sd}.x'), v(f'hand{sd}.y'), v(f'hand{sd}.z')))
+        ref = 'chest' if aim else c.ik[sd]; T = aim[1] + delta(ref) @ Vector((v(f'hand{sd}.x'), v(f'hand{sd}.y'), v(f'hand{sd}.z'))) if aim else wpos(ref) + delta(ref) @ Vector((v(f'hand{sd}.x'), v(f'hand{sd}.y'), v(f'hand{sd}.z')))
         S0, E0, W0 = wpos(nm + 'UpperArm'), wpos(nm + 'LowerArm'), wpos(nm + 'LowerArm', 'tail')
         ax = (W0 - S0).normalized(); fk = [delta(nm + b).copy() for b in ('UpperArm', 'LowerArm')]
         pole = (E0 - S0) - ax * (E0 - S0).dot(ax)                       # the elbow points where the keyed arm's elbow points (armR.out/.fwd steer it)
@@ -419,7 +419,7 @@ def measure_feet():
         rest = sole if not flex else sole[sole[:, 1] >= ball.y - .002]
         FOOT[sd] = dict(an=an, h=-float(z0), heel=heel, toe=ball if flex else tip, flex=flex, sole=[Vector(p) for p in (rest if len(rest) else sole)])
     J = lambda b: B[b].head_local; hems = [v.co.z for n, k in cls.items() if k == 'skirt' and n in bpy.data.objects for v in bpy.data.objects[n].data.vertices]; BODY['hem'] = min(hems) if hems else .3
-    BODY['wide'] = bool(RIGI and RIGI.get('sheets')); BODY.update(leg=sum(REST['llenL']), arm=sum(REST['alenL']), hip=J('hips').z, ankle=FOOT['L']['an'].x, foot=(FOOT['L']['heel'] - FOOT['L']['toe']).length, shoulder=J('leftUpperArm').x, joint=tuple(J('leftUpperArm') - J('chest')),
+    BODY['wide'] = bool(RIGI and RIGI.get('sheets')); BODY.update(leg=sum(REST['llenL']), arm=sum(REST['alenL']), upper=REST['alenL'][0] / sum(REST['alenL']), hip=J('hips').z, ankle=FOOT['L']['an'].x, foot=(FOOT['L']['heel'] - FOOT['L']['toe']).length, shoulder=J('leftUpperArm').x, joint=tuple(J('leftUpperArm') - J('chest')),
                 head=B['head'].length, neck=J('head').z, armL=REST['armL'], legL=REST['legL'])
 
 def front_at(x, z, only=None):
@@ -648,12 +648,14 @@ def steady_chains(c, D, UP):
 
 def bake(c, conf, springs=True, data=None):
     name = c.name + ('' if springs else '_lod'); arm.animation_data_create(); arm.animation_data.action = None   # no action while simulating: it would be played back over the pose
-    film = c.take if getattr(c, 'take', None) and c.take.cloth and 'free' not in c.springs else None; sp = Springs(conf.get('springs', {}) | {k: v for k, v in c.springs.items() if k != 'free'}, film); LOCKS.clear(); sub = 3; n = c.frames + (0 if c.loop else 1)
-    pre = c.frames * (1 if c.frames >= 120 else 2) if c.loop else 12; faces = face_parts(); MS = []; HIPS, UPS = [], []; SK = [b.name for b in B if b.name.startswith(('skirt', 'hair')) and '.' in b.name and P[b.name].parent]; rest_i = {b.name: b.matrix_local.inverted() for b in B}
-    for i in range(-pre, n):
+    film = c.take if getattr(c, 'take', None) and c.take.cloth and 'free' not in c.springs else None; lent = Lent.of(c, c.frames + (0 if c.loop else 1)); sp = Springs(conf.get('springs', {}) | {k: v for k, v in c.springs.items() if k != 'free'}, film); LOCKS.clear(); sub = 3; n = c.frames + (0 if c.loop else 1)
+    pre = (c.frames * (1 if c.frames >= 120 else 2) if c.loop else 12) if not lent else min(30, c.frames // 2); faces = face_parts(); MS = []; HIPS, UPS = [], []; SK = [b.name for b in B if b.name.startswith(('skirt', 'hair')) and '.' in b.name and P[b.name].parent]; rest_i = {b.name: b.matrix_local.inverted() for b in B}
+    for i in range(-pre if not lent else 0, n):
         f = i % c.frames if c.loop else max(i, 0); CYCLE[0] = i // c.frames if c.loop else 0
-        for k in range(sub if springs else 1):
-            t = f + k / sub; cl = contact_locks(c, f); info = pose_frame(c, t, contact_lock=cl, pad=conf.get('arm_pad', .004)); motion.follow(arm)
+        for k in range(sub if springs and not lent else 1):
+            t = f + k / sub; cl = contact_locks(c, f); info = pose_frame(c, t, contact_lock=cl, pad=conf.get('arm_pad', .004))
+            if lent: lent.put(f); continue
+            motion.follow(arm)
             if springs: sp.step(1 / c.fps / sub, max(t, 0.))
             else: motion.hang(arm, .85)
         if i >= 0: hq = {'skirt': delta('hips').inverted(), 'hair': Quaternion()}; HIPS.append({b: hq[b[:5] if b[0] == 's' else 'hair'] @ motion.world_dir(arm, b) for b in SK}); UPS.append({b: hq[b[:5] if b[0] == 's' else 'hair'] @ delta(P[b].parent.name) for b in SK})
@@ -665,15 +667,17 @@ def bake(c, conf, springs=True, data=None):
             data.append(dict(frame=i + 1, fix=info['fix'], contact={sd: bool(info['plant'][sd]) if sd in info.get('plant', {}) else bool(cl.get(sd) and cl[sd][1] >= .99) for sd in SIDES},
                              down=info.get('down'), ankle={sd: list(wpos(SIDES[sd][0] + 'LowerLeg', 'tail')) for sd in SIDES}, toe={sd: list(wpos(SIDES[sd][0] + 'Toes', 'tail')) for sd in SIDES},
                              root=list(wpos('hips')), rot={pb.name: list(pb.rotation_quaternion) for pb in P if not pb.name.startswith(('hair', 'skirt', 'sleeve'))}))
-    if c.loop and springs:                                             # the springs' last frames ease into the first: a seamless loop
+    if lent: MS = [MS[i % c.frames if c.loop else 0] for i in range(-pre, 0)] + MS if MS else MS
+    if c.loop and springs and not lent:                                # the springs' last frames ease into the first: a seamless loop
         K = min(6, len(REC) // 3)
         for j in range(K):
             w = (j + 1) / (K + 1); r = REC[len(REC) - K + j]
             for b, (q, l) in r.items():
                 if b.startswith(('hair', 'sleeve', 'skirt')): q0 = REC[0][b][0]; r[b] = (q.slerp(q0 if q.dot(q0) >= 0 else -q0, w), l)
-    steady_chains(c, HIPS, UPS)
+    if not lent: steady_chains(c, HIPS, UPS)
+    if os.environ.get('MQ_LEND') and springs and not lent: Lent.keep(os.environ['MQ_LEND'])
     if SLV.on:                                                         # the sleeves, once everything they hang from and rest on is known
-        if springs or c.name not in SLV_OUT: tf = f'{WS}/out/anim/{c.name}.takes.json'; gd = sleeve.Guide.of(WS, film, SLV, c.fps); print(f"NOTE {c.name}: sleeves {'led by the film' if gd else 'simulated alone' + (' (the film has no sleeve guide: ./mq.sh film again)' if film is not None else '')}"); SLV_OUT[c.name] = SLV.run(MS, c.fps, pre, c.frames if c.loop else 0, takes=json.load(open(tf))['now'] if os.path.exists(tf) else None, guide=gd)
+        if springs or c.name not in SLV_OUT: tf = f'{WS}/out/anim/{c.name}.takes.json'; gd = sleeve.Guide.of(WS, film, SLV, c.fps); print(f"NOTE {c.name}: sleeves {'led by the film' if gd else 'simulated alone' + (' (the film has no sleeve guide: ./mq.sh film again)' if film is not None else '')}"); SLV_OUT[c.name] = SLV.run(MS, c.fps, pre, c.frames if c.loop else 0, takes=json.load(open(tf))['now'] if os.path.exists(tf) else None, guide=gd, each=c.sleeves)
         O = SLV_OUT[c.name]                                              # the simple version has the same body: the same sleeves
         for r, o, M in zip(REC, O, MS[pre:]):
             for n_, m in SLV.local(o, M).items(): l, q, _ = Matrix(m.tolist()).decompose(); r[n_] = (q, l)
@@ -696,6 +700,18 @@ def bake(c, conf, springs=True, data=None):
         tr = kd.animation_data.nla_tracks.new(); tr.name = name; tr.strips.new(name, 1, fa); kd.animation_data.action = None
     tr = arm.animation_data.nla_tracks.new(); tr.name = name; tr.strips.new(name, 1, act); arm.animation_data.action = None
     return act, n
+
+class Lent:
+    """Hair and skirt as the clip's last bake had them, for a candidate that differs in an arm (vary.py): neither is simulated again, and a third of the poses do. MQ_LEND=FILE: written by the first bake, read by the others."""
+    def __init__(s, f): D = np.load(f); s.b = [str(x) for x in D['bones']]; s.q, s.s = D['q'], D['s']
+    @staticmethod
+    def of(c, n):
+        f = os.environ.get('MQ_LEND'); L = Lent(f) if f and os.path.exists(f) else None; return L if L and len(L.q) == n and not c.travel.length else None
+    def put(s, f):
+        for i, b in enumerate(s.b): P[b].rotation_quaternion = s.q[f, i]; P[b].scale = s.s[f, i]
+        upd()
+    @staticmethod
+    def keep(f): bs = sorted(b for b in REC[0] if b.startswith(('hair', 'skirt'))); np.savez(f + '.tmp.npz', bones=np.array(bs), q=np.array([[r[b][0] for b in bs] for r in REC]), s=np.array([[z.get(b, (1., 1., 1.)) for b in bs] for z in SIZE])); os.replace(f + '.tmp.npz', f)
 
 def deform(on):
     for o in bpy.data.objects:
@@ -754,7 +770,7 @@ def measure_fold(moves):
 def load_clips(ws):
     """Run clips.py, then clips/*.py, in one namespace: Clip, the body's measures (BODY, body heights) and the ready moves (mq/moves.py)."""
     import glob
-    from mq import moves
+    from mq import moves, adjust; adjust.BODY = BODY
     env = {'Clip': Clip, 'math': math, 'BODY': BODY}; moves.WS = ws; moves.Clip, moves.BODY, moves.chan, moves.ankle_up = Clip, BODY, chan, lambda pitch: sole_at('L', (0, 0), 0., pitch).z; env['moves'] = moves
     measure_fold(moves)
     for f in [ws + '/clips.py'] + sorted(glob.glob(ws + '/clips/*.py')):
@@ -786,7 +802,7 @@ if __name__ == '__main__':
     if '--merge' in A: deform(True); merge(WS); sys.exit(0)
     for name, c in CLIPS.items():
         if want and name not in want: continue
-        meshes_out(True); solve_pass(c, conf); data = []; bake(c, conf, True, data); None if DRAFT else bake(c, conf, False); meshes_out(False)
+        meshes_out(True); solve_pass(c, conf); data = []; bake(c, conf, True, data); None if DRAFT or os.environ.get('MQ_LEND') else bake(c, conf, False); meshes_out(False)
         json.dump({name: dict(frames=c.frames, loop=c.loop, fps=c.fps, travel=list(c.travel), contacts=c.contacts, data=data)}, open(f'{WS}/out/anim/{name}.json', 'w'))
         deform(True); bpy.ops.wm.save_as_mainfile(filepath=f'{WS}/out/anim/{name}.blend', copy=True); deform(False)
         print(f'BAKED {name}: {c.frames} frames, arm fixes up to {max([max(d["fix"].values()) for d in data] + [0]):.0f} deg')

@@ -145,6 +145,7 @@ def hidden_at_rest():
 
 def seen_now():
     """{camera angle: visible area in mm2 on a 1 m figure, points} of what was hidden at rest: rays from five points a face to eight cameras."""
+    if not HIDDEN: return {}
     T = scene_tree(); out = {}
     for n, faces in HIDDEN.items():
         V, _, _ = posed(bpy.data.objects[n])
@@ -497,7 +498,11 @@ def run():
     stage(); use(None); bpy.context.view_layer.update()
     for n, E in EDGES.items():
         V, _, _ = posed(bpy.data.objects[n]); REST[n] = np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1) if len(E) else np.zeros(0)
-    cov = coverage(); hidden_at_rest(); in_sleeve(); hidden_edges(); lining_edges(); base = arm_verts(); deep_in(True); report = []; gates = {}
+    # MQ_LIGHT: a candidate of vary.py differs in an arm: what the robe and the skirt cover is as it was, only sleeves, hands and flicker are looked at
+    LIGHT = bool(os.environ.get('MQ_LIGHT')); cov = {} if LIGHT else coverage(); LIGHT or hidden_at_rest(); in_sleeve(); hidden_edges(); lining_edges(); base = arm_verts(); deep_in(True); report = []; gates = {}; LAST = {}
+    def half(f, fn, *a):
+        if not LIGHT or f % 2 or fn not in LAST: LAST[fn] = fn(*a)      # every other frame will do for a candidate
+        return LAST[fn]
     for name, J in AJ.items():
         if WANT and name not in WANT: continue
         use(name); FL = flicker.Flicker(sys.modules['__main__']); n = J['frames'] + (0 if J['loop'] else 1); D = J['data']; os.makedirs(f'{OUT}/anim/{name}', exist_ok=True)
@@ -510,14 +515,14 @@ def run():
             for g in GARMENT + SHOES:
                 z = posed(g)[0][:, 2]; below = z < -.006
                 if below.sum() >= 3: per.setdefault(('floor', g.name), []).append((f, float(-z.min()))); pts += list(posed(g)[0][below])
-            for part, bad in out_of_sleeve().items(): per.setdefault(('sleeve', part), []).append((f, len(bad))); pts += list(bad)
-            for part, (sh_, dp, bad) in deep_in().items():
+            for part, bad in half(f, out_of_sleeve).items(): per.setdefault(('sleeve', part), []).append((f, len(bad))); pts += list(bad)
+            for part, (sh_, dp, bad) in half(f, deep_in).items():
                 if sh_ > .03 or dp > .02: per.setdefault(('through', part), []).append((f, sh_, dp)); pts += list(bad)
-            for part, bad in see_through().items(): per.setdefault(('lining', part), []).append((f, len(bad))); pts += list(bad)
+            for part, bad in half(f, see_through).items(): per.setdefault(('lining', part), []).append((f, len(bad))); pts += list(bad)
             for part, a_ in hanging().items():
                 if a_ > max(105, rest_lean(part) + 60): per.setdefault(('hang', part), []).append((f, a_))
             for (a, part), (ar, bad) in seen_now().items(): per.setdefault(('seen', f'{part} from {a} deg'), []).append((f, ar)); pts += bad
-            for part, (bad, pen) in inside(base).items():
+            for part, (bad, pen) in half(f, inside, base).items():
                 per.setdefault(('inside', part), []).append((f, pen)); pts += list(bad)
             st = stretch()
             for part, r in st.items():
@@ -554,7 +559,7 @@ def run():
                 pth = f'{OUT}/anim/w_{name}_{f:04d}_{v[0]}.png'; render(pth, v, 520, c, .32); shots_w.append(pth)
             for o in mk: bpy.data.objects.remove(o)
         if shots_w: shots.sheet(f'{OUT}/look_worst_{name}.jpg', shots_w, cols=3, size='420x420', bg='#454f5c'); [os.remove(p) for p in shots_w]
-        FL.sheet(name, moments); FL.tracks(name)
+        if not LIGHT: FL.sheet(name, moments); FL.tracks(name)
         print(f'CHECKED {name}: ' + ', '.join(f'{k} {"ok" if v else "FAIL"}' for k, v in gates[name].items()))
     n_ = '+'.join(gates); open(f'{OUT}/anim/{n_}.md', 'w').write('\n'.join(report) + '\n'); json.dump(gates, open(f'{OUT}/anim/{n_}.gates.json', 'w'), indent=1)
 

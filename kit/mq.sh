@@ -58,6 +58,7 @@ case "${1:-help}" in
   vary) shift; uv run -q --script mq/vary.py "$W" "$@" ;;
   vary1) d=$2 n=$3 a=$d/out/anim/$3                                       # one candidate, in a folder of its own that borrows this workspace's rig, film and motion: one take, then the quick checks
         [ "$4" = draft ] && export MQ_DRAFT_CLIP=1; bb out/rig.blend -P mq/clip.py -- "$d" "$n" > "$a.log"; grep -E 'BAKED|Error|Traceback|line [0-9]' "$a.log"; [ "$4" = draft ] || [ ! -f "$a.blend" ] || MQ_LIGHT=1 bb "$a.blend" -P mq/anim_check.py -- "$d" "$n" --fast > "$a.check.log" ;;
+  eyeat) D=$(mktemp -d); bb "$2/out/anim/$3.blend" -P mq/eye.py -- "$2" "$3" "$4" "$5" --out "$D" | grep -E '^EYE|^   ' ;;      # eye, for a candidate
   varyshot) bb "$2" -P mq/varyshot.py -- "$3" | grep -E '^SHOT|Error|line [0-9]' ;;
   names) grep -oE "(Clip|moves\.[a-z_]+)\('[a-zA-Z0-9_]+'" | sed "s/.*('//; s/'//" | awk '!s[$0]++' ;;
   merge) "$B" -b --disable-autoexec out/rig.blend -P mq/clip.py -- "$W" --merge 2>&1 | grep -E 'EXPORTED|NOTE|Error|Traceback|line [0-9]' ;;

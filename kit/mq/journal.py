@@ -173,7 +173,7 @@ def run(ws, cmd):
     finally:
         try:
             import resource; t1 = time.time(); u = resource.getrusage(resource.RUSAGE_CHILDREN); r = dict(ev='end', id=i, t=round(t1, 2), exit=code, secs=round(t1 - t0, 1)); w, n = waits(tmp + '/waits', t0, t1) if tmp else (0., 0)
-            if far: print(f'REMOTE wait={w:g} transfer=0', flush=True); return code
+            if far: print(f'REMOTE wait={w:g} transfer=0', flush=True); raise InterruptedError
             R = [[float(x) for x in m] for m in re.findall(r'^REMOTE wait=([\d.]+) transfer=([\d.]+)', tail.decode(errors='replace'), re.M)]
             if R: w += round(sum(x[0] for x in R), 1); r['transfer'] = round(sum(x[1] for x in R), 1)      # not work: a queue there, files going over
             r |= dict(waited=w, blenders=n, cpu=round(u.ru_utime + u.ru_stime, 1), rss_mb=round(u.ru_maxrss / (2 ** 20 if sys.platform == 'darwin' else 1024))); M = [] if quiet else made(ws, t0); new = []
@@ -189,6 +189,7 @@ def run(ws, cmd):
             r['says'] = tail.decode(errors='replace')[-3000:]
             if ok: write(J, r)
             if new: subprocess.Popen(['uv', 'run', '-q', '--script', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'journal_pics.py'), J + '/pics'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        except InterruptedError: pass
         except (OSError, ValueError) as x: print(f'journal: {x}', file=sys.stderr)
         if tmp: shutil.rmtree(tmp, True)
 

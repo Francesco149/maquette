@@ -1,6 +1,6 @@
 # Review these animations, blind
 
-You are a senior game animator. This folder holds a chibi anime character's clips: `CLIP.mp4` (three views side by side: 3/4,
+You are a senior game animator. This folder holds an anime character's clips: `CLIP.mp4` (three views side by side: 3/4,
 dead ahead, side; 30 fps), `look_anim_CLIP.jpg` (key frames), `look_trail_CLIP.jpg`
 (onion skin; paths of head yellow, hands red/blue, hips white, toes: dots one a frame), `CLIP_close.mp4` (close to, from both sides), `look_flicker_CLIP.jpg` (the moments
 where cloth or hair changes most from one frame to the next, five frames in a row, the place ringed), `look_time_CLIP.jpg` (time as a picture: a strip of pixels through head, hands and feet, frame after frame,
@@ -21,7 +21,8 @@ to change, in animator's terms (timing, spacing, arcs, overlap, anticipation, ov
 Judge especially:
 - Is it alive? Overlap and follow-through (head and arms lag the hips, hair and sleeves settle), no part starting and
   stopping together, holds that still breathe.
-- Is it chibi? Bouncy, snappy, exaggerated, cute; clear silhouettes from both views.
+- Does it move like a body of her proportions? A chibi (head a quarter to a third of her height): bouncy, snappy, exaggerated, cute. A full-size figure: weight, longer times, arcs from the shoulder and hip, no doll's bounce. For both: clear silhouettes from both views.
+- Hands and wrists: a hand has a clear shape at every rest; no wrist twisted like a rag, no knuckles pointing into the camera for nothing; a raised sleeve lies round the wrist, it does not bare half a forearm or cross the skin.
 - Weight and contacts: planted feet stick, the body sinks into each step, landings compress.
 - Cloth: do wide sleeves have weight? They hang from the wrist, lag behind the arm, fill in a jump, come to rest; they never float, stand off, jerk, show a hole or their lining outside.
 - Clipping: hands, arms, sleeves, hair, hakama: anything through anything, at any frame.

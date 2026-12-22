@@ -63,7 +63,7 @@ Read the general part once and only your action's line. **Play a library clip be
 
 ## What her body and clothes allow
 
-A chibi's arm ends at her cheek: a hand over the eyes, on the crown or stretched above the head does not work (a film will show it all the same), one at the mouth, the ear or the cheek does. Arms crossed on the chest collide.
+**A chibi's** arm ends at her cheek: a hand over the eyes, on the crown or stretched above the head does not work (a film will show it all the same), one at the mouth, the ear or the cheek does. Arms crossed on the chest collide. **A full-size figure** can do all of these; what limits her is her clothes. The sizes above are of chibis: hers are larger in arms and legs, smaller in the head, and a third slower.
 
 A floor-length skirt: standing actions, walks (the stride is shortened by itself), small hops. Not: running, sitting, deep crouches, lunges, throws with a step. A short skirt or trousers: everything. Wide sleeves with `walk_formal`: its arms hang so close that the sleeve bunches against the hip; take `walk`. Wide sleeves: everything slow; a hand that whips (throw, punch)
 turns them over. Long hair: anything but lying down. A red check on such a clip is the clothes talking: choose another clip, do not fight it.

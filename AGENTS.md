@@ -51,7 +51,7 @@ The modeller measures front, side and back, so these must be flat, level, and ag
 `./maquette new TASK LABEL` makes the workspace `runs/LABEL`. Then one of:
 
 - **You model**, if you run on a model fit for it: go into the workspace and follow its AGENTS.md from there on.
-- **A separate agent models**: `./maquette new TASK LABEL --go` starts `MQ_AGENT` in the background. `./maquette status LABEL` every few minutes: gates passed, last change. If nothing has changed for
+- **A separate agent models**: `./maquette new TASK LABEL --go` starts `MQ_AGENT` in the background. `./maquette status LABEL` every few minutes: gates passed, commands so far, time at work and time spent waiting for a Blender slot, last change; `./maquette journal LABEL restore ID DIR` brings back her source as it was before any command. If nothing has changed for
   half an hour, read the end of `run.log`.
 
 **Let somebody else draw her, early** (recommended, needs `MQ_VIDEO` or a service the person has). As soon as body, hands, clothes and hair stand, `./mq.sh film-look` in her workspace has a video model film the unrigged model: hands up and
@@ -73,7 +73,7 @@ Say this before you start: **rig and animation work and come out clean; how natu
 2. Which actions do they want? `kit/ACTIONS.md` says which of the 38 library clips shows each and what her clothes allow; `moves.play` fits one to her. Ask too whether they have an animation library they may use (Mixamo, mocap, a pack
    they bought: glb, fbx, bvh, vrm, blend): `./maquette motion FILE [CLIP] --out runs/LABEL/motion` adds a clip under its name. Their files stay out of git.
    **Best of all: a film.** A video model with a first and a last frame acts it out on a render of her, seen by three cameras at once, and the kit reads body and face back (`./mq.sh film-make`; `MQ_VIDEO`, [models](docs/models.md)). Ask which video model they can use.
-3. `./maquette animate LABEL 'who she is, in two sentences'`: one agent a clip, with sharp eyes (**GPT-6.3 Astra**): what a film leaves open is fingers, touches and small things in the face; or do a clip yourself by `runs/LABEL/AGENTS.md`. Then `./maquette join LABEL NAME`.
+3. `./maquette animate LABEL 'who she is, in two sentences'`: one agent a clip, with sharp eyes (**GPT-6.3 Astra**): what a film leaves open is fingers, touches, cuffs and small things in the face. `./mq.sh vary` bakes many candidates of an arm, a hand, a sleeve side by side under the film, measures and ranks them, and takes the best of each side: an hour a clip instead of a day; or do a clip yourself by `runs/LABEL/AGENTS.md`. Then `./maquette join LABEL NAME`.
 
 What is known to be weak and what would help: [docs/animation.md](docs/animation.md).
 
@@ -89,7 +89,7 @@ What is known to be weak and what would help: [docs/animation.md](docs/animation
 |---|---|
 | `maquette` | the commands (`./maquette help`) |
 | `kit/` | what every workspace gets a copy of: `GUIDE.md` and `CRAFT.md` (modelling), `ANIM.md` and `ACTIONS.md` (animation; what each action looks like, measured), `library/` (motion made by people, for any body), `mq.sh`, `mq/` (the code) |
-| `kit/mq/` | `geom` building blocks, `paint` textures, `expr` expressions, `build`, `gates` + `inspect_mesh` the checks, `rig`, `sleeve` cloth, `steady` (a whole clip at once) and `takes`, `library` plays a library clip on her, `study` shows one, `still` `filmpts` `track` `filmfit` `filmclip` `filmcloth` (her first frame for a video model from three cameras, its film read back onto her bones, hair, skirt and sleeves), `film_look` (a film of the model before it has a rig), `facemap` `facedict` `faceread` (and onto her face), `mouthtrace` (mouth shapes from a film), `hand`, `beside` and `eye` (looking close), `hands` (a hand's shapes, solved for that hand), `moves` ready moves, `clip` the solver, `anim_check`, `flicker` and `slice` (what lasts one frame), `dress` mix finished characters |
+| `kit/mq/` | `geom` building blocks, `paint` textures, `expr` expressions, `build`, `gates` + `inspect_mesh` the checks, `rig`, `sleeve` cloth, `steady` (a whole clip at once) and `takes`, `library` plays a library clip on her, `study` shows one, `still` `filmpts` `track` `filmfit` `filmclip` `filmcloth` (her first frame for a video model from three cameras, its film read back onto her bones, hair, skirt and sleeves), `film_look` (a film of the model before it has a rig), `facemap` `facedict` `faceread` (and onto her face), `mouthtrace` (mouth shapes from a film), `hand`, `beside` and `eye` (looking close), `hands` (a hand's shapes, solved for that hand), `moves` ready moves, `adjust` small changes to one arm of a played clip, `vary` + `varyshot` + `handfacts` candidates side by side under the film, `clip` the solver, `anim_check`, `flicker` and `slice` (what lasts one frame), `dress` mix finished characters, `journal` what every command did (events, her source state by state, small pictures: `./maquette journal LABEL`), `slot` how many Blenders run at once on this machine |
 | `tools/` | pictures into tasks, reference motion, films from your own ComfyUI (`comfy_film.py`), background runs |
 | `examples/doll/` | the test doll: the building blocks in 80 lines |
 | `docs/` | [models](docs/models.md), [animation](docs/animation.md), [how it works](docs/how-it-works.md) |

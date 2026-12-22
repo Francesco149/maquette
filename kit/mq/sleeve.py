@@ -436,9 +436,9 @@ class Sleeves:
 
     def deepness(s, b): return 0 if s.par[b] < 0 else 1 + s.deepness(s.par[b])
 
-    def run(s, Ms, fps=30, pre=0, loop=0, sub=None, warm=None, takes=None, guide=None):
+    def run(s, Ms, fps=30, pre=0, loop=0, sub=None, warm=None, takes=None, guide=None, each=None):
         """Ms: bone matrices (posed times rest inverse, world) frame by frame, the first `pre` only to settle. Returns for each later frame {bone index: 3 x 4}; a loop of
-        `loop` frames comes back to where it began. takes: {part: which take}, see TAKES."""
+        `loop` frames comes back to where it began. takes: {part: which take}, see TAKES. each: {'L': {...}}: one side's own values of CF, and the take it begins with (moves.sleeve)."""
         Ms = np.asarray(Ms, float)[:, :, :3]; cf = s.cf; warm = cf['warm'] if warm is None else warm
         if loop and pre >= loop and pre < cf['pre']:                   # a loop goes round until it repeats itself
             b = s.spine[0]; hp = lambda M: M[b, :, :3] @ s.rest[b][:3, 3] + M[b, :, 3]; go = hp(Ms[loop]) - hp(Ms[0]); m = int(math.ceil((cf['pre'] - pre) / loop)); ext = []
@@ -447,9 +447,11 @@ class Sleeves:
         A = np.concatenate([s.lead(Ms[0], warm), Ms]);      # from the modelled pose into the first one, then a moment to come to rest
         TR = [s.trunk(M) for M in A]; n_out = len(Ms) - pre; out = [{} for _ in range(n_out)]; s.deep = 0.; s.X = {}; keep, s.cf = cf, dict(cf, sub=sub or cf['sub']); cf = s.cf
         for L in s.sl:
-            X = s.fall(L, A, TR, fps, TAKES[(takes or {}).get(L['part'], 0) % len(TAKES)], guide.at(TRUST[(takes or {}).get(L['part'], 0) % len(TRUST)]) if guide else None, [None if i < warm else (i - warm - pre) % loop if loop else max(0, i - warm - pre) for i in range(len(A))])[warm:]; Y = X[pre:]; Mp = Ms[pre:]; tr = TR[warm + pre:]
+            own = dict((each or {}).get('L' if L['sd'] == 'left' else 'R', {})); tk = (takes or {}).get(L['part'], 0) + int(own.pop('take', 0)); s.cf = dict(cf, **own)
+            X = s.fall(L, A, TR, fps, TAKES[tk % len(TAKES)], guide.at(TRUST[tk % len(TRUST)]) if guide else None, [None if i < warm else (i - warm - pre) % loop if loop else max(0, i - warm - pre) for i in range(len(A))])[warm:]; Y = X[pre:]; Mp = Ms[pre:]; tr = TR[warm + pre:]
             if loop and pre >= loop:                                    # the cycle before and this one differ by almost nothing once it has settled: one fades into the other, and the loop closes
                 b = s.spine[0]; hp = lambda M: M[b, :, :3] @ s.rest[b][:3, 3] + M[b, :, 3]; Z = X[pre - loop:pre] + hp(Ms[pre]) - hp(Ms[pre - loop]); s.drift = float(np.abs(Z - Y[:loop]).max()); w = np.linspace(0, 1, loop, endpoint=False)[:, None, None]; Y = Y[:loop] * (1 - w) + Z * w
+            elif loop and len(Y) == loop and pre: w = np.linspace(0, 1, pre + 1)[1:, None, None]; Y[-pre:] = Y[-pre:] * (1 - w) + X[:pre] * w      # a short lead-in (a candidate's): the end goes over into it
             n = len(Y); film = steady.Film(s, L, Mp[:n], tr[:n], bool(loop)); film.K = np.array([s.reach(L, M) for M in Mp[:n]]); Y, d = film.settle(Y); s.deep = max(s.deep, d); s.X[L['part']] = Y; G = s.fit(L, Y, film)
             for f in range(len(Y)):
                 for k, b in enumerate(L['ib']): out[f][b] = G[f, k]

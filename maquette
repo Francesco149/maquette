@@ -6,7 +6,7 @@
 #   ./maquette task NAME --front F --side S ...     pictures become a task, checked against each other (tools/sheet_to_task.py)
 #   ./maquette new TASK LABEL [--base RUN] [--go]   a workspace runs/LABEL for the modelling agent; --go starts one in the background
 #   ./maquette rig FROM LABEL                       work in progress: rig a finished model and give it the ready moves
-#   ./maquette animate LABEL 'who she is'           work in progress: one agent per clip, side by side
+#   ./maquette animate LABEL 'who she is'           work in progress: one agent per clip, side by side; from the film where there is one (./mq.sh film-make in runs/LABEL first)
 #   ./maquette join LABEL [NAME]                    their clips together, checked, as files to hand over
 #   ./maquette motion FILE [CLIP]                   your own reference animation as a picture sheet and numbers an agent can key from
 #   ./maquette keep LABEL CLIP [NAME]               a finished clip into the library: any other character can play it
@@ -19,7 +19,7 @@ die() { echo "$*" >&2; exit 1; }
 name() { case "$1" in ''|*[!a-zA-Z0-9_-]*) die "'$1': letters, digits, - and _ only";; esac; }
 kit() {                                                                # kit DIR GUIDE...: a workspace: its own copy of the kit, the guide as AGENTS.md, a git of its own
   mkdir -p "$1/out"; cp -R "$H/kit/mq" "$1/mq"; rm -rf "$1/mq/__pycache__"; cp "$H/kit/mq.sh" "$1/mq.sh"; cp -R "$H/kit/library" "$1/library"; if [ "$2" = ANIM.md ]; then cp "$H/kit/ACTIONS.md" "$1/"; fi; cp "$H/kit/$2" "$1/AGENTS.md"; echo '@AGENTS.md' > "$1/CLAUDE.md"; [ -n "${3:-}" ] && cp "$H/kit/$3" "$1/"
-  { for v in BLENDER MQ_AGENT MQ_VIDEO MQ_COMFY MQ_TRACK MQ_LOOK MQ_THREADS MQ_JOBS MQ_SLOTS MQ_MINFREE; do [ -n "${!v:-}" ] && printf '%s=%q\n' "$v" "${!v}"; done; true; } > "$1/agent.env"; [ -z "${MQ_JOURNALS:-}" ] || printf 'MQ_JOURNAL=%q\n' "$MQ_JOURNALS/$(basename "$1")" >> "$1/agent.env"; printf 'out/\njournal/\nagent.env\n__pycache__/\n' > "$1/.gitignore"; }
+  { for v in BLENDER MQ_AGENT MQ_VIDEO MQ_COMFY MQ_TRACK MQ_LOOK MQ_THREADS MQ_JOBS MQ_SLOTS MQ_MINFREE MQ_REMOTE; do [ -n "${!v:-}" ] && printf '%s=%q\n' "$v" "${!v}"; done; true; } > "$1/agent.env"; [ -z "${MQ_JOURNALS:-}" ] || printf 'MQ_JOURNAL=%q\n' "$MQ_JOURNALS/$(basename "$1")" >> "$1/agent.env"; printf 'out/\njournal/\nagent.env\n__pycache__/\n' > "$1/.gitignore"; }
 commit() { (cd "$1" && git init -q . && git add -A && git -c user.name=maquette -c user.email=maquette@localhost commit -qm 'start') || true; }      # the guide search of most agents stops here, and every model.py can be brought back
 go() {                                                                 # go DIR UNIT PROMPT: a headless agent in DIR, in the background
   [ -n "${MQ_AGENT:-}" ] || die "No MQ_AGENT in config.env: work in $1 yourself (read its AGENTS.md), or set one (docs/models.md)"
@@ -53,7 +53,10 @@ selftest)
   W=$(mktemp -d)/doll; kit "$W" GUIDE.md; cp "$H"/examples/doll/*.py "$W/"; mkdir -p "$W/ref"; cp "$H/examples/doll/task.json" "$W/ref/"; cd "$W"; echo "workspace: $W"; fail() { echo "SELFTEST FAILED at: $1 (workspace $W)"; exit 1; }
   ./mq.sh build || fail build; "$BL" -setaudio None -b --disable-autoexec -P "$H/tools/refs_from_model.py" -- "$W" | grep '^REFS' || fail references
   ./mq.sh check || fail check; ./mq.sh rig || fail rig; ./mq.sh anim || fail animation; [ -s out/anim.glb ] && ! grep -q FAIL out/anim_report.md || fail 'animation checks'
-  echo "SELFTEST PASSED. Pictures: $W/out/look_turn.jpg, look_expr.jpg, look_rig.jpg, look_anim_walk.jpg" ;;
+  mkdir -p clips vary; echo "c = moves.play('agree', 'yes')" > clips/agree.py; printf 'def wide(c, s, k=1.):\n    moves.offset(c, s, [(20, dict(out=12 * k)), (40, dict(out=12 * k))])\n    moves.crook(c, s, [(20, 15 * k), (40, 15 * k)])\n' > vary/agree.py
+  ./mq.sh vary agree --draft --rounds 1 && [ -s out/look_vary_agree.jpg ] && ./mq.sh vary agree --take L=wide && tail -1 clips/agree.py | grep -q taken_1 || fail 'candidates side by side (vary)'
+  [ "$(./mq.sh journal 50 | grep -c ' s ')" -ge 5 ] && ./mq.sh journal | grep -q 'check [0-9]' || fail journal
+  echo "SELFTEST PASSED. Pictures: $W/out/look_turn.jpg, look_expr.jpg, look_rig.jpg, look_anim_walk.jpg, look_vary_agree.jpg" ;;
 refs) shift; exec uv run -q --script "$H/tools/draw_refs.py" "$@" ;;
 task) shift; name "${1:-}"; n=$1; shift; exec uv run -q --script "$H/tools/sheet_to_task.py" "$T/$n" "$@" ;;
 new)
@@ -73,8 +76,10 @@ animate)
   [ $# -ge 3 ] || die "maquette animate LABEL 'who she is'"; W=$R/$2; [ -f "$W/out/rig.blend" ] || die "$W is not rigged (./maquette rig)"
   for f in "$W"/clips/*.py; do c=$(basename "$f" .py); X=$W-$c; [ -e "$X" ] && { echo "$X exists, skipped"; continue; }
     kit "$X" ANIM.md; mkdir -p "$X/out/anim" "$X/clips"; cp "$W/clips.py" "$X/"; cp "$f" "$X/clips/"; [ -d "$W/ref" ] && cp -R "$W/ref" "$X/ref"; [ -d "$W/motion" ] && cp -R "$W/motion" "$X/motion"
-    cp "$W/out/rig.blend" "$W/out/rig.json" "$W/out/build.json" "$X/out/"; if [ -d "$W/out/film" ]; then mkdir -p "$X/out/film"; cp -R "$W"/out/film/{cams.json,pts.npz,face.npz,eyes.json,eyes,start.png} "$W/out/film/$c".{mp4,fit.npz,face.json} "$X/out/film/" 2>/dev/null || true; fi; cp "$W"/out/look_*_"$c".jpg "$X/out/" 2>/dev/null || true; cp "$W/out/anim/$c".* "$X/out/anim/" 2>/dev/null || true; commit "$X"
-    go "$X" "mq-$2-$c" "Read AGENTS.md once. Your one clip is '$c', in clips/$c.py: a ready move. Make it hers and finish it. Who she is: $3. If there is a motion/ folder, it holds reference motion: use it. Only this clip, in this folder; leave clips.py and the rig alone. Finish when ./mq.sh anim $c passes every check, you have watched it once all through and one ./mq.sh review-anim is dealt with. Do not ask questions."; done ;;
+    cp "$W/out/rig.blend" "$W/out/rig.json" "$W/out/build.json" "$X/out/"; if [ -d "$W/out/film" ]; then mkdir -p "$X/out/film"; cp -R "$W"/out/film/{cams.json,pts.npz,face.npz,eyes.json,eyes,start.png} "$W/out/film/$c".{mp4,fit.npz,face.json,cloth.json,guide.npz} "$X/out/film/" 2>/dev/null || true; fi; cp "$W"/out/look_*_"$c".jpg "$X/out/" 2>/dev/null || true; cp "$W/out/anim/$c".* "$X/out/anim/" 2>/dev/null || true; commit "$X"
+    if [ -s "$X/out/film/$c.fit.npz" ]; then Q="Your one clip is '$c', in clips/$c.py. It was filmed and read back onto her: work through 'The loop' in AGENTS.md from step 1, with its budget and its stop rule."
+    else Q="Your one clip is '$c', in clips/$c.py: a ready move. Make it hers and finish it. If there is a motion/ folder, it holds reference motion: use it."; fi
+    go "$X" "mq-$2-$c" "Read AGENTS.md once. $Q Who she is: $3. Only this clip, in this folder; leave clips.py and the rig alone. Finish when ./mq.sh anim $c passes every check, you have watched it once all through and one ./mq.sh review-anim is dealt with. Do not ask questions."; done ;;
 join)
   [ $# -ge 2 ] || die 'maquette join LABEL [NAME]'; W=$R/$2
   for X in "$W"-*; do c=${X##*-}; [ -f "$X/clips/$c.py" ] || continue; cp "$X/clips/$c.py" "$W/clips/"; [ -f "$X/NOTES.md" ] && cp "$X/NOTES.md" "$W/NOTES-$c.md"; [ -f "$X/.end" ] || echo "note: $c is still running"; done

@@ -8,6 +8,8 @@ Clip = None; WS = None; BODY = {}; chan = None; ankle_up = None                 
 HANG = 34.                                                                   # the first character's: the angles below were keyed for it
 def U(): return BODY['leg'] / .305
 
+from mq.adjust import offset, crook, wrist, aim, lag, sleeve                   # small changes to one arm of a played clip
+
 def follow(c, head=2.6, wrists=2.2):
     """Overlap: the spine, head, arms and fingers trail the hips by fractions of a frame up to a few frames."""
     c.drag.update({'spine': .35, 'chest': .85, 'upperChest': 1.1, 'neck': head - .6, 'head': head})

@@ -15,6 +15,7 @@ import bpy
 from mathutils import Vector
 
 VIEWS = {'q': (35, 8), 'f': (0, 5), 's': (90, 0), 'r': (-60, 8)}; RES = 440; WIDE = 1.15          # 383 pixels a body height
+if os.environ.get('MQ_LIGHT'): VIEWS = {}      # a candidate (vary.py): how cloth moves is still judged from its points; what flashes up in a picture the full check says
 SNAP = dict(sleeve=9., hair=15., skirt=15.); OWN = .25; TONE = 24.; TWITCH = dict(body=3., loose=3.5); NEAR = 6; SMALL = 26; GAP = .02                           # mm a frame, each frame, and on top this share of the carrier's own; degrees; pixels: how far off counts as the same place, the smallest patch that counts; body heights: further behind what is round it, it is seen through a gap
 
 def axes(v):

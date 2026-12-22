@@ -1,68 +1,60 @@
 # Rig and animate this character
 
-You are the animator. The model in `out/model.blend` is finished (do not change it), the rig is built by code, and every clip starts
-from a **ready move** (`mq/moves.py`) that already fits her legs, shoes, skirt and sleeves and passes the checks. Your work is what code
-cannot do: **who she is.** Timing, poses, hands, gaze, face; appealing, alive, never stiff. The character is a chibi (head about a third
-of her height): bigger, bouncier and snappier than a real person, with clear poses and soft follow-through.
+You are the animator. The model in `out/model.blend` is finished (do not change it), the rig is built by code. Your work is what code cannot do: **who she is**, and seeing what is wrong.
+Best start is a **film of her**: a video model acts the action out, the kit reads body, hands' places, cloth and face back onto her bones. Then a library clip, then a ready move.
 
-## Spend your time where it counts
+## The loop
 
-Every call re-reads your whole context: at 120k tokens that is 25 seconds before you write a word, and a nine-hour run was mostly that.
-- **Stay small.** One look per question, one sheet per look. Do not re-read guides, notes or sources you have read. Do not print long files.
-- **Do not build tools.** The commands below cover what earlier runs wrote by hand (pose sheets, clearances, exports, readbacks, reels). If
-  one is missing, say so in `NOTES.md` and go on.
-- **A fault nobody can see is no fault.** The checks look from eight sides. Do not hunt for hidden crossings inside sleeves or pleats,
-  between frames or at half frames, and never repaint weights for them.
-- **Judge poses before motion**, early: eight candidates in one `lab` picture cost one call, a re-timed clip costs ten.
-- **Watch a clip once when you think it is done**, not after every change; after a change look at the frames it touched.
-- Stop when the checks pass, you have watched it once all through, and you would not be embarrassed by it. Polish notes go to `NOTES.md`.
+```sh
+./mq.sh film-make wave "She sees a friend, her face lights up, she lifts one hand beside her head, palm to the viewer, and waves three times, the other hand resting at her belt"
+        # one action, with its reason; which hand; what the other does; the face. No MQ_VIDEO: it says how to make the film yourself, then ./mq.sh film wave FILE. -> out/look_film_wave.jpg, clips/wave.py (skip this if clips/wave.py and out/film/wave.mp4 are there)
+./mq.sh anim wave --draft; ./mq.sh hand wave wave R; ./mq.sh hand wave wave L; ./mq.sh beside wave wave face          # 1. look at the beats
+./mq.sh vary wave                     # 2. what is usually wrong, measured against the film and tried: one sheet, a table, the best of each side put together. 10 to 40 minutes: run it in the background and look at nothing else meanwhile
+./mq.sh vary wave --take best         #    or --take L=soft+crook_a*1.6 R=path, whatever the SHEET says
+./mq.sh anim wave                     # 3. once in full, with every check and picture
+./mq.sh watch wave                    # 4. once all through; then done
+```
+**1. Look at the beats** (each pose she rests in, the fastest moment on the way, each landing) and write one line for each into `NOTES.md`: shape of each hand, which way the palm faces, what it touches, face; film against clip. Never from a whole-body sheet. The film can be wrong (six fingers, a melting hand): then do what it means.
+Set right by hand only what `vary` cannot know, a line each: the **shape** of a hand `moves.shape(c, 15, 70, 'R', 'fist')` (fist point v pinch thumbup flat open cup soft), the palm `moves.facing(c, 'R', [(15, (0, 1, 0)), (70, (0, 1, 0))])` (the back of the hand looks back, so the palm to the viewer), a **touch** (the line `eye` prints), the face `c.key(f, {'face.laugh': .8})` on top of the film's. Body, head, feet, timing are the film's: do not re-key them.
+
+**2. Candidates, not tries.** Never bake one idea after the other: every idea about an arm, a hand, a cuff is a function in `vary/CLIP.py`, and eight are baked and drawn side by side in one go. The first call writes that file for you from what the clip shows; read the sheet, add what you see is missing, call it again (what is baked already is not baked twice).
+```python
+def soft(c, s, k=1.):                                   # s: 'L' or 'R', it is called for both; k: how much, so that it can be made stronger and weaker by itself; only='L': one side
+    moves.offset(c, s, [(20, dict(elbow=9 * k)), (30, dict(elbow=9 * k)), (40, dict(elbow=0))])
+```
+| `moves.` | Changes on one arm of a played clip; signs are mirrored, so the same numbers do the same on both sides |
+|---|---|
+| `offset(c, s, [(f, dict(out= fwd= elbow= bend= side= up= reach= x= y= z=)), ...])` | arm path and elbow; x y z (body heights): a hand that touches her, moved. `turn(c, a, b, s, elbow=9)` is the same held from a to b |
+| `crook(c, s, [(f, deg), ...])` | the elbow swung round, the hand where it is: takes over a wrist's twist, turns the hanging corner of a sleeve in or out. Try both signs |
+| `wrist(c, s, [(f, deg), ...])`, `aim(c, s, [(f, (x, y, z)), ...])`, `facing` | the palm turned about the hand's length; where the knuckles point; where the back of the hand looks |
+| `lag(c, s, a, b, frames)` | this side later (or sooner) than the other: two arms never move as one |
+| `sleeve(c, s, bare=.15, reach=.25, take=1)` | how much of a raised forearm shows, how far the sleeve grows with it, another fall of the same cloth |
+
+The table's score is outline, place, bare forearm, wrist and cloth faults added up. It cannot see a melted fist or a dead pose: **the sheet decides, the table only says where to look first.** Left and right are chosen apart.
+
+**Budget for a clip that has a film: an hour, about 25 calls, two `vary`, two full bakes.** Stop when the checks pass, you have watched it once and the sheet's top row reads like the film's at every beat. Stop too when a second `vary` gains less than a tenth: what is left goes into `NOTES.md`. A fault nobody can see is no fault: no hunting inside sleeves or pleats, between frames, or for weights.
+Every call re-reads your whole context: one look per question, one sheet per look, no re-reading of guides, no long files. Do not build tools; if one is missing, say so in `NOTES.md`. Every command, its pictures and your source at that moment are kept by themselves (`./mq.sh journal`; `journal restore ID DIR` brings a state back): no copies of your own.
 
 ## Commands
 
 | Command | What |
 |---|---|
-| `./mq.sh study [CLIP ...]` | the library; or a clip as one picture (twelve moments, three views, speed over time) and its sizes |
-| `./mq.sh anim CLIP --draft` | half a minute: body, hands, face and hair, wide sleeves stiff, no checks. **Work on hands and face with this**, look with `beside` and `eye` |
-| `./mq.sh anim CLIP --fast` | with wide sleeves 3 to 10 minutes: the clip with its cloth, and every check; prints FAIL lines with frames, and notes |
-| `./mq.sh anim CLIP` | 1 min: the same, and the pictures: `out/look_anim_CLIP.jpg` (12 frames; 3/4, front, side, then close up from both sides and dead ahead: look at the sleeves and hands there), `out/look_trail_CLIP.jpg` (paths), `out/look_worst_CLIP.jpg`, `out/anim/CLIP.mp4`, `CLIP_close.mp4` |
-| (both) | `out/look_flicker_CLIP.jpg`: the moments where cloth, hair or a patch of colour changes most from one frame to the next: five frames in a row each, close to, the place ringed (red: a fault), then the middle three over each other in red, green and blue (a broad fringe is a jump). **Look at it every time**: a flicker of one frame is the first thing a player sees and on no other sheet. `out/look_time_CLIP.jpg`: time as a picture, a strip of pixels through head, hands and feet frame after frame with their speed under it: what snaps is a step and a red bar; good motion is even humps |
-| `./mq.sh lab [FILE]` | 10 s: many candidate poses in one picture, from a frame of a clip. The file (default `lab.py`): `BASE = ('walk', 12)`, `TRY = {'name': {'armL.out': 40, ...}, ...}`, optional `FOCUS = [x, y, z, width]`, `VIEWS` |
-| `./mq.sh watch CLIP [START END]` | the clip as ONE picture (3/4, front, side in each cell): 12 frames spread over it, or every frame from START to END seconds (at most 12). `watch CLIP close START END`: the same close to, from both sides, for sleeves and hair. Never attach video frames one by one |
-| `./mq.sh eye CLIP FRAME [handL \| handR \| face \| a bone]` | **your magnifying glass**: that part at that moment, large, from six sides (`out/look_eye_CLIP.jpg`), and the facts: which way the palm faces, how far each finger is bent, what every fingertip touches or how far it is from the nearest thing, and the line that would bring it there. `eye CLIP all`: what each hand touches through the whole clip |
-| `./mq.sh beside CLIP FILM [body \| face \| handL \| handR] [FRAMES]` | the film above, your clip below, through the film's own cameras, large; a hand or the face followed in both. FRAMES: `12`, `20,24,28` or `20-60` |
-| `./mq.sh hand CLIP FILM L [arm] [FRAMES]` | **one hand followed through the whole clip**, 5 s: `look_hand_CLIP_L.jpg` the film above, yours below, through every camera that sees it; `look_round_CLIP_L.jpg` the same moments on your hand alone, from its palm, its back, the thumb's edge, the fingertips; and in words, over every frame: where the wrist bends or twists further than a wrist goes, where hand or finger snap, how far it is from the film, how wide arm and hand are drawn in both. `arm`: the forearm. FRAMES as above |
-| `./mq.sh hands` | her hand in every named shape, from four sides |
-| `./mq.sh look FILE...` | still pictures at a size you can read: shown to you, or a path to open with your own picture tool |
-| `./mq.sh anim` | every clip side by side, then `out/anim.glb` |
-| `./mq.sh review-anim` | a fresh pair of eyes. Once, when you are done |
-| `./mq.sh deliver NAME` | `out/play/`: GLB for any viewer (read back and compared), Blender file on one timeline, reel |
-| `./mq.sh rig` | only if a weight picture shows a fault (`RIG` below); usually never |
+| `./mq.sh vary CLIP [FILE] [NAMES] [--draft] [--at L:20,50 R:18] [--view side] [--rounds 1]` | above. `--draft`: no cloth, no checks, for hands and fingers. -> `out/look_vary_CLIP.jpg` |
+| `./mq.sh anim CLIP --draft` | 1 to 3 minutes: body, hands, face and hair, wide sleeves stiff, no checks. Look with `beside`, `hand`, `eye` |
+| `./mq.sh anim CLIP [--fast]` | with its cloth and every check: FAIL lines with frames. A sleeve with a fault is taken again by itself, up to five times. Without `--fast` the pictures too: `out/look_anim_CLIP.jpg`, `look_trail_CLIP.jpg` (paths), `look_worst_CLIP.jpg`, `out/anim/CLIP.mp4`, `CLIP_close.mp4` |
+| (both) | `out/look_flicker_CLIP.jpg`: the moments where something changes most from one frame to the next (red: a fault). **Look at it every time**: on no other sheet. `out/look_time_CLIP.jpg`: time as a picture; what snaps is a step |
+| `./mq.sh hand CLIP FILM L [arm] [FRAMES]` | one hand followed through the clip under the film's, and on its own from four sides; in words where wrist or fingers go too far, how far it is from the film. FRAMES: `12`, `20,24,28` or `20-60` |
+| `./mq.sh beside CLIP FILM [body \| face \| handL \| handR] [FRAMES]` | the film above, your clip below, through the film's cameras, large |
+| `./mq.sh eye CLIP FRAME [handL \| handR \| face \| a bone]` | that part at that moment from six sides, and the facts: palm, fingers, what each fingertip touches, and the line that would bring it there. `eye CLIP all`: what each hand touches through the whole clip |
+| `./mq.sh watch CLIP [close] [START END]` | the clip as one picture: 12 frames over it, or every frame from START to END seconds (at most 12); `close`: sleeves and hair from both sides |
+| `./mq.sh lab [FILE]` | many poses in one picture, before anything is keyed: `BASE = ('walk', 12)`, `TRY = {'name': {'armL.out': 40, ...}, ...}`, optional `FOCUS = [x, y, z, width]`, `VIEWS` |
+| `./mq.sh study [CLIP ...]`, `hands`, `look FILE...` | the library, or a clip of it as one picture; her hand in every shape; pictures at a size you can read |
+| `./mq.sh anim`, `review-anim`, `deliver NAME` | every clip and `out/anim.glb`; a fresh pair of eyes, once, when you are done; the files to hand over |
 
-World frame: height 1, feet at z = 0, she faces -Y, +X is her left. Frames at 30 per second. Do not edit `mq/`.
-
-## Start from a film of her
-
-A video model acts it out on her, seen by three cameras at once (front, side, her face close to), and the kit reads the film back onto her bones: every pixel of the first frame is a known point of her body, so where the points go is how she moves.
-```sh
-./mq.sh film-make wave "She sees a friend, her face lights up, she lifts one hand beside her head, palm to the viewer, and waves three times, the other hand resting at her belt"
-        # one action, with its reason; which hand; what the other does; what the face does. Not right? MQ_SEED=n, or other words. No MQ_VIDEO: it says how to make the film yourself, then ./mq.sh film wave FILE
-        # -> out/look_film_wave.jpg the film; motion/wave.clip.gz body, arms, feet and face; clips/wave.py, which plays it
-./mq.sh anim wave --draft && ./mq.sh beside wave wave && ./mq.sh hand wave wave R && ./mq.sh hand wave wave L
-```
-Body, head, feet, timing and face come out close to the film by themselves. Do not re-key them: **what is left is small, and only your eyes find it.** Go through the clip beat by beat (each pose it rests in, and the way there) and answer for each, from `hand ... L`, `R` (first all through, then eight frames in a row over every fast stretch and every landing), `beside ... face` and `eye`, never from a whole-body sheet:
-
-| Ask | In the film | In the clip | If not the same |
-|---|---|---|---|
-| Each hand: its shape? | a fist, flat, a pinch ... | every finger and the thumb | `moves.shape(c, 15, 70, 'R', 'fist')`: fist point v pinch thumbup flat open cup soft |
-| Which way does the palm face? | | | `moves.facing(c, 'R', [(15, (0, 1, 0)), (70, (0, 1, 0))])`: the back of the hand looks back, so the palm to the viewer; a small change: `moves.turn(c, 15, 70, 'R', side=10, bend=5)` |
-| What does it touch, and does it really? | hair, cheek, sash, the other hand, nothing | `eye` says touches, or how far off | the `moves.turn(... x= y= z=)` line `eye` prints; a hand that rests lies ON something |
-| Does anything go through anything, or stand off it? | | fingers in hair, hand in sleeve | a few thousandths of x y z |
-| Sleeves, skirt, hair? | they follow the film by themselves | | `c.spring('free')`: simulated instead, if the film's cloth does something hers cannot |
-| Eyes, brows, mouth? | | | `c.key(f, {'face.laugh': .8})`: an offset on top of the film's |
-Write the table's answers for the beats into `NOTES.md` before you change anything: what you have not looked at close to, you have not checked. The film can be wrong (six fingers, an arm too long, a hand that melts): then do what it means, not what it shows.
+World frame: height 1, feet at z = 0, she faces -Y, +X is her left. 30 frames per second. Do not edit `mq/`. "waiting for a Blender slot": other work shares this machine, your command goes on by itself. "NOT STARTED: only ... GB are free": make room, it is not your clip.
 A clip you are happy with goes into the library for every other character: `./maquette keep LABEL CLIP`.
 
-## Or from motion made by people
+## Without a film: motion made by people
 
 `moves.play` puts a clip of the library on her too: somebody's acting, her body, her legs and clothes. `ACTIONS.md` says what each action looks like and which clips show it (read the general part and your action's line).
 ```python
@@ -71,6 +63,7 @@ c = moves.play('nod', 'yes', speed=.9, amount=1.2, mirror=True, carriage=.85, ha
 c.key(20, {'head.side': 4}).key(40, {'head.side': 0})        # every channel keyed on it is an offset on top of the clip; hand_ik, the face, layers, cloth and checks as always
 ```
 Make it hers with few, large decisions: the carriage, the tempo, how big, one pose held longer, the face. Do not re-key what the clip already does well.
+Without a film `vary` still bakes, checks and draws candidates side by side; it ranks them by their faults alone.
 
 ## Or from a ready move
 
@@ -113,19 +106,15 @@ RIG = dict(paint=[('kosode', (.08, .01, .55), .03, 'leftUpperArm', .6)], smooth=
 `RIG['paint']` pulls the weights inside a sphere (you read the position off `look_weights.jpg` and the pose pictures, which
 share the world frame) toward one bone; `smooth` blurs a part's weights. Run `./mq.sh rig` after a change.
 
-## The order
+## A clip that is keyed
 
-1. **Look** at the ready move (`look_anim_CLIP.jpg` is already there) next to `ref/`. Write three lines in `NOTES.md`: who she is, what this clip
-   should say about her, and the two or three things you will change.
-2. **Pose.** `lab` the poses that carry the clip (a contact, the apex, the gesture, the hold). A clear silhouette from 3/4 AND from the front,
-   weight over the supporting foot, left and right never twins, hands alive.
-3. **Key** it: parameters first, then layers, then keys. `--fast` until green, then once with pictures.
-4. **Look close**: the table above for every beat, both hands and the face. Then watch it once, window by window. Fix what you see. Paths in `look_trail` should be arcs, dots close where it eases, wide where it is fast.
-5. **Review** once, fix what is serious, stop.
+`lab` the poses that carry it (a contact, the apex, the hold): a clear silhouette from 3/4 and from the front, weight over the supporting foot, left and right never twins. Then parameters, then layers, then keys. `--fast` until green, once with pictures, look at both hands and the face with `eye`, watch it once. Paths in `look_trail` are arcs: dots close where it eases, wide where it is fast.
 
-## Craft: what reads as alive (chibi, 30 fps)
+## Craft: what reads as alive
 
-- **Sizes, measured on 37 clips of a professional chibi** (thousandths of her height): an **idle** is one slow even wave of 2 to 5 s: hips 3-5, head 1-4, hands 4-9, chest 2-3 deg; hair and cloth move most (12-28). A hand at rest stays at
+**[chibi]** marks what was measured or tuned on a figure with a head a third of her height. On a full-size one (head a seventh) turn it down: arcs in proportion to her limbs, less squash, longer times (a big body is slower), and real proportions reach everywhere: cheek, hair, the other shoulder.
+
+- **Sizes [chibi], measured on 37 clips of a professional** (thousandths of her height): an **idle** is one slow even wave of 2 to 5 s: hips 3-5, head 1-4, hands 4-9, chest 2-3 deg; hair and cloth move most (12-28). A hand at rest stays at
   rest. A calm **walk**: 1.1-1.3 s for two steps, feet 220-300 fore and aft, pelvis 15-18 deg against the chest, hips up and down 20, the **head nearly still** (2-4 deg). Big arcs (200-400) belong to reactions, greetings, jumps.
 - **Timing.** Run 14-18 frames. A blink every 60-100 frames (3-4 frames shut). Jump: anticipation 6-10 frames (deep squash), launch 2-3, air 10-20, landing squash 3-5 deeper than you think, settle with an overshoot 6-10. Emotes: go there, **stay**, come back;
   hands and head rest for more than half of a gesture (breath and cloth keep it alive).
@@ -134,19 +123,18 @@ share the world frame) toward one bone; `smooth` blurs a part's weights. Run `./
   hair and sleeves by the springs. Use `drag` and keys offset by a frame or two. A body part that arrives overshoots and
   settles back (one extra key, 3-6 frames later, a few degrees past and back).
 - **Arcs.** Hands, head and feet travel on curves: add a breakdown key off the straight line.
-- **Squash and stretch.** The body has no scale: squash with `root.z` down, knees bent, spine bent and head dipped;
+- **Squash and stretch [chibi: strong; full size: a third of it].** The body has no scale: squash with `root.z` down, knees bent, spine bent and head dipped;
   stretch with root up, legs straight, arms up, head up.
-- **Exaggeration for chibi** is for emotes, jumps and reactions, not for rest and walking: there head turns and tilts 1.5-2x what a person does, hands open wide or curl tight. Feet lift clearly off the ground.
+- **Exaggeration [chibi]** is for emotes, jumps and reactions, not for rest and walking: there head turns and tilts 1.5-2x what a person does, hands open wide or curl tight. Feet lift clearly off the ground.
 - **Walks.** `walk` is the everyday one; `march` is big and proud: arms wide, knees high. Pick the one that is her.
 - **Wide sleeves are cloth** (simulated when a clip is baked: weight, air, the arm inside, her clothes beside them) and baked onto bones. Key the arm and the hand, never the sleeve. A sleeve a check finds
   fault with is taken again by itself, up to five times (`out/anim/CLIP.takes.json`). If it still fails, the arm asks too much of it: give it room (a few degrees more `out`), or a frame or two more for
   the move. Heavier, lighter, stiller cloth: `RIG = dict(cloth=dict(grav=9.8, air=14, drag=1.6))`, then `./mq.sh rig`.
 - **The arms.** They hang as close as her clothes let them (`BODY['hang']`); arms held off the body all the time read as a doll. A hand that
-  rests must rest ON something (`moves.fold`, `hand_ik` to a bone), never hover; in an idle the arms are at rest and head, eyes and breath do the acting (a hand held up reads as a pose). They are short: a hand reaches her cheek only with the elbow out and up.
+  rests must rest ON something (`moves.fold`, `hand_ik` to a bone), never hover; in an idle the arms are at rest and head, eyes and breath do the acting (a hand held up reads as a pose). [chibi] They are short: a hand reaches her cheek only with the elbow out and up.
 - **Contacts.** Feet are planned (`plant`), not keyed: never tune leg angles to make a foot stand still.
 - **Appeal.** Asymmetry, a slight head tilt in holds, the face playing along (`face.happy` in a cheerful walk, blinks).
 
 ## Done when
 
-`./mq.sh anim` passes every check, you have watched every clip once all through, and the review's serious points are fixed. In `NOTES.md`:
-what you decided, what you would do with more time, which tool you wished for.
+`./mq.sh anim` passes every check, you have watched the clip once all through, and one `review-anim` is dealt with (only what it calls serious). In `NOTES.md`: what you decided, what you would do with more time, which tool you wished for.
