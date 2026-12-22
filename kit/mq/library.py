@@ -58,7 +58,8 @@ def aims(C, S, K=None):
         a, b = (m[sd].lerp(A[sd][1], A[sd][0]) for sd in 'LR'); e = a + C.delta('chest') @ Vector(S['pair'][:3]) * hand - b
         for sd, x, g in (('L', a, -.5), ('R', b, .5)): A[sd] = [max(A[sd][0], w), x + e * g * w]
     R = {sd: (w_, x + C.wpos(C.SIDES[sd][0] + 'Hand') - m[sd]) for sd, (w_, x) in A.items() if w_ > .01}
-    if K is not None and K.own and C.BODY.get('fold'):                     # at rest her hands lie where hers lie (moves.fold), not where the other one's did: the difference at the clip's start, as far as the hand is still near that place
+    if K is not None and K.own and C.BODY.get('fold') and not getattr(K, 'holds', False):      # (with a racket in her hand she does not stand with folded hands)
+                            # at rest her hands lie where hers lie (moves.fold), not where the other one's did: the difference at the clip's start, as far as the hand is still near that place
         e = C.delta('chest'); o = C.wpos('chest'); here = {sd: e.inverted() @ (R[sd][1] - o) for sd in R}
         if not hasattr(K, 'restfix'):
             K.restfix = {}; _, y, z = C.BODY.get('sash', (.035, -.08, -.02)); h = C.BODY.get('hand', .08); fy, fz, _ = C.BODY['fold']; y = min(y, C.BODY.get('lap', y)) + fy; z += fz; K.home = {}

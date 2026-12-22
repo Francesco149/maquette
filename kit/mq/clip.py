@@ -47,7 +47,7 @@ class Clip:
         """She holds that thing (model.py, prop.py), her fingers closed on it, from frame start to end (default: all through); in a clip that does not say so it is not there."""
         h = (RIGI.get('held') or {}).get(name)
         if not h: raise TypeError(f'nothing called {name} is on her rig (hold() in model.py, then ./mq.sh rig); there is: {sorted(RIGI.get("held") or {})}')
-        a, b = -1e6 if start is None else start, 1e6 if end is None else end; s.held.setdefault(name, []).append((a, b)); k = f"shape{h['hand']}.hold_{name}"
+        a, b = -1e6 if start is None else start, 1e6 if end is None else end; s.held.setdefault(name, []).append((a, b)); setattr(s.take, 'holds', True) if s.take else None; k = f"shape{h['hand']}.hold_{name}"
         for f, w in ((max(a - ease, -1), 0. if start is not None else 1.), (max(a, 0), 1.), (min(b, s.frames), 1.), (min(b + ease, s.frames + 1), 0. if end is not None else 1.)): s.key(f, {k: w})
         return s
     def mark(s, name, frame, prop=None):

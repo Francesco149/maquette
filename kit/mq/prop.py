@@ -14,16 +14,20 @@ def hold(name, parts, hand='R', grip='shake', plate=None, colors=None):
     for p in parts: (geom.PARTS[p] if isinstance(p, str) else p).held = name
     nm = [p if isinstance(p, str) else p.name for p in parts]; HELD[name] = dict(parts=nm, hand=hand, how=grip if isinstance(grip, str) else '', grip=list(GRIP[grip] if isinstance(grip, str) else grip), plate=[p if isinstance(p, str) else p.name for p in plate or []], colors=colors); return HELD[name]
 
+def capped(V, F, ring, up):
+    """A flat end closed with quads round a middle point of its own (an even ring); up: the ring runs the way its outside looks."""
+    c = len(V); V.append(tuple(np.mean([V[i] for i in ring], 0))); R = ring + ring[:1]; F += [[c, *(R[i:i + 3] if up else R[i:i + 3][::-1])] for i in range(0, len(ring), 2)]
+
 def racket(name='racket', r=.080, handle=.10, thick=.0105, front='#d3283a', back='#26262e', wood='#deb478', hand='R', grip='shake', mat='cloth'):
     """A table tennis racket for a hand of a chibi's size (r: the blade's radius; a grown figure's is about .048): blade and handle, a rubber on either side."""
     from mq import geom, paint
     zc = handle * .52 + r * 1.02; n = 28; an = [2 * math.pi * i / n for i in range(n)]; R = lambda k, y: [(r * k * math.sin(a), y, zc - r * 1.05 * k * math.cos(a)) for a in an]; t = r * .075; uv = lambda V: [(v[0], v[2] + (0 if v[1] < 0 else 3 * r)) for v in V]
-    V = R(.93, -t * .6) + R(1, -t * .5) + R(1, t * .5) + R(.93, t * .6); F = [[k * n + i, k * n + (i + 1) % n, (k + 1) * n + (i + 1) % n, (k + 1) * n + i] for k in range(3) for i in range(n)] + [list(range(n))[::-1], list(range(3 * n, 4 * n))]
-    B = geom.Part(name, V, [f[::-1] for f in F], uv(V), mat); m = 10; H = []; G = []
+    V = R(.93, -t * .6) + R(1, -t * .5) + R(1, t * .5) + R(.93, t * .6); F = [[k * n + i, k * n + (i + 1) % n, (k + 1) * n + (i + 1) % n, (k + 1) * n + i] for k in range(3) for i in range(n)]; F = [f[::-1] for f in F]; capped(V, F, list(range(n)), True); capped(V, F, list(range(3 * n, 4 * n)), False)
+    B = geom.Part(name, V, F, uv(V), mat); m = 10; H = []; G = []
     for z, w, d in ((-.48, 1.22, 1.1), (-.42, 1.3, 1.15), (-.1, 1., 1.), (.35, 1.05, 1.), (.52, 1.5, .85), (.70, 2.6, .5)): H += [(thick * w * math.cos(2 * math.pi * i / m), thick * d * .92 * math.sin(2 * math.pi * i / m), z * handle) for i in range(m)]
-    G = [[k * m + i, k * m + (i + 1) % m, (k + 1) * m + (i + 1) % m, (k + 1) * m + i] for k in range(5) for i in range(m)] + [list(range(m))[::-1], list(range(5 * m, 6 * m))]; HD = geom.Part(name + '_grip', H, G, [(math.atan2(v[1], v[0]) * thick, v[2]) for v in H], mat); P = []
+    G = [[k * m + i, k * m + (i + 1) % m, (k + 1) * m + (i + 1) % m, (k + 1) * m + i] for k in range(5) for i in range(m)]; capped(H, G, list(range(m)), False); capped(H, G, list(range(5 * m, 6 * m)), True); HD = geom.Part(name + '_grip', H, G, [(math.atan2(v[1], v[0]) * thick, v[2]) for v in H], mat); P = []
     for s, q, c in ((-1, '_front', front), (1, '_back', back)):          # a rubber: a plate with an edge, a finger wide short of the handle
-        W = R(.955, s * t * .5) + R(.955, s * t * 1.5) + R(.90, s * t * 1.75); E = [[k * n + i, k * n + (i + 1) % n, (k + 1) * n + (i + 1) % n, (k + 1) * n + i] for k in range(2) for i in range(n)] + [list(range(2 * n, 3 * n))]; p = geom.Part(name + q, W, [f[::-s] for f in E], uv(W), mat); paint.fill(p, c); P.append(p)
+        W = R(.955, s * t * .5) + R(.955, s * t * 1.5) + R(.90, s * t * 1.75); E = [[k * n + i, k * n + (i + 1) % n, (k + 1) * n + (i + 1) % n, (k + 1) * n + i] for k in range(2) for i in range(n)]; E = [f[::-s] for f in E]; capped(W, E, list(range(2 * n, 3 * n)), s < 0); p = geom.Part(name + q, W, E, uv(W), mat); paint.fill(p, c); P.append(p)
     paint.fill(B, wood); paint.fill(HD, wood); hold(name, [B, HD, *P], hand, grip, P); return B
 
 def ball(name='ball', r=.024, color='#ffffff', hand='L', mat='cloth'):

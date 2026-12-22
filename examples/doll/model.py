@@ -61,3 +61,6 @@ fill(strand('hair_bang_mid', 2, 66, (4, -3), .066), HAIR)
 for n, az, tip, w in (('hair_bang_a.L', 22, (24, -5), .062), ('hair_bang_b.L', 42, (46, -9), .058), ('hair_bang_c.L', 34, (35, -2), .030), ('hair_side.L', 58, (58, -44), .058), ('hair_side_b.L', 96, (98, -62), .070)): pair(strand(n, az, 60, tip, w), HAIR)
 for i, az in enumerate((118, 141, 165)): pair(strand(f'hair_back_{i}.L', az, 64, (az, -66), .082, .004), HAIR)
 grad('hair*', 'z', (.60, '#a95538'), (.80, HAIR))
+
+# ---- something to hold: a thing of its own, in her hand only where a clip says so (clips.py)
+racket('racket')
