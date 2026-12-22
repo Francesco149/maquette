@@ -263,7 +263,10 @@ def deep_in(rest=False):
                 u = Vector((p.x - ctr.x, p.y - ctr.y, 0)); u = u.normalized() if u.length > 1e-6 else Vector((0, -1, 0)); r = t.ray_cast(p + u * 1e-4, u, .2)
                 if r[0] is not None and r[1].dot(u) > 0: best = max(best, h[3])
             if best > .004: bad[int(i)] = best
-        if rest: THRU[o.name] = set(bad); continue
+        if rest:
+            THRU[o.name] = set(bad)
+            if o.name not in (info.get('sheets') or {}): THRU[o.name] |= {int(i) for i in k if any(t.find_nearest(Vector(V[i]), .02)[0] is not None for t in T.values())}      # a tight sleeve's edge lies under the jacket it is sewn to, a little more or less of it as she lifts the arm
+            continue
         bad = {i: d for i, d in bad.items() if i not in THRU.get(o.name, ())}; seen = [i for i in bad]
         if bad: out[o.name] = (len(bad) / len(k), max(bad.values()), V[seen])
     return out
