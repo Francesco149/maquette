@@ -5,14 +5,14 @@ In model.py, in the thing's own frame: the middle of the grip at 0, the handle u
 plate: two flat parts, the side of her palm first, that look unlike each other: what a film is read by (filmprop.py) and where a ball is hit (c.mark). rig.py lays the thing into her hand and closes her fingers on it (rig()): the hand's shape hold_NAME."""
 import math
 import numpy as np
-A = np.array; API = ['racket', 'hold']; HELD = {}
-GRIP = dict(shake=(25., 0., .95), fan=(8., 0., .9), hammer=(0., 0., .95), pen=(78., 0., .75))      # how the handle lies in the hand: from across the palm (0, up past the thumb) toward along the fingers (90); turned about itself; how far along the palm (1: the knuckles)
+A = np.array; API = ['racket', 'ball', 'hold']; HELD = {}
+GRIP = dict(shake=(25., 0., .95), fan=(8., 0., .9), hammer=(0., 0., .95), pen=(78., 0., .75), palm=(0., 0., .55)); SAME = dict(shake='grip', pen='penhold', palm='palm_ball')      # how the handle lies in the hand: from across the palm (0, up past the thumb) toward along the fingers (90); turned about itself; how far along the palm (1: the knuckles). palm: it lies on the open hand. SAME: what hands.py calls that grip, when it has solved it
 
 def hold(name, parts, hand='R', grip='shake', plate=None, colors=None):
     """These parts are one thing, held in that hand. grip: a name in GRIP, or its three numbers. colors: what its two plates are called in a film's text, when they must keep their own."""
     from mq import geom
     for p in parts: (geom.PARTS[p] if isinstance(p, str) else p).held = name
-    nm = [p if isinstance(p, str) else p.name for p in parts]; HELD[name] = dict(parts=nm, hand=hand, grip=list(GRIP[grip] if isinstance(grip, str) else grip), plate=[p if isinstance(p, str) else p.name for p in plate or []], colors=colors); return HELD[name]
+    nm = [p if isinstance(p, str) else p.name for p in parts]; HELD[name] = dict(parts=nm, hand=hand, how=grip if isinstance(grip, str) else '', grip=list(GRIP[grip] if isinstance(grip, str) else grip), plate=[p if isinstance(p, str) else p.name for p in plate or []], colors=colors); return HELD[name]
 
 def racket(name='racket', r=.080, handle=.10, thick=.0105, front='#d3283a', back='#26262e', wood='#deb478', hand='R', grip='shake', mat='cloth'):
     """A table tennis racket for a hand of a chibi's size (r: the blade's radius; a grown figure's is about .048): blade and handle, a rubber on either side."""
@@ -25,6 +25,12 @@ def racket(name='racket', r=.080, handle=.10, thick=.0105, front='#d3283a', back
     for s, q, c in ((-1, '_front', front), (1, '_back', back)):          # a rubber: a plate with an edge, a finger wide short of the handle
         W = R(.955, s * t * .5) + R(.955, s * t * 1.5) + R(.90, s * t * 1.75); E = [[k * n + i, k * n + (i + 1) % n, (k + 1) * n + (i + 1) % n, (k + 1) * n + i] for k in range(2) for i in range(n)] + [list(range(2 * n, 3 * n))]; p = geom.Part(name + q, W, [f[::-s] for f in E], uv(W), mat); paint.fill(p, c); P.append(p)
     paint.fill(B, wood); paint.fill(HD, wood); hold(name, [B, HD, *P], hand, grip, P); return B
+
+def ball(name='ball', r=.024, color='#ffffff', hand='L', mat='cloth'):
+    """A ball lying on her open palm, for a serve: c.hold('ball', end=20), c.mark('toss', 20), and from there it is the game's."""
+    from mq import geom, paint
+    n, m = 14, 8; V = [(0, 0, -r)] + [(r * math.sin(math.pi * j / m) * math.cos(2 * math.pi * i / n), r * math.sin(math.pi * j / m) * math.sin(2 * math.pi * i / n), -r * math.cos(math.pi * j / m)) for j in range(1, m) for i in range(n)] + [(0, 0, r)]; at = lambda j, i: 1 + (j - 1) * n + i % n; e = len(V) - 1
+    F = [[0, at(1, i + 1), at(1, i)] for i in range(n)] + [[at(j, i), at(j, i + 1), at(j + 1, i + 1), at(j + 1, i)] for j in range(1, m - 1) for i in range(n)] + [[at(m - 1, i), at(m - 1, i + 1), e] for i in range(n)]; p = geom.Part(name, V, F, [(v[0] + (0 if v[1] < 0 else 2.2 * r), v[2]) for v in V], mat); paint.fill(p, color); hold(name, [p], hand, 'palm'); return p
 
 # ------------------------------------------------------------ into her hand (rig.py)
 def moments(V, F):
@@ -64,8 +70,8 @@ def lay(H, info, V, F):
     th = min((down(cost, s, [16, 12, 14, 12, 12], (-25, -45, -60, -12, -8), (110, 60, 60, 65, 80)) for s in ((40, 10, 0, 20, 20), (70, 0, 20, 30, 30), (30, 25, -20, 10, 30), (85, 10, 0, 10, 45), (10, 0, 0, 5, 5))), key=cost)
     tips = {f: min(min(gap(Q[f], H.r[f], k)) for k in (1, 2)) for f in FI} | {'Thumb': min(gap(H.thumb(th), rt, 2))}; return M, [round(float(v), 2) for f in FI for v in full(S[f])] + [round(float(v), 2) for v in th], {f: round(1000 * g, 1) for f, g in tips.items()}
 
-def rig(arm, HI, hand_mesh, shapes):
-    """The held things of build.json (HI) onto her rig: a bone prop_NAME under the hand, the parts laid into it, the hand's shape hold_NAME. Returns what clip, film and check need to know of them."""
+def rig(arm, HI, hand_mesh, shapes, holds=None):
+    """The held things of build.json (HI) onto her rig: a bone prop_NAME under the hand, the parts laid into it, the hand's shape hold_NAME. Returns what clip, film and check need to know of them. holds: grips hands.py has solved itself, {name: at, along, face} at her left hand."""
     import bpy
     from mathutils import Matrix
     from mq.hands import Hand
@@ -73,7 +79,11 @@ def rig(arm, HI, hand_mesh, shapes):
     for name, I in HI.items():
         obs = [bpy.data.objects[n] for n in I['parts']]; W = [A([v.co for v in o.data.vertices], float) for o in obs]; g = 1 if I['hand'] == 'L' else -1; s = A([g, 1, 1]); V = np.vstack(W) * s; F = []; k = 0
         for o, w in zip(obs, W): F += [[i + k for i in (p.vertices if g > 0 else reversed(p.vertices))] for p in o.data.polygons]; k += len(w)
-        M, shape, gaps = lay(Hand(arm.data.bones, hand_mesh), I, V, F); S = np.diag([-1., 1, 1, 1]); M = M if g > 0 else S @ M @ S; shapes['hold_' + name] = shape; b = 'prop_' + name; pa = {'L': 'left', 'R': 'right'}[I['hand']] + 'Hand'
+        H = Hand(arm.data.bones, hand_mesh); q = (holds or {}).get(SAME.get(I.get('how')))
+        if q: z, f = A(q['along'], float), A(q['face'], float); M = np.eye(4); M[:3, :3] = np.stack([np.cross(-f, z), -f, z], 1); M[:3, 3] = q['at']; shape, gaps = list(shapes[SAME[I['how']]]), {}
+        elif I.get('how') == 'palm': M = np.eye(4); M[:3, :3] = np.stack([H.a, -H.pal, H.m], 1); M[:3, 3] = H.w + H.m * H.L * I['grip'][2] + H.pal * (H.floor - V[:, 1].min()); shape, gaps = list(shapes['soft']), {}
+        else: M, shape, gaps = lay(H, I, V, F)
+        S = np.diag([-1., 1, 1, 1]); M = M if g > 0 else S @ M @ S; shapes['hold_' + name] = shape; b = 'prop_' + name; pa = {'L': 'left', 'R': 'right'}[I['hand']] + 'Hand'
         bpy.context.view_layer.objects.active = arm; bpy.ops.object.mode_set(mode='EDIT'); e = arm.data.edit_bones.new(b); e.head = M[:3, 3]; L = float(np.vstack(W)[:, 2].max()) * .6; e.tail = M[:3, 3] + M[:3, 2] * L; e.align_roll(tuple(-M[:3, 1])); e.parent = arm.data.edit_bones[pa]; e.use_deform = True; bpy.ops.object.mode_set(mode='OBJECT')
         for o in obs: o.data.transform(Matrix(M.tolist())); o.vertex_groups.clear(); o.vertex_groups.new(name=b).add(range(len(o.data.vertices)), 1., 'REPLACE'); o.modifiers.new('rig', 'ARMATURE').object = arm; o.parent = arm; o.hide_render = False; o.hide_set(False)
         J = dict(hand=I['hand'], bone=b, parts=I['parts'], plate=I['plate'], colors=I['colors'], M=M.round(5).tolist(), gaps=gaps)
@@ -81,7 +91,7 @@ def rig(arm, HI, hand_mesh, shapes):
             Q = [bpy.data.objects[n].data for n in I['plate']]; mm = []
             for q in Q: X = A([v.co for v in q.vertices], float); n_ = M[:3, 1]; fl = [list(p.vertices) for p in q.polygons if abs(A(p.normal) @ n_) > .8]; mm.append(moments(X, fl))
             J.update(mid=((mm[0][0] + mm[1][0]) / 2).round(5).tolist(), half=round(float(np.linalg.norm(mm[0][0] - mm[1][0]) / 2), 5), cov=((mm[0][1] + mm[1][1]) / 2).tolist(), area=round(float(mm[0][2]), 6), n=(-M[:3, 1]).round(5).tolist())      # at rest, in the room: middle, spread and the way its first plate looks
-        out[name] = J; print(f'HELD {name}: in her {I["hand"]} hand; from its skin (thousandths of her height): ' + ', '.join(f'{f} {x:g}' for f, x in gaps.items()))
+        out[name] = J; print(f'HELD {name}: in her {I["hand"]} hand; each finger from it (thousandths of her height): ' + ', '.join(f'{f} {x:g}' for f, x in gaps.items()))
     return out
 
 # ------------------------------------------------------------ in a clip (clip.py)
@@ -148,6 +158,7 @@ def grasp(K):
     from mathutils.bvhtree import BVHTree
     out = {}
     for n, I in shown(K).items():
+        if not I['gaps']: continue                                       # it lies on the palm, or hands.py answers for the grip
         o = next((o for o in K.meshes if o.name == 'hand.' + I['hand']), None)
         if o is None: continue
         if o.name not in OWN: gi = {g.index: g.name for g in o.vertex_groups}; OWN[o.name] = A([next((i for i, f in enumerate(('Thumb', 'Index', 'Middle', 'Ring', 'Little')) if f in gi[max(v.groups, key=lambda x: x.weight).group]), -1) if v.groups else -1 for v in o.data.vertices])

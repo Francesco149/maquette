@@ -62,6 +62,18 @@ Body, head, feet, timing and face come out close to the film by themselves. Do n
 Write the table's answers for the beats into `NOTES.md` before you change anything: what you have not looked at close to, you have not checked. The film can be wrong (six fingers, an arm too long, a hand that melts): then do what it means, not what it shows.
 A clip you are happy with goes into the library for every other character: `./maquette keep LABEL CLIP`.
 
+## What she holds
+
+A racket, a fan, a slipper is modelled apart (`racket()` or `hold()` in model.py, see `mq/prop.py`), lies on a bone of its own under her hand, and is there only in clips that say so.
+```python
+c = moves.play('forehand', 'forehand', time=[(0, 0), (14, 45), (19, 62), (24, 74), (60, 154)])      # filmed slowly, played at its real pace: (frame here, frame there)
+c.hold('racket')                             # all through, fingers closed on it; hold('ball', end=20): let go at 20
+c.mark('hit', 19)                            # a moment the game needs: name, frame, the racket's middle and the way its first side looks go out with the clip
+```
+- **Film from a stance that holds it**: a baked `ready` clip with `c.hold`, then `./mq.sh film-start ready`. Its two sides get two colours nothing else of her has, the cameras stand further off and on the side of that hand; the film's text says what it is by itself. The racket then says where the hand is and how it is turned: do not re-key that hand.
+- **Fast things are filmed slowly**: begin the text with "Extreme slow motion:" and "the single stroke lasts the whole shot", describe wind-up, stroke, end and way back with left and right; then `time=` gives it its pace: a stroke's fast part 4 to 6 frames, the wind-up 10 to 14, the end held 6 to 10, home in 20 to 25.
+- `held` in the checks: it goes through nothing of her, and her fingers lie on it.
+
 ## Or from motion made by people
 
 `moves.play` puts a clip of the library on her too: somebody's acting, her body, her legs and clothes. `ACTIONS.md` says what each action looks like and which clips show it (read the general part and your action's line).
