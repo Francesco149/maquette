@@ -85,7 +85,13 @@ class Check:
             V_, t = s.V0[n], s.T[n]; C = V_[t].mean(1); N = np.cross(V_[t[:, 1]] - V_[t[:, 0]], V_[t[:, 2]] - V_[t[:, 0]]); A = np.linalg.norm(N, axis=1); N /= A[:, None] + 1e-12; keep = []; by = []
             leg = [any(k in s.limb(s.W[n][f[0]]) for k in ('Leg', 'hips')) for f in t]
             for i in range(len(t)):
-                h = T.ray_cast(Vector(C[i]) + Vector(N[i]) * 2e-4, Vector(N[i]), .06)
+                p, m = Vector(C[i]), Vector(N[i]); far = 2e-4; h = (None,)
+                while far < .06:                                           # out through a garment from inside: the flank of a robe that an armpit looks at does not dress the armpit
+                    h = T.ray_cast(p + m * far, m, .06 - far)
+                    if h[0] is None or h[1].dot(m) > .1: break
+                    far += h[3] + 2e-4
+                else: h = (None,)
+                h = (*h[:3], far + h[3]) if h[0] is not None else h
                 if h[0] is None or s.kinds.get(who[h[2]]) == 'on:neck' or h[3] > .025 and s.kinds.get(who[h[2]]) not in ('suit', 'skirt') or who[h[2]] in s.sheets: continue
                 if s.cls[who[h[2]]] == 'skirt' and leg[i]:
                     if 'Lower' not in s.limb(s.W[n][t[i][0]]) and 'Foot' not in s.limb(s.W[n][t[i][0]]): s.under.append((n, i, who[h[2]], A[i] * .5e6))
@@ -125,8 +131,8 @@ class Check:
         SK = np.vstack([V[n] for n in s.skins]); names = [m for m in s.obs if len(s.T[m])]; now = s.tree(V, names); s.all = now[0]
         for n, (i, f, w, d0) in s.at.items():
             q = (SK[f] * w[:, :, None]).sum(1); d = np.linalg.norm(V[n][i] - q, axis=1); g = d - d0; lim = LIMITS['behind'] + .6 * d0; m = g > lim
-            if s.cls[n] == 'skirt': m &= np.array([any(k in s.limb(s.dom[x]) for k in ('Arm', 'Hand')) for x in f[:, 0]])      # round her legs a skirt goes its own way
-            else: m &= ~s.swings[n][i]
+            arm = np.array([any(k in s.limb(s.dom[x]) for k in ('Arm', 'Hand')) for x in f[:, 0]])
+            m &= arm if s.cls[n] == 'skirt' else arm | ~s.swings[n][i]      # round her legs a skirt, and what lies on it, goes its own way
             if m.sum() >= max(2, (.5 if np.ptp(s.V0[n], 0).max() < .1 else .1) * len(V[n])):
                 on = [s.limb(s.dom[x]) for x in f[m][:, 0]]; b = max(set(on), key=on.count); sh = m.sum() / len(V[n]); s.add('behind', n, pose, float(np.percentile(g[m], 90)) * 1000, f"{sh * 100:.0f}% of it is up to {np.percentile(g[m], 90) * 1000:.0f} from the skin it lay on ({b})", s.cure_behind(n, b, sh))
         for n in s.touch:
