@@ -182,33 +182,57 @@ PROFILE = {k: [(z, y * 1.15) for z, y in v] for k, v in PROFILE.items()}     # m
 OUTLINE = {'chibi': [(0, .12), (.1, .36), (.2, .54), (.3, .65), (.4, .73), (.5, .79), (.6, .84), (.8, .91), (1.0, .96), (1.2, .99), (1.5, 1.0), (1.8, .98), (2.1, .95), (2.7, .8)],
            'full':  [(0, .12), (.1, .34), (.2, .50), (.3, .60), (.4, .69), (.5, .77), (.6, .83), (.8, .91), (1.0, .96), (1.2, 1.0), (1.5, 1.0), (1.8, .92), (2.1, .75), (2.3, .5)]}
 CROSS = table([(-.1, .01), (0, 0), (.1, .01), (.25, .042), (.4, .085), (.55, .135), (.7, .20), (.82, .275), (.92, .37), (1, .52)])
+# The face beside its middle line: depth behind the nose tip at 0, .2, .4 ... 1 half widths from the middle, for heights from under the chin to the hairline. The same four models and one more, cut
+# in slices: from the cheekbone to the mouth the cheek is nearly one upright plane, and neither the nose nor the dip at the eyes reaches it. That is what a face at three quarters lives on
+CHEEK = {'chibi': [(0, .27, .33, .41, .51, .62, .75), (.1, .22, .285, .365, .46, .57, .70), (.2, .175, .235, .31, .405, .52, .65), (.3, .14, .19, .26, .355, .47, .60), (.45, .105, .15, .22, .31, .43, .57), (.6, .09, .135, .20, .29, .415, .555),
+                   (.8, .095, .135, .20, .285, .405, .545), (1., .115, .15, .205, .285, .40, .53), (1.2, .11, .14, .19, .265, .37, .49), (1.4, .085, .115, .165, .235, .33, .45), (1.6, .055, .085, .13, .195, .285, .41), (1.8, .045, .075, .12, .185, .285, .41), (2.1, .06, .09, .14, .21, .32, .45), (2.7, .30, .33, .38, .45, .56, .70)]}
+CHEEK['full'] = [(0, .38, *[v + .10 for v in CHEEK['chibi'][0][2:]])] + [(z, *[v + d for v in r]) for (z, *r), d in zip(CHEEK['chibi'][1:], (.09, .075, .06, .04, .035, .035, .035, .035, .06, .14, .28, .58, .8))]
 
 class Face:
     """The face mask: chin to hairline, ear to ear, open behind (hair and neck hide it). All quads, loops round the eyes.
       W half width at the eye line without ears, chin / eye: their heights z, nose_y: the nose tip's y (side picture)
       eye: HER LEFT eye opening as front-picture points [(x, z), ...] going round it, a star shape seen from its middle
-      profile [(z, y)], outline [(z, x)]: traced world coordinates replacing the preset where the reference shows them
-      nose: how far the small nose bump stands out, in W; hair: z of the hairline edge (hidden under the hair)"""
-    def __init__(s, W, chin, eye_z, nose_y, eye, kind='chibi', profile=None, outline=None, nose=.05, nose_z=None, hair=None, depth=1.0, cols=13, socket=.10, name='face', mat='face', texel=2.0):
+      profile [(z, y)], outline [(z, x)]: traced world coordinates replacing the preset where the reference shows them. The profile shapes the middle only: nose, bridge and mouth fade out beside it,
+        the cheeks are planes of their own (CHEEK) that hold at three quarters whatever the side picture draws
+      nose: how far the small nose bump stands out, in W; muzzle: how far to the side it (or an animal's muzzle) reaches, in W; hair: z of the hairline edge (hidden under the hair)
+      cheek: fuller (+) or hollower (-) cheeks, in W: one number or [(z, number), ...], up to .06; tuck: how far the shell slips in under the hair behind the temples, in W
+      depth: how fast the face turns to the side, 1 as measured on good models, .85 to 1.15"""
+    def __init__(s, W, chin, eye_z, nose_y, eye, kind='chibi', profile=None, outline=None, nose=.05, nose_z=None, hair=None, depth=1.0, cols=13, socket=.10, name='face', mat='face', texel=2.0, cheek=0., muzzle=.13, tuck=.05):
         s.W, s.chin, s.H, s.ny = W, chin, eye_z - chin, nose_y; SCALE['face'] = min(1., W / .115)
         s.prof = table([((z - chin) / s.H, (y - nose_y) / W) for z, y in profile] if profile else PROFILE[kind])
         s.out = table([((z - chin) / s.H, x / W) for z, x in outline] if outline else OUTLINE[kind])
-        s.nose = nose; s.nz = (nose_z - chin) / s.H if nose_z else .56; s.depth = depth; s.top = ((hair - chin) / s.H) if hair else 2.3
+        s.nose = nose; s.nz = (nose_z - chin) / s.H if nose_z else .56; s.top = ((hair - chin) / s.H) if hair else 2.3; s.muzzle = muzzle; s.tuck = tuck
+        s.depth = min(max(depth, .85), 1.15)
+        if s.depth != depth: print(f'NOTE Face: depth {depth} held at {s.depth}: a face that turns away faster loses its far eye and cheek at three quarters. Where the side picture draws the eye further back, let the plate and the lash go there')
+        ck = np.broadcast_to(cheek, ()) if np.isscalar(cheek) else None; s.full = (lambda h: float(np.clip(ck, -.06, .06)) + 0 * h) if ck is not None else (lambda f: lambda h: np.clip(f(h), -.06, .06))(table([((z - chin) / s.H, v) for z, v in cheek]))
+        s.rails = [table([(r[0], r[1 + j]) for r in CHEEK[kind]]) for j in range(6)]
+        h = np.linspace(1.3, min(1.9, s.top), 9); k = np.linspace(.12, .4, 9); up, lo = (float(np.median(s.prof(q) - s.rails[0](q))) for q in (h, k)); s.off = np.clip([lo, up], -.06, .08)      # a head set further back behind a long nose, or a chin that recedes: the cheeks follow, so far
+        if max(up, lo) > .13: print(f'NOTE Face: the profile lies {max(up, lo):.2f} W deeper than on good models ({"forehead" if up > lo else "chin"}); the cheeks follow by {max(s.off):.2f}: at three quarters they would fall away')
+        q = np.linspace(0, .62, 60); J = np.r_[np.c_[np.linspace(0, s.out(0.), 8)[:-1], np.zeros(7)], np.c_[s.out(q), q]]      # the jaw line from the chin's middle up to below the ear, by its length, the corners at the chin rounded
+        for _ in range(3):
+            J = curve(J, 60); K_ = np.vstack([J[1] * [-1, 1], J, 2 * J[-1:] - J[-2:-1]])
+            for _ in range(4): K_[1:-1] = (K_[:-2] + 2 * K_[1:-1] + K_[2:]) / 4; K_[0] = K_[2] * [-1, 1]; K_[-1] = 2 * K_[-2] - K_[-3]
+            J = K_[1:-1] - [0, K_[1, 1]]
+        s.jaw = [table(list(zip(np.linspace(0, 1, 60), J[:, i]))) for i in (0, 1)]
         s.eye = A(eye); s._build(cols, socket, name, mat, texel)
     def y(s, x, z):
         """The skin's depth under a front-picture point (world units): put brows, lashes and the mouth on it."""
-        ze = (A(z) - s.chin) / s.H; o = np.maximum(s.out(ze), .05); t = np.clip(abs(A(x)) / s.W / o, 0, 1)
-        flat = np.clip(ze / .5, .45, 1)
-        b = s.nose * np.exp(-(A(x) / s.W / .075) ** 2 - ((ze - s.nz) / .10) ** 2)
-        return s.ny + s.W * (s.prof(ze) + CROSS(t) * flat * s.depth - b)
+        h = (A(z) - s.chin) / s.H; a = abs(A(x)) / s.W; o = np.maximum(s.out(h), .05); a = np.minimum(a, o); k = np.clip((h - .3) / .9, 0, 1); off = s.off[0] + (s.off[1] - s.off[0]) * k * k * (3 - 2 * k)
+        R = np.stack(np.broadcast_arrays(*[f(h) for f in s.rails])); R = np.concatenate([R[1:2], R, 2 * R[-1:] - R[-2:-1]]); u = np.broadcast_to(a / .2, R.shape[1:]); i = np.clip(u.astype(int), 0, 4); t = u - i; p, q, r, e = (np.take_along_axis(R, (i + j)[None], 0)[0] for j in range(4))
+        c = .5 * (2 * q + (r - p) * t + (2 * p - 5 * q + 4 * r - e) * t ** 2 + (3 * q - p - 3 * r + e) * t ** 3); m = s.rails[0](h)      # the cheek planes, and their own middle
+        k = np.clip((h - 1.5) / .4, 0, 1); off = off + np.maximum(s.prof(h) - m - off, 0) * k * k * (3 - 2 * k)      # the crown falls back as a whole
+        d = s.prof(h) - m - off; band = np.exp(-((h - s.nz) / .17) ** 2); w = s.muzzle * band + .32 * (1 - band)      # what the profile has beyond them: the nose narrow, brow and chin broad
+        g = np.clip((a / o - .72) / .28, 0, 1); edge = .20 * (1 - np.sqrt(np.maximum(1 - g * g, 0))) * np.clip(h / .35, 0, 1)                                # round into the side
+        b = s.nose * np.exp(-(a / .075) ** 2 - ((h - s.nz) / .10) ** 2)
+        return s.ny + s.W * (m + off + (c - m) * s.depth + d * np.exp(-(a / w) ** 2) + edge * s.depth - b - s.full(h) * np.clip(a / .4, 0, 1) ** 2)
     def _S(s, u, v):
         """Grid coordinates to the surface. u: 0 middle, .8 the front outline, 1 the ear line; v: 0 jaw line, 1 hairline."""
         u, v = A(u), A(v); f = np.minimum(u / .8, 1); w = np.clip((u - .8) / .2, 0, 1)
-        jaw = .62 * f ** 1.9; zj = np.where(w > 0, .62 + .12 * w, jaw); ze = zj + (s.top - zj) * v
+        jaw = s.jaw[1](f); zj = np.where(w > 0, jaw + .12 * w, jaw); ze = zj + (s.top - zj) * v
         fx = np.sin(f * math.pi / 2) ** .92 * (1 - v * 0) ; o = s.out(ze)
-        xj = np.where(f < 1, s.out(jaw) * np.where(jaw < .02, f / .16 + 0, 1), o); k = np.clip(v / .22, 0, 1); k = k * k * (3 - 2 * k)
+        xj = np.where(f < 1, s.jaw[0](f), o); k = np.clip(v / .22, 0, 1); k = k * k * (3 - 2 * k)
         x = (xj * (1 - k) + o * fx * k) * s.W; x = np.minimum(x, o * s.W); x = np.where(f <= 0, 0, x)
-        z = s.chin + ze * s.H; y = s.y(x, z); y = y + w * s.W * (.55 - .1 * v) * s.depth; x = x * (1 - .05 * w * w)
+        z = s.chin + ze * s.H; y = s.y(x, z); y = y + w * s.W * (.55 - .1 * v); x = x * (1 - s.tuck * w * w)
         return np.stack([x, y, z], -1)
     def _build(s, cols, socket, name, mat, texel):
         G = 121; gu, gv = np.meshgrid(np.linspace(0, .8, G), np.linspace(.0, 1, G)); D = s._S(gu, gv)
@@ -255,10 +279,10 @@ class Face:
             o = len(P); b = s.rim.mean(0); q = b + (s.rim - b) * [sh, 1, sh]; q[:, 1] = s.rim[:, 1] + socket * s.W * d
             P = np.vstack([P, q]); uv = np.vstack([uv, cen + (uv[prev] - cen) * (1 - .04 * d)]) if d < 1 else np.vstack([uv, cen + (uv[o - k:o] - cen) * .95]); cur = list(range(o, o + k))
             f += [[prev[j], prev[(j + 1) % k], cur[(j + 1) % k], cur[j]] for j in range(k)]; prev = cur
-        jr = idx[0]; J = P[jr]; prev = jr                                # under the jaw, back to the neck
-        for t, dz in ((.35, .015), (.75, .05), (1, .10)):
-            o = len(P); tgt = np.stack([J[:, 0] * .55, np.full(len(J), s.ny + s.W * 1.02), np.full(len(J), s.chin + .12 * s.H)], 1)
-            q = J * (1 - t) + tgt * t; q[:, 2] = np.maximum(J[:, 2], J[:, 2] * (1 - t) + (s.chin + .75 * s.H) * t * np.clip(J[:, 0] / s.W, 0, 1)) + dz * s.H; P = np.vstack([P, q]); uv = np.vstack([uv, uv[jr] - [0, t * s.W * .6]]); cur = list(range(o, o + len(jr)))
+        jr = idx[0]; J = P[jr]; prev = jr                                # under the jaw, back to the neck: a small roll first, then one plane that rises to the ears, no keel under the chin
+        tgt = np.stack([J[:, 0] * .6, np.maximum(J[:, 1], s.ny + s.W * 1.02), np.maximum(J[:, 2] + .03 * s.H, s.chin + (.25 + .5 * J[:, 0] / s.W) * s.H)], 1)
+        for t in (.12, .5, 1):
+            o = len(P); q = J + (tgt - J) * np.stack([t ** 1.6 + 0 * J[:, 0], t + 0 * J[:, 0], t ** 1.5 + 0 * J[:, 0]], 1); P = np.vstack([P, q]); uv = np.vstack([uv, uv[jr] - [0, t * s.W * .6]]); cur = list(range(o, o + len(jr)))
             f += [[cur[j], cur[j + 1], prev[j + 1], prev[j]] for j in range(len(jr) - 1)]; prev = cur
         n = len(P); on = abs(P[:, 0]) < 1e-9; mp = np.zeros(n, int); V = list(P); UV = list(uv * [1, 1])
         for i in range(n):
