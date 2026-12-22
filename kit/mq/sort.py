@@ -128,6 +128,9 @@ class Sort:
             elif s.is_sleeve(n): s.put(n, 'sleeve', 'cloth on one arm')
             elif s.is_band(n): s.put(n, 'band', 'a low ring round the waist')
         s.robes(); s.strings([n for n in todo if n not in s.kind or s.kind[n] == 'head' and n.startswith('ear') or s.kind[n] == 'hair' and not n.startswith('hair')]); s.pieces([n for n in todo if n not in s.kind])
+        for n in [n for n in todo if s.kind[n].endswith(('UpperArm', 'UpperLeg')) and s.kind[n].startswith('on:')]:      # a tie round a sleeve holds the sleeve, not the arm
+            h = min(((float(np.median(s.tree(m).query(s.D[n])[0])), m) for m in s.rivals(n) if s.kind[m] in ('sleeve', 'suit', 'cloth')), default=(9, ''))
+            if h[0] < .008: s.put(n, 'over:' + h[1], 'a ring round ' + h[1])
         for n in [n for n in todo if s.kind[n] == 'head' and s.P[n][2] not in HEADMATS]:      # an ear's lining, its fur, its ring
             h = s.host(n)
             if h and s.kind[h].startswith('tail'): s.put(n, 'over:' + h, 'goes with that ear')
@@ -201,7 +204,8 @@ class Sort:
         """What sits on something else. Small things that touch each other are one piece; a thin thing lying on a garment bends with it; a board, a bag or a clasp keeps its shape."""
         flat = {}; big = [n for n in names if s.size[n] >= SMALL]
         for n in names:
-            h = s.host(n)
+            h = s.host(n); su = next((m for m in s.rivals(n) if s.kind.get(m) == 'suit' and s.size[n] >= .05 and np.percentile(s.tree(m).query(s.D[n])[0], 90) < .014), None)
+            if su: flat[n] = su; continue                                # braces, a strap down a trouser leg: the cloth under it bends, and it with it, whatever it is buttoned to
             if not h or s.kind.get(h) == 'band' and s.size[n] >= .05: continue
             d = s.tree(h).query(s.D[n])[0]; k = s.kind.get(h, 'cloth').split(':')[0]
             if s.size[n] >= .05 and k in ('suit', 'skirt', 'tail', 'cloth', 'over', 'sleeve') and (np.percentile(d, 90) < .014 or k == 'tail' and np.median(d) < .03): flat[n] = h
@@ -213,7 +217,7 @@ class Sort:
             else: s.put(n, 'cloth', 'worn close to her')
         for n in [n for n in names if n not in s.kind and s.size[n] >= .04]:      # a short sock on a short leg
             if any(np.median(r[m := (t > -.1) & (t < 1.1)]) < 2.2 * s.R[a + x] and sectors(f[m]) >= 11 for _, a, c in LIMBS for x in ('.L', '.R') for t, r, f in [round_axis(s.D[n], s.J[a + x], s.J[c + x])] if ((t > -.1) & (t < 1.1)).mean() > .5): s.put(n, 'cloth', 'round a limb, close to it')
-        tiny = [n for n in names if n not in s.kind]; lone = [n for n in tiny if n in flat and s.size[n] >= .05 and s.size[n] > 3 * np.sort(s.hi[n] - s.lo[n])[0]]
+        tiny = [n for n in names if n not in s.kind]; lone = [n for n in tiny if n in flat and s.size[n] >= .05 and (s.kind.get(flat[n]) == 'suit' or s.size[n] > 3 * np.sort(s.hi[n] - s.lo[n])[0])]
         for n in lone: s.put(n, 'over:' + flat[n], 'lies on it')
         tiny = [n for n in tiny if n not in lone]; grp = {n: [n] for n in tiny}; pairs = []
         for i, a in enumerate(tiny):

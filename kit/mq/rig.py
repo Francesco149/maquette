@@ -402,6 +402,12 @@ class Rig:
         for n, k in s.kind.items():
             if k == 'suit': names, W = s.weights[n]; s.weights[n] = (names, s.ease(n, W / (W.sum(1, keepdims=True) + 1e-12)))
         s.tuck(('suit',))
+        for r in [r for r, k in s.kind.items() if k[3:] in s.bones and s.sorted.why[r].startswith('a ring')]:      # and what a collar's or a cuff's ring lies on is held by it
+            for n in [n for n, k in s.kind.items() if k == 'suit']:
+                b = s.kind[r][3:]; f = np.clip(2 - s.sorted.near(s.V(n), [r]) / .02, 0, 1); names, W = s.weights[n]; names = list(names)
+                if f.max() < .05: continue
+                if b not in names: names.append(b); W = np.hstack([W, np.zeros((len(W), 1))])
+                f = f * f * (3 - 2 * f); W = W / (W.sum(1, keepdims=True) + 1e-12) * (1 - f)[:, None]; W[:, names.index(b)] += f; s.weights[n] = (names, W)
 
     def cloth_weights(s):
         sk = s.skin; bones = sk['bones']; bi = {b: i for i, b in enumerate(bones)}; dom = sk['W'].argmax(1)
@@ -589,7 +595,8 @@ class Rig:
         from scipy.spatial import cKDTree
         done = {n for n in s.kind if s.word(n) not in ('on', 'over', 'span')}
         def spot(X, b):                                                    # the mean weights of b where X lies closest to it
-            D = s.sorted.D[b]; dd = sort.KD(X).query(D)[0]; at = D[dd <= max(np.percentile(dd, 2), dd.min() + .003)]; names, _ = s.weights[b]; W, _ = s.copy_part(at[:: max(1, len(at) // 60)], b); return names, W.mean(0, keepdims=True)
+            D = s.sorted.D[b]; dd = sort.KD(X).query(D)[0]; at = D[dd <= max(np.percentile(dd, 2), dd.min() + .003)]; names, _ = s.weights[b]; W, _ = s.copy_part(at[:: max(1, len(at) // 60)], b); limb = lambda q: q[:4] if q.startswith(('left', 'right')) else 'trunk'; L = np.array([limb(names[k]) + ('Leg' if 'Leg' in names[k] or 'Foot' in names[k] else '') for k in W.argmax(1)]); one = max(set(L), key=list(L).count)
+            w = W[L == one].mean(0, keepdims=True); w[0, np.argsort(-w[0])[2:]] = 0; return names, w / w.sum()      # of a pouch between hip and hanging sleeve only the hip; two bones: a hose has two ends, and a point holds four
         def put(n):
             if n in done or n in s.under_way: return
             s.under_way.add(n); X = s.V(n); w, _, x = s.kind[n].partition(':')
@@ -619,9 +626,9 @@ class Rig:
             if c not in ('cloth', 'skirt') or s.small(n) or only and s.kind[n] not in only: continue
             X = s.V(n); z = X[:, 2]
             if z.max() < lo or z.min() > hi: continue
-            fd = .03 if not only else .008; g = np.clip(np.minimum((z - lo) / fd + 1, (hi - z) / fd + 1), 0, 1); g = g * g * (3 - 2 * g)
+            fd = .03 if not only else .02; g = np.clip(np.minimum((z - lo) / fd + 1, (hi - z) / fd + 1), 0, 1); g = g * g * (3 - 2 * g)
             if s.kind[n] == 'cloth' and z.min() > s.J['knee.L'].z: g = np.where(z < hi, 1., g)                 # a jacket's tail under the band hangs from it
-            if s.kind[n] == 'suit': g = g * np.clip(2 - s.sorted.near(X, [m for m, k in s.kind.items() if k == 'band']) / .02, 0, 1)      # only what is under it: the arms hang at the same height
+            if s.kind[n] == 'suit': g = g * np.clip(1.5 - s.sorted.near(X, [m for m, k in s.kind.items() if k == 'band']) / .013, 0, 1)      # only what is under it: the arms hang at the same height
             if c == 'skirt' and s.skirt[n]['top'] < lo + .012: g = np.where(z < hi, np.clip((z - lo) / .008, 0, 1), g)      # it swings from the belt's lower edge
             elif c == 'skirt': g = np.where(z > lo, g, 0) * np.clip((z - (hi - .03)) / .03 + 1, 0, 1)   # a skirt turns on its waist, under the band
             names, W = s.weights[n]; names = list(names)
