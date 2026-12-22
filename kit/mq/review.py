@@ -17,9 +17,10 @@ load = lambda: json.load(open(F)) if os.path.exists(F) else []
 def save(L): json.dump(L, open(F, 'w'), indent=1)
 def pic(p, box=None, n=900):
     I = Image.open(p).convert('RGBA'); B = Image.new('RGBA', I.size, (*BG, 255)); B.alpha_composite(I); B = B.crop([round(v) for v in box]) if box else B; k = n / B.height; return B.convert('RGB').resize((max(1, round(B.width * k)), n), Image.LANCZOS)
-def row(ims, names):
+def row(ims, names, lines=False):
     S = Image.new('RGB', (sum(i.width for i in ims) + 6 * (len(ims) - 1), ims[0].height), (40, 40, 40)); D = ImageDraw.Draw(S); x = 0
     for i, n in zip(ims, names): S.paste(i, (x, 0)); D.text((x + 10, 8), n, fill=(255, 255, 80), font_size=26, stroke_width=2, stroke_fill=(0, 0, 0)); x += i.width + 6
+    for k in range(1, 10) if lines else (): D.line([(0, S.height * k / 10), (S.width, S.height * k / 10)], fill=(90, 90, 110), width=2)
     return S
 
 def sheets(D):
@@ -32,8 +33,13 @@ def sheets(D):
         if not os.path.exists(p) and v == 'q' and os.path.exists(R + 'look_q.png'): p = R + 'look_q.png'; box = head(p)
         if os.path.exists(C + f'face_{v}.png'): L = [(pic(p, box), 'drawing' + (', turned less or more' if v == 'q' else ''))] if os.path.exists(p) else []; L += [(pic(C + f'face_{v}.png'), 'model')] + ([(pic(C + 'faceclay_q.png'), 'model, clay')] if v == 'q' else []); row(*zip(*L)).save(f'{D}/face_{name}.jpg', quality=90)
     L = [(pic(f'{C}face_round{i}.png'), 'model, ' + n) for i, n in ((0, 'the other side'), (2, 'from below'), (3, 'from below')) if os.path.exists(f'{C}face_round{i}.png')]; L and row(*zip(*L)).save(D + '/face_4_round.jpg', quality=90)
+    E = [C + f'face_{n}.png' for n in ('q', 'round0', 'round2', 'round3')]
+    if all(map(os.path.exists, E)):                                    # the eyes once more, twice as near: skin where white belongs is a sliver
+        S = Image.new('RGB', (2006, 1006), BG)
+        for k, (p, x, y) in enumerate(zip(E, (.05, .35, .05, .35), (.33, .33, .23, .23))): n = Image.open(p).width; I = pic(p, (x * n, y * n, (x + .6) * n, (y + .3) * n), 500); S.paste(I, (k % 2 * 1006, k // 2 * 506))
+        S.save(D + '/face_5_eyes.jpg', quality=92)
     tight = lambda p: pic(p, Image.open(p).convert('RGBA').getchannel('A').point(lambda a: 255 * (a > 127)).getbbox(), 1300)      # all at one height
-    if os.path.exists(R + 'look_original.png'): row([tight(p) for p in (R + 'look_original.png', R + 'front.png', C + 'tex_front.png')], ['the design', 'the measured drawing', 'model']).save(D + '/body_design.jpg', quality=90)
+    if os.path.exists(R + 'look_original.png'): row([tight(p) for p in (R + 'look_original.png', R + 'front.png', C + 'tex_front.png')], ['the design', 'the measured drawing', 'model'], True).save(D + '/body_design.jpg', quality=90)
     for p in os.listdir(OUT):
         if p.startswith('look_') and p.endswith('.jpg'): shutil.copy(OUT + p, D)
 
@@ -63,7 +69,7 @@ elif cmd == 'again':
         pages.append(r)
     for i in range(0, len(pages), 2):                                  # two faults a picture
         S = [row(*zip(*p)) for p in pages[i:i + 2]]; P = Image.new('RGB', (S[0].width, sum(q.height + 6 for q in S))); [P.paste(q, (0, k * (q.height + 6))) for k, q in enumerate(S)]; P.save(f'{R}/faults_{i // 2 + 1}.jpg', quality=90)
-    for p in ('face_1_front', 'face_2_quarter', 'face_3_side', 'face_4_round'): os.path.exists(f'{N}/{p}.jpg') and shutil.copy(f'{N}/{p}.jpg', R)
+    for p in ('face_1_front', 'face_2_quarter', 'face_3_side', 'face_4_round', 'face_5_eyes'): os.path.exists(f'{N}/{p}.jpg') and shutil.copy(f'{N}/{p}.jpg', R)
     open(R + '/AGENTS.md', 'w').write(open(HERE + '/REVIEW_AGAIN.md').read() + '\n' + '\n'.join(f"{f['id']} | {'SERIOUS' if f['grave'] else 'minor'} | {f['where']} | {f['what']} | {f['should']}" for f in L) + '\n')
 elif cmd == 'close':
     L = load(); A = list(faults(open(OUT + 'review_again.md').read(), True)); by = {f['id']: f for f in L}; k = max(by, default=0); n = 1 + max([int(d) for d in os.listdir(OUT + 'review') if d.isdigit()], default=0); os.path.isdir(OUT + 'review/now') and os.rename(OUT + 'review/now', f'{OUT}review/{n}')

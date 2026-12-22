@@ -15,7 +15,7 @@ bb() { "$B" -b --disable-autoexec "$@" 2>&1; }
 pics() { L=(); for f in "$1"/*.png; do f_=$(basename "$f" .png); L+=("${f_#??_}=$f"); done; }      # pictures named NN_label: the label under each
 sheet() { uv run -q --script mq/sheet.py "$@"; }
 fresh() {                                                              # fresh OUTFILE: a new agent, who knows nothing of this run, judges the folder $R
-  if [ -n "${MQ_AGENT:-}" ]; then (cd "$R" && $MQ_AGENT "Read AGENTS.md in this folder and answer it.") 2>/dev/null | tee "$1"
+  if [ -n "${MQ_AGENT:-}" ]; then (cd "$R" && $MQ_AGENT "Read AGENTS.md in this folder and answer it. Write the same answer into answer.md there.") 2>/dev/null | tee "$1"; [ ! -s "$R/answer.md" ] || cp "$R/answer.md" "$1"      # what a program says after the answer is not the answer
   else echo "No MQ_AGENT is set (agent.env), so start the reviewer yourself: a fresh agent or subagent that knows nothing of your work, in the folder"; echo "  $R"
        echo "with the one instruction: Read AGENTS.md in this folder and answer it. Save its answer as $1. Do not review your own work instead."; fi; }
 case "${1:-help}" in
