@@ -40,13 +40,14 @@ def faults(ws, T, lab, rgba, face='face', meant=(), step=None):
         skin |= q
         for v, c in see.items():
             R = rgba(f'{ws}/ref/{v}.png', 1024); X = lab(R); r = axes(*MEASURED[v])[0]; k = q & (c > .5); i = np.round(511.5 + S.P[k] @ r * 819.2).astype(int).clip(0, 1023); j = np.round(511.5 - (S.P[k][:, 2] - .5) * 819.2).astype(int).clip(0, 1023); ij = np.unique(j * 1024 + i); tones.append(X.reshape(-1, 3)[ij][flat(R, X).ravel()[ij]])
+    if not tones: return S, [], skin
     X = np.vstack(tones); X = X[(X[:, 0] > .42 * base[0]) & (X[:, 0] < base[0] - 6)]; n = np.convolve(np.bincount(X[:, 0].astype(int), minlength=101), np.ones(5), 'same'); deep = min(np.flatnonzero(n > 25).min() if (n > 25).any() else 99, base[0] - 14) - 6      # the darkest tone skin is drawn with, and a little
     dark = skin & (L[:, 0] < deep); hid = dark & (best < EDGE); i = np.flatnonzero(hid); hid[i] = np.max([S.seen(*a)[i] for a in ROUND], 0) > .15; i = np.flatnonzero(hid)
     if not len(i): return S, [], hid
     P = S.P[i]; away = lambda q, r: cKDTree(S.P[q]).query(P, distance_upper_bound=r)[0] > r if q.any() else np.ones(len(P), bool); mat = S.mats[S.part]; ok = away(np.isin(mat, ('eye', 'mouth')) & ~skin & (see.get('front', best) > .3), .08 * W)      # lash, socket and mouth have their own checks
     q = (best > EDGE) & dark; d, k = cKDTree(S.P[q] * (-1, 1, 1)).query(P, distance_upper_bound=.004) if q.any() else (np.full(len(P), 9.), 0); ok &= d > .004                                                      # drawn on the other side of her
     r = .035 * W; D = S.P[dark]; full = np.array(cKDTree(D).query_ball_point(P, r, return_length=True)) * np.median(S.area[dark]) / (np.pi * r * r)
-    hair = (mat == 'hair') & (S.step > 0); H, n = np.unique(np.round(L[hair] / 6), axis=0, return_counts=True); H = H[n > .02 * n.sum()] * 6
+    hair = mat == 'hair'; H, n = np.unique(np.round(L[hair] / 6), axis=0, return_counts=True); H = H[n > .02 * n.sum()] * 6
     if len(H): ok &= ~((cKDTree(H).query(L[i])[0] < 9) & ~away(hair, .12 * W) & (full > .6))                                                                # the scalp and the shade between the locks, painted as hair; a line is no scalp
     for x, y, z, r_ in meant: ok &= np.linalg.norm(P - (x, y, z), axis=1) > r_
     hid[i[~ok]] = 0; i = i[ok]
@@ -57,7 +58,7 @@ def faults(ws, T, lab, rgba, face='face', meant=(), step=None):
     return S, sorted(out, key=lambda f: -f['area']), hid
 
 def robbed(ws, S, twice):
-    """Of the texels two places wanted in different colours (paint.py): what of the places that lost can be seen from anywhere, [(ten-thousandths of her height squared, what paint.py said)]."""
+    """Of the texels two places wanted in different colours (paint.py): what of the places that lost can be seen from anywhere, [(ten-thousandths of her height squared, by how strong it is, what paint.py said)]."""
     f = ws + '/out/twice.npz'
     if not twice or not os.path.exists(f): return []
     Z = np.load(f); out = []; top = None

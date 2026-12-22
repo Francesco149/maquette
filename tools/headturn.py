@@ -1,6 +1,6 @@
 """How far a head is turned in a three-quarter drawing, and where it lies (sheet_to_task.py --face-q). The front close-up is bent over a face of the kit's average depth and turned by every angle; the angle at which eyes, nose and mouth fall on
-the drawn ones is the drawing's. An image model asked for 40 degrees draws anything from 25 to 55, and a gate that compares at the wrong angle teaches the wrong face."""
-import os, sys
+the drawn ones is the drawing's. An image model asked for 40 degrees draws anything from 20 to 50, and a gate that compares at the wrong angle teaches the wrong face. Heads that fall back as theirs do in the side picture come out within 4 degrees, others up to 20 off:
+there the distance of the pupils decides, and this only finds the place."""
 import numpy as np
 from PIL import Image
 from scipy import ndimage as nd
@@ -30,7 +30,7 @@ def fit(F, S, Q, foc, px, kind, mid, n=120, deg=None):
         O, t = turned(*P, foc, W, c, d, n); ys, xs = np.flatnonzero(t.any(1)), np.flatnonzero(t.any(0)); s = (slice(ys[0], ys[-1] + 1), slice(xs[0], xs[-1] + 1)); return headshot.features(O, 1.)[1:][(slice(None), *s)], nd.gaussian_filter(t, 1.)[s] * (O[s][..., 3] > 127), s
     G = headshot.features(small(S, n / S.shape[0]), 1.)[1:]; side = []
     for c in np.arange(.7, 2.5, .1): T, t, s = view(c, 90); side.append((float(headshot.misfit(T, t, G[(slice(None), *s)], 0)[0, 0]), c))      # her own side picture says how fast
-    c0 = min(min(side)[1], 1.5)
+    top = np.flatnonzero((Q[..., 3] > 127).any(1))[0]; c0 = min(min(side)[1], 1.5)
     def go(degs, sizes, falls):
         for k in sizes:
             G = headshot.features(small(Q, ppx / (px * k)), 1.)[1:]
@@ -40,6 +40,7 @@ def fit(F, S, Q, foc, px, kind, mid, n=120, deg=None):
                     seen.add((d, k, c)); T, t, s = view(c, d)
                     if t.shape[0] > G.shape[1] or t.shape[1] > G.shape[2]: continue
                     M = headshot.misfit(T, t, G, 0); y = (np.arange(M.shape[0]) - s[0].start + n / 2) * px * k / ppx; x = (np.arange(M.shape[1]) - s[1].start + n / 2) * px * k / ppx
+                    M = M + 9 * (abs(y - top - (1 - foc[2]) * px * k) > .02 * px)[:, None]      # her head is at the top of the picture, whatever else is in it
                     if None not in mid:              # a head's outline turns round its middle: where that lies is known from front and side
                         q = middle(Q, y[M.min(1).argmin()] - (1.02 - foc[2]) * px * k, y[M.min(1).argmin()]); M = M + (0 if q is None else ((q - x) / (px * k) - (mid[0] - foc[0]) * np.cos(np.radians(d)) - (mid[1] - foc[1]) * np.sin(np.radians(d))) ** 2 / (.35 * W) ** 2)
                     j, i = np.unravel_index(M.argmin(), M.shape); best.append((float(M[j, i]) + 20 * (k - 1) ** 2 + .1 * (c / c0 - 1) ** 2, d, k, c, float(x[i]), float(y[j])))

@@ -110,7 +110,7 @@ def claimed_twice(p, own, texel, P, C, size):
     i = np.flatnonzero(own); i = i[np.argsort(texel[i], kind='stable')]; t = texel[i]; first = i[np.searchsorted(t, t)]; bad = (abs(C[i, :3] - C[first, :3]).max(1) > .1) & (np.linalg.norm(P[i] - P[first], axis=1) > .003)
     if not bad.any(): return
     a, b = i[bad], first[bad]; c = P[b].round(2); u, n = np.unique(c, axis=0, return_counts=True); q = (c == u[n.argmax()]).all(1); hx = lambda k: '#%02x%02x%02x' % tuple((np.median(C[k, :3], 0) * 255).round().astype(int)); wh = lambda k: tuple(float(v) for v in np.median(P[k], 0).round(3))
-    TWICE.append(dict(part=p.name, texels=int(bad.sum()), share=round(float(bad.sum() / max(len(np.unique(t)), 1)), 5), at=[wh(b[q]), wh(a[q])], rgb=[hx(b[q]), hx(a[q])], lost=np.c_[P[b], own[b]]))
+    TWICE.append(dict(part=p.name, texels=int(bad.sum()), share=round(float(bad.sum() / max(len(np.unique(t)), 1)), 5), at=[wh(b[q]), wh(a[q])], rgb=[hx(b[q]), hx(a[q])], lost=np.c_[P[b], own[b] * (abs(C[a, :3] - C[b, :3]).max(1) / .2) ** 2]))      # a stain twice as strong counts four times
 def render(mat, group, size):
     """Rasterise every part's triangles into the atlas with their positions and normals, run the layers, pad the edges."""
     global SOFT; SOFT = .0012 * (geom.SCALE['face'] if mat in ('face', 'eye', 'mouth') else 1.)      # a face a seventh of her height has finer lines
