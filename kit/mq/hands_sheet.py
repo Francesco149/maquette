@@ -13,7 +13,8 @@ names = A[2:] or [n for n in T if n not in ('fat', 'rest')]; bare = names == ['a
 for o in bpy.data.objects:
     if o.type == 'MESH': o.hide_render = not (o.name.startswith('hand.L') or bare and o.name == 'body')
 def shot(f, c, d, up, width):
-    shots.camera([0, 0], 300, [*c, width]); cam = bpy.data.objects['mqcam']; z = d.normalized(); x = up.cross(z).normalized(); y = z.cross(x); cam.matrix_world = Matrix((x, y, z)).transposed().to_4x4(); cam.location = c + z * 2; cam.data.clip_start = 2 - H.L * (4 if bare else 2); sc.render.filepath = f'{OUT}/{f}.png'; bpy.ops.render.render(write_still=True)
+    shots.camera([0, 0], 300, [*c, width]); cam = bpy.data.objects['mqcam']; z = d.normalized(); x = up.cross(z).normalized(); y = z.cross(x); cam.matrix_world = Matrix((x, y, z)).transposed().to_4x4(); cam.location = c + z * 2; near = H.L * (1.2 if bare else 2); cam.data.clip_start, cam.data.clip_end = 2 - near, 2 + (near if bare else 9)      # the arm alone, not the hip behind it
+    sc.render.filepath = f'{OUT}/{f}.png'; bpy.ops.render.render(write_still=True)
 def look(m): shots.mode(m); sc.render.film_transparent = False; sc.world = sc.world or bpy.data.worlds.new('w'); sc.world.color = (.45, .5, .55)
 VIEWS = (('palm', pal), ('thumb side', a), ('back', -pal), ('between', (pal + a * .8 + m_ * .4).normalized())); look('tex')
 if bare:                                                               # the arm from elbow to fingertips, relaxed and as a fist: does it swell and taper, is the wrist round?

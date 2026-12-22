@@ -33,7 +33,7 @@ def _face(view, N):
     return {'front': N[:, 1] < .05, 'back': N[:, 1] > -.05, 'side': N[:, 0] > -.05, 'any': np.ones(len(N), bool), 'top': N[:, 2] > 0}[view]
 
 def fill(part, color): c = _c(color); _add(part, lambda P, N, C: C.__setitem__((slice(None), slice(0, 3)), c))
-def skin(part, color, hand, cuff=.45, lines=1.):
+def skin(part, color, hand, cuff=.25, lines=1.):
     """Every tint is a share of her own skin colour, so it suits a dark skin as well as a fair one. hand = her left hand (limbs.py); points of the body are measured from its wrist up the arm."""
     base = _c(color); tint = lambda h: np.clip(base * _c(h) / _c('#fde8d9'), 0, 1); fade = lambda x: (lambda t: t * t * (3 - 2 * t))(np.clip(x, 0, 1)); blush, tip, fold = tint('#f8cebc'), tint('#ffdfd2'), tint('#e7ab9b'); fill(part, color)
     def f(P, N, C):

@@ -73,7 +73,7 @@ def down(f, x, step, lo, hi, rounds=60):
                 y = x.copy(); y[i] = min(hi[i], max(lo[i], y[i] + g * step[i])); q = f(y)
                 if q < best - 1e-12: x, best, moved = y, q, True; break
         if not moved: step *= .55
-        if step.max() < .4: break
+        if step.max() < .7: break
     return x
 
 class Skin:

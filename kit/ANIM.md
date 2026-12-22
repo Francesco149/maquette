@@ -31,7 +31,7 @@ Every call re-reads your whole context: at 120k tokens that is 25 seconds before
 | `./mq.sh eye CLIP FRAME [handL \| handR \| face \| a bone]` | **your magnifying glass**: that part at that moment, large, from six sides (`out/look_eye_CLIP.jpg`), and the facts: which way the palm faces, how far each finger is bent, what every fingertip touches or how far it is from the nearest thing, and the line that would bring it there. `eye CLIP all`: what each hand touches through the whole clip |
 | `./mq.sh beside CLIP FILM [body \| face \| handL \| handR] [FRAMES]` | the film above, your clip below, through the film's own cameras, large; a hand or the face followed in both. FRAMES: `12`, `20,24,28` or `20-60` |
 | `./mq.sh hand CLIP FILM L [arm] [FRAMES]` | **one hand followed through the whole clip**, 5 s: `look_hand_CLIP_L.jpg` the film above, yours below, through every camera that sees it; `look_round_CLIP_L.jpg` the same moments on your hand alone, from its palm, its back, the thumb's edge, the fingertips; and in words, over every frame: where the wrist bends or twists further than a wrist goes, where hand or finger snap, how far it is from the film, how wide arm and hand are drawn in both. `arm`: the forearm. FRAMES as above |
-| `./mq.sh hands` | her hand in every named shape, from four sides |
+| `./mq.sh hands` | her hand in every named shape, from four sides, with what she holds; in words how close it closes, LOOK where it does not. `hands arm`: the bare arm |
 | `./mq.sh look FILE...` | still pictures at a size you can read: shown to you, or a path to open with your own picture tool |
 | `./mq.sh anim` | every clip side by side, then `out/anim.glb` |
 | `./mq.sh review-anim` | a fresh pair of eyes. Once, when you are done |
@@ -53,7 +53,7 @@ Body, head, feet, timing and face come out close to the film by themselves. Do n
 
 | Ask | In the film | In the clip | If not the same |
 |---|---|---|---|
-| Each hand: its shape? | a fist, flat, a pinch ... | every finger and the thumb | `moves.shape(c, 15, 70, 'R', 'fist')`: fist point v pinch thumbup flat open cup soft |
+| Each hand: its shape? | a fist, flat, a pinch ... | every finger and the thumb | `moves.shape(c, 15, 70, 'R', 'fist')`: fist point v pinch thumbup flat open unfurl cup soft; holding: grip penhold (a racket) pinch_ball palm_ball |
 | Which way does the palm face? | | | `moves.facing(c, 'R', [(15, (0, 1, 0)), (70, (0, 1, 0))])`: the back of the hand looks back, so the palm to the viewer; a small change: `moves.turn(c, 15, 70, 'R', side=10, bend=5)` |
 | What does it touch, and does it really? | hair, cheek, sash, the other hand, nothing | `eye` says touches, or how far off | the `moves.turn(... x= y= z=)` line `eye` prints; a hand that rests lies ON something |
 | Does anything go through anything, or stand off it? | | fingers in hair, hand in sleeve | a few thousandths of x y z |
