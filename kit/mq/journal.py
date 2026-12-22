@@ -136,8 +136,8 @@ def agent():
     return ''
 
 def run(ws, cmd):
-    """One command, start to end. With MQ_REMOTE set and empty this is the other machine: the calling side keeps the journal, and only hears how long was waited here."""
-    far = os.environ.get('MQ_REMOTE') == ''; what = cmd[0] if cmd else 'help'; J = home(ws); t0 = time.time(); i = f'{int(t0 * 1000):x}{os.getpid() % 4096:03x}'; ok = True; quiet = what in QUIET; e = dict(ev='start', id=i, t=round(t0, 2), cmd=cmd)
+    """One command, start to end. With MQ_FAR set this is the other machine (MQ_REMOTE): the calling side keeps the journal, and only hears how long was waited here."""
+    far = bool(os.environ.get('MQ_FAR')); what = cmd[0] if cmd else 'help'; J = home(ws); t0 = time.time(); i = f'{int(t0 * 1000):x}{os.getpid() % 4096:03x}'; ok = True; quiet = what in QUIET; e = dict(ev='start', id=i, t=round(t0, 2), cmd=cmd)
     try:
         if far: raise InterruptedError
         os.makedirs(J + '/pics', exist_ok=True); e['by'] = agent()

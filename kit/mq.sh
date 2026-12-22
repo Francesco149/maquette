@@ -2,9 +2,9 @@
 # ./mq.sh build | check | zoom ... | probe ... | column ... | outline ... | look FILE... | review | rig | poses [names] [json] | lab [clip:frame] | anim [clips] [--draft | --fast] | merge | deliver [NAME] | dress | study [CLIP ...] | hands [names] | eye CLIP FRAME|all [what] | film-look [DIR] | film-start [CLIP] | film-make NAME "what she does" | film NAME [FILE] | beside CLIP FILM [what] [frames] | hand CLIP FILM L|R [arm] [frames | video] | vary CLIP [FILE] [NAMES] [--draft] [--take best] | watch CLIP [close] [START END] | review-anim | journal [N | restore ID DIR] | help
 set -uo pipefail
 {                                                                      # read whole before it runs: editing this file does not break a run under way
-W=$(cd "$(dirname "$0")" && pwd); cd "$W"; mkdir -p out; R_=${MQ_REMOTE-unset}; [ -f agent.env ] && { set -a; . ./agent.env; set +a; }; [ "$R_" = unset ] || MQ_REMOTE=$R_; MQ_VIDEO=${MQ_VIDEO:-}
+W=$(cd "$(dirname "$0")" && pwd); cd "$W"; mkdir -p out; R_=${MQ_REMOTE-unset}; [ -f agent.env ] && { set -a; . ./agent.env; set +a; }; [ "$R_" = unset ] || MQ_REMOTE=$R_; [ -z "${MQ_FAR:-}" ] || MQ_REMOTE=; MQ_VIDEO=${MQ_VIDEO:-}
 [ "${MQ_RUN:-}" = "$W" ] || exec python3 mq/journal.py run "$W" "$@"      # every command goes through the journal (journal/), with a temporary folder of its own that goes with it; the commands it calls itself do not
-# MQ_REMOTE, a command: Blender on another machine. It gets this folder and the command's words, runs the same mq.sh there with MQ_REMOTE empty (which wins over agent.env, and leaves the journal to this side) and brings the results home
+# MQ_REMOTE, a command: Blender on another machine. It gets this folder and the command's words, runs the same mq.sh there with MQ_FAR=1 (nothing is sent on, and the journal is left to this side) and brings the results home. MQ_REMOTE= by hand: this once, here
 [ -n "${MQ_REMOTE:-}" ] && case "${1:-}" in build|check|rig|poses|anim|lab|watch|hands|eye|beside|hand|vary|film-start|film-still|film-read|deliver) exec $MQ_REMOTE "$W" "$@" ;; esac
 # Blender: $BLENDER, else on the PATH, else the Mac app. No sound (an agent's sandbox may block it, and Blender waits for ever); two threads
 # and low priority: a run lasts hours and the machine is yours
