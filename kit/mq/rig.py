@@ -29,6 +29,7 @@ from mathutils.bvhtree import BVHTree
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from mq import soft
 from mq import sort
+from mq.motion import THIGH
 from mq import sleeve as SL                                              # brings SciPy along (deps.py)
 from scipy import sparse
 from scipy.sparse.linalg import factorized
@@ -231,7 +232,7 @@ class Rig:
         s.skirt = {}
         for n, c in s.cls.items():
             if c != 'skirt': continue
-            V = s.V(n); top = min(V[:, 2].max() - .015, s.J['hip.L'].z + .36 * (s.J['shoulder.L'].z - s.J['hip.L'].z)); hem = V[:, 2].min(); ang = np.arctan2(V[:, 0], -V[:, 1])
+            V = s.V(n); top = min(V[:, 2].max() - .015, s.J['hip.L'].z + .36 * (s.J['shoulder.L'].z - s.J['hip.L'].z)); held = [s.V(m)[:, 2].min() for m, k in s.kind.items() if k == 'band' and s.V(m)[:, 2].min() - .01 < top < s.V(m)[:, 2].max() + .03]; top = min([top] + [z + .008 for z in held]); hem = V[:, 2].min(); ang = np.arctan2(V[:, 0], -V[:, 1])
             rad = np.hypot(V[:, 0], V[:, 1] - s.bones['hips'][0].y)
             names = []
             for k in range(N):
@@ -272,6 +273,15 @@ class Rig:
         for n, p in s.parent.items():
             if p: a.edit_bones[n].parent = a.edit_bones[p]; a.edit_bones[n].use_connect = False
         bpy.ops.object.mode_set(mode='OBJECT')
+
+    def girth(s):
+        """How thick her thighs really are, at five places from hip to knee (motion.follow lifts a short skirt by it)."""
+        out = []; X = np.vstack([s.V(n) for n, k in s.kind.items() if n == 'body' or k == 'suit'])
+        for t in THIGH:
+            r = []
+            for sx, sg in (('.L', 1), ('.R', -1)): p, q = np.array(s.J['hip' + sx]), np.array(s.J['knee' + sx]); u = (X - p) @ (q - p) / ((q - p) @ (q - p)); d = np.linalg.norm(X - p - u[:, None] * (q - p), axis=1); m = (np.abs(u - t) < .1) & (d < 2.2 * s.R['hip' + sx]) & (np.sign(X[:, 0]) == sg); r.append(np.percentile(d[m], 85) if m.sum() > 3 else s.R['hip' + sx])
+            out.append(float(np.mean(r)))
+        s.arm['mq_girth'] = out
 
     def segs(s, names):
         return np.array([s.bones[n][0] for n in names]), np.array([s.bones[n][1] for n in names])
@@ -388,8 +398,10 @@ class Rig:
         return W
 
     def eased(s):
+        """And under a belt a suit is the belt's all the same."""
         for n, k in s.kind.items():
             if k == 'suit': names, W = s.weights[n]; s.weights[n] = (names, s.ease(n, W / (W.sum(1, keepdims=True) + 1e-12)))
+        s.tuck(('suit',))
 
     def cloth_weights(s):
         sk = s.skin; bones = sk['bones']; bi = {b: i for i, b in enumerate(bones)}; dom = sk['W'].argmax(1)
@@ -599,18 +611,19 @@ class Rig:
 
     def small(s, n): return s.word(n) in ('on', 'over', 'span', 'tail')
 
-    def tuck(s):
+    def tuck(s, only=None):
         """Cloth under the band is held by it: all of it inside the band's height, fading out within 3 cm above and below."""
         if not getattr(s, 'band', None): return
         b, lo, hi = s.band['bone'], s.band['lo'], s.band['hi']
         for n, c in s.cls.items():
-            if c not in ('cloth', 'skirt') or s.small(n): continue
+            if c not in ('cloth', 'skirt') or s.small(n) or only and s.kind[n] not in only: continue
             X = s.V(n); z = X[:, 2]
             if z.max() < lo or z.min() > hi: continue
-            g = np.clip(np.minimum((z - lo) / .03 + 1, (hi - z) / .03 + 1), 0, 1); g = g * g * (3 - 2 * g)
+            fd = .03 if not only else .008; g = np.clip(np.minimum((z - lo) / fd + 1, (hi - z) / fd + 1), 0, 1); g = g * g * (3 - 2 * g)
             if s.kind[n] == 'cloth' and z.min() > s.J['knee.L'].z: g = np.where(z < hi, 1., g)                 # a jacket's tail under the band hangs from it
             if s.kind[n] == 'suit': g = g * np.clip(2 - s.sorted.near(X, [m for m, k in s.kind.items() if k == 'band']) / .02, 0, 1)      # only what is under it: the arms hang at the same height
-            if c == 'skirt': g = np.where(z > lo, g, 0) * np.clip((z - (hi - .03)) / .03 + 1, 0, 1)   # a skirt turns on its waist, under the band
+            if c == 'skirt' and s.skirt[n]['top'] < lo + .012: g = np.where(z < hi, np.clip((z - lo) / .008, 0, 1), g)      # it swings from the belt's lower edge
+            elif c == 'skirt': g = np.where(z > lo, g, 0) * np.clip((z - (hi - .03)) / .03 + 1, 0, 1)   # a skirt turns on its waist, under the band
             names, W = s.weights[n]; names = list(names)
             if b not in names: names.append(b); W = np.hstack([W, np.zeros((len(W), 1))])
             W = W / (W.sum(1, keepdims=True) + 1e-12) * (1 - g)[:, None]; W[:, names.index(b)] += g; s.weights[n] = (names, W)
@@ -755,7 +768,11 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
             idx = [names.index(b) for b in nn]
             for (i, _, f, _), w in zip(rows, Wc): W[i] *= (1 - f); W[i, idx] += w / (w.sum() + 1e-12) * f; g[i] = f
         ring = g > 0                                                       # ease the border between copied and own weights over a few rings of hidden skin
-        S = s.smooth('body', W, 2); suited = np.zeros(len(X), bool); suited[[r[0] for n, rows in hits.items() for r in rows if r[2] > .95 and (s.kind[n] == 'suit' or r[3] < .005)]] = True; s.suited = np.zeros(len(X), bool); s.suited[[r[0] for n, rows in hits.items() if s.kind[n] == 'suit' for r in rows if r[2] > .95]] = True; W = np.where(ring[:, None] & ~suited[:, None], S, W); s.weights['body'] = (names, W)
+        S = s.smooth('body', W, 2); suited = np.zeros(len(X), bool); suited[[r[0] for n, rows in hits.items() for r in rows if r[2] > .95 and (s.kind[n] == 'suit' or r[3] < .005)]] = True; s.suited = np.zeros(len(X), bool); s.suited[[r[0] for n, rows in hits.items() if s.kind[n] == 'suit' for r in rows if r[2] > .95]] = True; W = np.where(ring[:, None] & ~suited[:, None], S, W); s.weights['body'] = (names, W); bands = [n for n, k in s.kind.items() if k == 'band']
+        if bands:                                                          # a bare belly goes with the belt right beside it, and is itself again a thumb's width on: or it folds over the belt and hides it
+            d = s.sorted.near(X, bands); f = np.clip(1 - d / .035, 0, 1); f = f * f * (3 - 2 * f) * (g == 0) * np.array([bl[k] in HUM for k in dom]); b = s.band['bone']
+            if b not in names: names.append(b); W = np.hstack([W, np.zeros((len(W), 1))])
+            W = W / (W.sum(1, keepdims=True) + 1e-12) * (1 - f)[:, None]; W[:, names.index(b)] += f; s.weights['body'] = (names, W)
 
     def slim(s, keep=.62, fade=.035):
         """Legs slim down where a skirt hides them, arms inside wide sleeves, as the shape key `fit` (on in the rig; a bare outfit turns it off): the valleys of the
@@ -876,7 +893,7 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
             md = o.modifiers.new('rig', 'ARMATURE'); md.object = s.arm; o.parent = s.arm
 
     def run(s):
-        s.classify(); s.skeleton(); s.hair_chains(); s.sleeve_chains(); s.allowance(); s.trim_lining(); s.skirt_chains(); s.lift_inner(); s.tail_chains(); s.helpers(); soft.bones(s); s.build_armature(); s.weights = {}; s.arm['mq_girth'] = [(s.R[j + '.L'] + s.R[j + '.R']) / 2 for j in ('hip', 'knee', 'ankle')]
+        s.classify(); s.skeleton(); s.hair_chains(); s.sleeve_chains(); s.allowance(); s.trim_lining(); s.skirt_chains(); s.lift_inner(); s.tail_chains(); s.helpers(); soft.bones(s); s.build_armature(); s.weights = {}; s.girth()
         s.skin_weights(); s.cloth_weights(); s.armholes(); s.tuck(); s.layers(); s.eased(); s.hair_weights(); s.tail_weights(); s.helper_weights(); s.lining(); s.under(); s.ornaments(); s.sewn_on(); soft.weigh(s); s.mount(); s.feet(); s.bind(); s.slim(); s.rehearse()
         hum = {b: b for b in s.bones if not any(b.startswith(c + '.') for c in s.chains) and not b.endswith(('Helper', 'Twist', 'Soft')) and not b.startswith('sleeve_')}
         from mq import hands, prop; HI = s.info.get('held') or {}; hm = [o for n, o in s.ob.items() if n.startswith('hand') and s.V(n)[:, 0].mean() > 0]

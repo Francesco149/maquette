@@ -1,5 +1,5 @@
 """The rig's test poses: renders, and how far each part's edges stretch or squash in each pose.
-  blender -b --disable-autoexec out/rig.blend -P mq/poses.py -- WORKSPACE [pose,...] [--stats: numbers only] [--share I/N: every Nth pose] ['{"focus":[x,y,z,w],"views":{..},"mode":"clay"}']
+  blender -b --disable-autoexec out/rig.blend -P mq/poses.py -- WORKSPACE [pose,...] [--stats: numbers only] [--share I/N: every Nth pose] ['{"focus":[x,y,z,w],"views":{..},"mode":"clay","stiff":1}']
 Writes out/rig/pose_<name>_<view>.png, out/rig/bones_*.png, and what was measured (rig_check.py puts the shares together); look_rig.jpg is put together by mq.sh."""
 import bpy, sys, os, json, math
 import numpy as np
@@ -80,7 +80,7 @@ if Z: VIEWS = Z.get('views', VIEWS)
 elif not STATS and not SHARE[0]: bones_view()
 rep = {}; CK = rig_check.Check(arm, RIGI, obs, WS) if not Z and want == list(POSES) else None; want = want[SHARE[0]::SHARE[1]]; SHARE[0] and CK and CK.rows.clear()      # what is so at rest is said once
 for n in want:
-    P, root = POSES[n]; motion.pose(arm, P, root); sleeve.settle(arm, RIGI, bpy.data.objects); bpy.context.view_layer.update(); rep[n] = strain()
+    P, root = POSES[n]; motion.pose(arm, P, root); Z and Z.get('stiff') or sleeve.settle(arm, RIGI, bpy.data.objects); bpy.context.view_layer.update(); rep[n] = strain()
     if CK: CK.look(n, rep[n])
     if not STATS: shots.run(None, f'{OUT}/{"zoom" if Z else "pose"}_{n}', dict(mode=Z.get('mode', 'tex') if Z else 'tex', res=Z.get('res', 700) if Z else 520, views=VIEWS, focus=Z and Z.get('focus')))
 JOINTS = {'elbow 130': ({'leftLowerArm': [('x', -130)]}, 'leftLowerArm'), 'knee 110': ({'leftUpperLeg': [('x', -70)], 'leftLowerLeg': [('x', 110)]}, 'leftLowerLeg'),

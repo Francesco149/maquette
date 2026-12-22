@@ -9,7 +9,7 @@ You are the rigger. The model in `out/model.blend` is finished, code has given i
 ```
 1. **Read `out/rig_report.md`**: the gates, what is wrong with its cure, and at the end what each part was taken for. Go through that list once against the pictures in `ref/`: a tail that is `cloth`, trousers that are a `skirt`, a nail that is not `on:hand.L` are wrong even where no gate says so.
 2. **Look at `out/look_rig.jpg`** (eleven poses, three views), large, and at `out/look_weights.jpg` (red: all of that bone, blue: nothing). Close to:
-   `./mq.sh poses arms_up,lunge '{"focus":[0,0,.5,.4],"views":{"front":[0,0],"back":[180,0],"side":[90,10]}}'` -> `out/look_rig_zoom.jpg` (focus: x, y, z, width; she is 1 high, her left is +x, front is -y).
+   `./mq.sh poses arms_up,lunge '{"focus":[0,0,.5,.4],"views":{"front":[0,0],"back":[180,0],"side":[90,10]},"stiff":1}'` -> `out/look_rig_zoom.jpg` (focus: x, y, z, width; she is 1 high, her left is +x, front is -y; stiff: wide sleeves do not fall, seconds instead of minutes).
 3. **Mend the cause, all you saw at once**, and go again. First words, then weights, then the model. A line for each into `NOTES.md`: what was wrong, what you did.
 
 ## RIG, in clips.py

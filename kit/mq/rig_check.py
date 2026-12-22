@@ -26,7 +26,7 @@ class Check:
     def __init__(s, arm, info, obs, ws):
         s.arm, s.info, s.ws = arm, info, ws; s.cls = info['classes']; s.kinds = info.get('kinds') or s.cls; s.obs = {o.name: o for o in obs if not o.hide_render and o.get('face_mode') != 'swap' and s.cls.get(o.name, 'cloth') != 'held'}; s.T = {n: fan(o.data) for n, o in s.obs.items()}; s.sheets = info.get('sheets') or {}
         s.V0 = {n: np.array([v.co for v in o.data.vertices], float) for n, o in s.obs.items()}; s.W = {n: s.dominant(o) for n, o in s.obs.items()}; s.rows = []; s.skins = [n for n in s.obs if s.cls.get(n) == 'skin']; s.up = {b.name: b.parent.name if b.parent else None for b in arm.data.bones}
-        s.worn = [n for n in s.obs if s.cls.get(n) in ('cloth', 'skirt', 'sleeve', 'band', 'shoe') and n not in s.sheets]; s.pts = {}; s.sits(); s.touching(); s.hidden(); s.pulled(); s.roots()
+        s.worn = [n for n in s.obs if s.cls.get(n) in ('cloth', 'skirt', 'sleeve', 'band', 'shoe') and n not in s.sheets]; s.swings = {n: np.array([b.startswith(('skirt', 'tail_', 'hair')) and '.' in b for b in s.W[n]]) for n in s.obs}; s.sits(); s.touching(); s.hidden(); s.pulled(); s.roots()
         s.E = {n: np.unique(np.sort(np.vstack([t[:, (0, 1)], t[:, (1, 2)], t[:, (0, 2)]]), 1), axis=0) for n, t in s.T.items() if len(t)}
 
     def limb(s, b):
@@ -75,7 +75,7 @@ class Check:
 
     def hidden(s):
         """Skin under a garment, away from its edges: face middles whose way out meets cloth."""
-        G = [n for n in s.obs if s.cls.get(n) in ('cloth', 'skirt', 'sleeve', 'band', 'shoe') and len(s.T[n])]; s.hid = {}
+        G = [n for n in s.obs if s.cls.get(n) in ('cloth', 'skirt', 'sleeve', 'band', 'shoe') and len(s.T[n])]; s.hid = {}; s.under = []
         if not G: return
         T, V, F, who = s.tree(s.V0, G); rim = []
         for n in G:
@@ -86,7 +86,11 @@ class Check:
             leg = [any(k in s.limb(s.W[n][f[0]]) for k in ('Leg', 'hips')) for f in t]
             for i in range(len(t)):
                 h = T.ray_cast(Vector(C[i]) + Vector(N[i]) * 2e-4, Vector(N[i]), .06)
-                if h[0] is None or h[3] > .025 and s.kinds.get(who[h[2]]) not in ('suit', 'skirt') or s.cls[who[h[2]]] == 'skirt' and leg[i] or who[h[2]] in s.sheets or rim and kd.find(C[i])[2] < .03: continue
+                if h[0] is None or s.kinds.get(who[h[2]]) == 'on:neck' or h[3] > .025 and s.kinds.get(who[h[2]]) not in ('suit', 'skirt') or who[h[2]] in s.sheets: continue
+                if s.cls[who[h[2]]] == 'skirt' and leg[i]:
+                    if 'Lower' not in s.limb(s.W[n][t[i][0]]) and 'Foot' not in s.limb(s.W[n][t[i][0]]): s.under.append((n, i, who[h[2]], A[i] * .5e6))
+                    continue      # a skirt may show it: only not through its cloth
+                if rim and kd.find(C[i])[2] < .03: continue
                 keep.append(i); by.append(who[h[2]])
             vis = s.seen(s.V0, n, keep, N); s.hid[n] = [(i, b, A[i] * .5e6) for i, b, v in zip(keep, by, vis) if not v]
 
@@ -121,7 +125,8 @@ class Check:
         SK = np.vstack([V[n] for n in s.skins]); names = [m for m in s.obs if len(s.T[m])]; now = s.tree(V, names); s.all = now[0]
         for n, (i, f, w, d0) in s.at.items():
             q = (SK[f] * w[:, :, None]).sum(1); d = np.linalg.norm(V[n][i] - q, axis=1); g = d - d0; lim = LIMITS['behind'] + .6 * d0; m = g > lim
-            if s.cls[n] == 'skirt': m &= np.array([any(k in s.limb(s.dom[x]) for k in ('Arm', 'Hand', 'LowerLeg', 'Foot')) for x in f[:, 0]])      # over her thighs a skirt goes its own way
+            if s.cls[n] == 'skirt': m &= np.array([any(k in s.limb(s.dom[x]) for k in ('Arm', 'Hand')) for x in f[:, 0]])      # round her legs a skirt goes its own way
+            else: m &= ~s.swings[n][i]
             if m.sum() >= max(2, (.5 if np.ptp(s.V0[n], 0).max() < .1 else .1) * len(V[n])):
                 on = [s.limb(s.dom[x]) for x in f[m][:, 0]]; b = max(set(on), key=on.count); sh = m.sum() / len(V[n]); s.add('behind', n, pose, float(np.percentile(g[m], 90)) * 1000, f"{sh * 100:.0f}% of it is up to {np.percentile(g[m], 90) * 1000:.0f} from the skin it lay on ({b})", s.cure_behind(n, b, sh))
         for n in s.touch:
@@ -138,13 +143,27 @@ class Check:
             for by, L in tot.items():
                 a = sum(x for x, _ in L)
                 if a > LIMITS['skin']: s.add('skin', by, pose, a, f'{a:.0f} mm2 of {n} show that {by} hides at rest, most at {max(L)[1]}', s.cure_skin(by, max(L)[1]))
+        SK = s.tree(V, [n for n in s.obs if s.cls.get(n) == 'skirt']); thru = {}
+        for n in s.skins:
+            U = [u for u in s.under if u[0] == n]
+            if not U or not SK: continue
+            C, N = V[n][s.T[n]].mean(1), np.cross(V[n][s.T[n][:, 1]] - V[n][s.T[n][:, 0]], V[n][s.T[n][:, 2]] - V[n][s.T[n][:, 0]]); N /= np.linalg.norm(N, axis=1)[:, None] + 1e-12
+            U = [u for u in U if SK[0].ray_cast(Vector(C[u[1]] - N[u[1]] * 6e-4), Vector(-N[u[1]]), .045)[0] is not None]
+            for u, v in zip(U, s.seen(V, n, [u[1] for u in U])):
+                if v: k = (u[2], s.limb(s.W[n][s.T[n][u[1]][0]])); thru[k] = thru.get(k, 0) + u[3]
+        for (by, b), a in thru.items():
+            if a > LIMITS['skin']: s.add('skin', by, pose, a, f'{a:.0f} mm2 of {b} come through its cloth', f"more room between {by} and that leg in model.py: a wider hem, or the skin under it slimmer where nobody sees it. Is it a skirt at all? Trousers are 'suit'")
         for n, (hi, lo) in strain.items():
+            if s.cls.get(n) == 'skirt' and n in s.obs: hi = s.outside(n, V[n])
             if n in s.obs and hi > LIMITS['stretch'] * (1.45 if n in s.sheets else 1.25 if s.cls.get(n) in ('skirt', 'sleeve', 'hair') else 1.) and s.cls.get(n) != 'head':
-                if n in s.skins and not s.bare(n): continue
                 E = s.E[n]; l0 = np.linalg.norm(s.V0[n][E[:, 0]] - s.V0[n][E[:, 1]], axis=1); r = np.linalg.norm(V[n][E[:, 0]] - V[n][E[:, 1]], axis=1) / np.maximum(l0, 1e-6) * (l0 > .002); k = int(r.argmax()); p = s.V0[n][E[k]].mean(0)
                 s.add('stretch', n, pose, hi, f"{hi:.1f} times its length, worst at ({', '.join(f'{x:.2f}' for x in p)})", f"RIG = dict(smooth={{'{n}': 8}}); if one end goes with the wrong bone, paint=[('{n}', ({', '.join(f'{x:.2f}' for x in p)}), .04, 'BONE', .8)], or split the part there in model.py")
 
-    def bare(s, n): return True
+    def outside(s, n, V):
+        """A skirt's stretch where one sees it: its wall, not the lining and the pleats' insides that hang between her legs."""
+        X, E = s.V0[n], s.E[n]; M = X[E].mean(1); c = X.mean(0); r = np.hypot(M[:, 0] - c[0], M[:, 1] - c[1]); a = ((np.arctan2(M[:, 0] - c[0], M[:, 1] - c[1]) / math.pi + 1) * 6).astype(int) % 12; z = ((M[:, 2] - X[:, 2].min()) / (np.ptp(X[:, 2]) + 1e-9) * 5.99).astype(int); far = np.zeros(len(E), bool)
+        for k in set(zip(a, z)): m = (a == k[0]) & (z == k[1]); far[m] = r[m] > .88 * np.percentile(r[m], 90)
+        l0 = np.linalg.norm(X[E[:, 0]] - X[E[:, 1]], axis=1); l = np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1); m = far & (l0 > .004); return float(np.percentile(l[m] / l0[m], 99.5)) if m.sum() > 20 else 1.
 
     # ------------------------------------------------ what helps
     def cure_behind(s, n, b, share):

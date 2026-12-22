@@ -45,6 +45,7 @@ def world_dir(arm, b):
 def rest_dir(arm, b):
     bn = arm.data.bones[b]; return (bn.tail_local - bn.head_local).normalized()
 
+THIGH = (.25, .4, .55, .7, .85)
 def follow(arm, margin=1.6, drape=.75):
     """Skirt columns clear the knees and ankles: the upper bone of a column aims just outside any knee in its sector,
     the lower bone hangs toward gravity (it drapes over the knee) unless an ankle is in the way. No knee ever pokes
@@ -54,12 +55,12 @@ def follow(arm, margin=1.6, drape=.75):
     N = len(cols); M = arm.matrix_world; P = arm.pose.bones
     pts = [(M @ P[sd + 'LowerLeg'].head, P[sd + 'LowerLeg'].bone.length * .22) for sd in ('left', 'right')]
     pts += [(M @ P[sd + 'UpperLeg'].head).lerp(M @ P[sd + 'UpperLeg'].tail, t) for sd in ('left', 'right') for t in (.15, .35, .55, .75)]
-    g = arm.get('mq_girth') or (0, 0, 0); pts = pts[:2] + [(p, max(P['leftUpperLeg'].bone.length * .21, (g[0] + (g[1] - g[0]) * t) * 1.12 / margin)) for p, t in zip(pts[2:], (.15, .35, .55, .75) * 2)]      # heavy thighs lift a skirt further
+    pts = pts[:2] + [(p, arm.pose.bones['leftUpperLeg'].bone.length * .21) for p in pts[2:]]
     shins = [((M @ P[sd + 'LowerLeg'].head).lerp(M @ P[sd + 'LowerLeg'].tail, t), P[sd + 'LowerLeg'].bone.length * r) for sd in ('left', 'right') for t, r in ((.35, .17), (.65, .15))]
     feet = [(M @ P[sd + 'Foot'].head, P[sd + 'Foot'].bone.length * .3) for sd in ('left', 'right')]
     feet += [((M @ P[sd + 'Foot'].head) * 1.75 - (M @ P[sd + 'Foot'].tail) * .75, P[sd + 'Foot'].bone.length * .22) for sd in ('left', 'right')]      # and the heel (a sandal's reaches further than a foot's): it swings up behind as the toes push off
-    hem = min((M @ arm.data.bones[c + '.1'].tail_local).z for c in cols); short = hem > (M @ arm.data.bones['leftLowerLeg'].head_local).z      # it ends on her thighs: a thigh coming up carries it, lying on top of it
-    over = [((M @ P[sd + 'UpperLeg'].head).lerp(M @ P[sd + 'UpperLeg'].tail, t), (g[0] + (g[1] - g[0]) * t) * 1.15 + .004, world_dir(arm, sd + 'UpperLeg')) for sd in ('left', 'right') for t in (.25, .4, .55, .7, .85)] if short else []
+    hem = min((M @ arm.data.bones[c + '.1'].tail_local).z for c in cols); girth = arm.get('mq_girth'); short = girth and hem > (M @ arm.data.bones['leftLowerLeg'].head_local).z      # it ends on her thighs: a thigh coming up carries it, lying on top of it
+    over = [(M @ P[sd + 'UpperLeg'].head, M @ P[sd + 'UpperLeg'].tail, [girth[0], *[g * 1.04 + .005 for g in girth], girth[-1]]) for sd in ('left', 'right')] if short else []
     cy = (M @ P['hips'].head).y; ctr = M @ P['hips'].head
     def aim(b, targets, rest_w):
         pb = P[b]; h = M @ pb.head; r = rest_dir(arm, b); cur = world_dir(arm, b); th = 2 * math.pi * int(b[5:].split('.')[0]) / N
@@ -70,13 +71,19 @@ def follow(arm, margin=1.6, drape=.75):
             if w <= 0 or want.length < 1e-6: continue
             cand = base.slerp(want.normalized(), min(1, 4 * w))           # both columns either side clear it
             if cand.dot(out) > best.dot(out): best = cand
-        for K, rad, ax in over:
-            k = K - ctr; phi = math.atan2(k.x, -k.y); da = abs((phi - th + math.pi) % (2 * math.pi) - math.pi); w = max(0, 1 - da / (2 * math.pi / N) * .8); up = out - ax * out.dot(ax) + Vector((0, 0, .6)) * max(0., 1 + ax.z); up -= ax * up.dot(ax)
-            if w <= 0 or up.length < 1e-6 or Vector((k.x, k.y, 0)).dot(out) < 0: continue
-            want = K + up.normalized() * rad - h
-            if want.length < pb.bone.length * .5: continue
-            cand = base.slerp(want.normalized(), min(1, 3 * w))
-            if cand.dot(out) > best.dot(out): best = cand
+        if over:                                                       # a short skirt: turned up as far as it takes to lie on the thigh under it, all along
+            L = pb.bone.length; up = (out + Vector((0, 0, .9))).normalized()
+            def deep(d, h, over):                                               # how far this wall would be inside a thigh; two fifths of the way to the next column on both sides counts too
+                x = -1.
+                for a, q, rr in over:
+                    ab = q - a; l2 = ab.length_squared
+                    for s_ in (.4, .7, 1.):
+                        for w_ in (-.4, 0., .4): v = h + d * L * s_ + side_ * w_ * wide * (1 + (.3 if b.endswith('.1') else 0.)) - a; t = max(0., min(1., v.dot(ab) / l2)); u = t * (len(rr) - 1); k_ = min(int(u), len(rr) - 2); x = max(x, rr[k_] + (rr[k_ + 1] - rr[k_]) * (u - k_) - (v - ab * t).length)
+                return x
+            side_ = Vector((math.cos(th), math.sin(th), 0)); wide = (Vector((h.x, h.y, 0)) - Vector((ctr.x, ctr.y, 0))).length * 2 * math.pi / N; k = 0.; first = best
+            bn = pb.bone; stand = [(arm.data.bones[sd + 'UpperLeg'].head_local, arm.data.bones[sd + 'UpperLeg'].tail_local, o_[2]) for sd, o_ in zip(('left', 'right'), over)]; q0 = delta(arm, 'hips').inverted()
+            lift = max((q0 @ (o_[1] - o_[0])).angle(s_[1] - s_[0], 0.) for o_, s_ in zip(over, stand)); free = max(0., deep((bn.tail_local - bn.head_local).normalized(), bn.head_local, stand)) * max(0., 1 - lift / .6) + .002      # as she stands it lies as close as it was made
+            while k < 1. and deep(best, h, over) > free: k += .08; best = first.slerp(up, min(k, 1.))
         set_world(arm, b, r.rotation_difference(best)); bpy.context.view_layer.update()
     for c in cols:
         aim(c + '.0', pts, 0); aim(c + '.1', feet + shins + pts[:2], drape)
