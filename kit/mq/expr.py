@@ -397,6 +397,7 @@ class Expr:
                     mid = np.maximum(mid, np.where(hi > lo, (hi + lo) / 2, -9))
                 C[J[P[J, 2] < mid], :3] = ink
         if lash: paint._add(F.name, under)
+        s.hole = np.zeros(len(F.f), bool)                                # none of the shell's own faces lies in an eye any more
 
     def _keys(s):
         F = s.F; V = F.v; NV = np.zeros_like(V)
