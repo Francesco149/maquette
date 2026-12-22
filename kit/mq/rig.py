@@ -662,15 +662,15 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
             if 'Leg' in b or 'Foot' in b or 'Toes' in b: continue
             p, q = np.array(s.bones[b][0]), np.array(s.bones[b][1]); d = q - p; t = np.clip((x - p) @ d / (d @ d), 0, 1); u = x - p - t * d; ln = np.linalg.norm(u)
             if ln < 1e-5: continue
-            u = Vector(u / ln); best = None; pit = 'UpperArm' in b and (t < .22 or ln > s.R['elbow.L'] * 1.35)
+            u = Vector(u / ln); best = None; pit = 'UpperArm' in b and (t < .22 or ln > s.R['elbow.L'] * 1.35); top = pit and u.z > -.35      # on top and in front of the shoulder it may be the sleeve's, in the armpit it is the trunk's
             if pit: b = 'chest'                           # the armpit and the side below it belong to the trunk
             for n, T in G:
-                if not (pit and s.cls[n] == 'sleeve' and n not in s.sheets) and (s.cls[n] == 'sleeve') == (b in HUM or 'Shoulder' in b) and any(s.cls[m] == 'sleeve' for m, _ in G): continue      # the trunk follows the jacket, the arm its sleeve
+                if not (top and s.cls[n] == 'sleeve' and n not in s.sheets) and (s.cls[n] == 'sleeve') == (b in HUM or 'Shoulder' in b) and any(s.cls[m] == 'sleeve' for m, _ in G): continue      # the trunk follows the jacket, the arm its sleeve
                 h = T.ray_cast(Vector(x) + u * 1e-4, u, reach)
                 if h[0] is not None and (best is None or h[3] < best[1]): best = (n, h[3], h[0])
             if best is None and (b in HUM or 'Shoulder' in b) and b not in ('head', 'neck'):      # at an open armhole the line meets nothing: the nearest jacket
                 for n, T in G:
-                    if s.cls[n] == 'sleeve' and not (pit and n not in s.sheets) or s.small(n): continue      # at the shoulder a tight sleeve's own top counts as well: skin under it that kept to the jacket would stick out as she lifts the arm
+                    if s.cls[n] == 'sleeve' and not (top and n not in s.sheets) or s.small(n): continue      # at the shoulder a tight sleeve's own top counts as well: skin under it that kept to the jacket would stick out as she lifts the arm
                     q_ = T.find_nearest(Vector(x), reach * .6)
                     if q_[0] is not None and (best is None or q_[3] < best[1]): best = (n, q_[3], q_[0])
             if best is None: continue
@@ -698,8 +698,8 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
             sd = side(sl['side']); V = s.V(n); a0, a1 = np.array(s.bones[sd + 'UpperArm'][0]), np.array(s.bones[sd + 'LowerArm'][1]); La = np.linalg.norm(np.array(s.bones[sd + 'UpperArm'][1]) - a0); ax = (a1 - a0) / np.linalg.norm(a1 - a0)
             cuff = np.percentile((V - a0) @ ax, 97); neck = np.percentile((V - a0) @ ax, 3)
             for b in (sd + 'UpperArm', sd + 'LowerArm'):
-                m = np.array([names[d] == b for d in dom]); p, q = np.array(s.bones[b][0]), np.array(s.bones[b][1]); d = q - p; t = np.clip((X[m] - p) @ d / (d @ d), 0, 1); C = p + t[:, None] * d; u = (X[m] - a0) @ ax
-                g = np.clip((cuff - .045 - u) / fade, 0, 1) * np.clip((u - max(neck, 0) - .01) / .025, 0, 1); g = g * g * (3 - 2 * g); sm_ = lambda x: np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1)); k_ = keep - .04 if not getattr(s, 'sheets', None) else .84 - .16 * sm_((t - .55) / .4) if b.endswith('UpperArm') else .68 + .32 * sm_(t / .5); Y[m] = C + (X[m] - C) * (1 - (1 - k_) * g)[:, None]      # a simulated sleeve slides back when the arm goes up: from the middle of the forearm on she is as she was modelled; slimmer only round the elbow, where bones cannot fold cloth as sharply as it bends
+                m = np.array([names[d] == b for d in dom]); p, q = np.array(s.bones[b][0]), np.array(s.bones[b][1]); d = q - p; t = np.clip((X[m] - p) @ d / (d @ d), 0, 1); C = p + t[:, None] * d; u = (X[m] - a0) @ ax; mine = np.linalg.norm(X[m] - C, axis=1) < s.R['elbow' + sl['side']] * 1.5 if n not in getattr(s, 'sheets', {}) else np.ones(m.sum(), bool)      # her ribs are nearer to a long arm than to the spine: drawn toward it they would come out at the side
+                g = np.clip((cuff - .045 - u) / fade, 0, 1) * np.clip((u - max(neck, 0) - .01) / .025, 0, 1) * mine; g = g * g * (3 - 2 * g); sm_ = lambda x: np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1)); k_ = keep - .04 if not getattr(s, 'sheets', None) else .84 - .16 * sm_((t - .55) / .4) if b.endswith('UpperArm') else .68 + .32 * sm_(t / .5); Y[m] = C + (X[m] - C) * (1 - (1 - k_) * g)[:, None]      # a simulated sleeve slides back when the arm goes up: from the middle of the forearm on she is as she was modelled; slimmer only round the elbow, where bones cannot fold cloth as sharply as it bends
         shown = np.ones(len(X))                                            # a slit or a wrap shows the leg above the hem: there, and close to it, she keeps her shape
         if getattr(s, 'skirt', None):
             T = [BVHTree.FromPolygons([tuple(v) for v in s.V(n)], [tuple(p.vertices) for p in s.ob[n].data.polygons]) for n in s.skirt]; c0 = s.bones['hips'][0]; leg = np.array(['Leg' in names[d] for d in dom]) & (X[:, 2] > hem) & (X[:, 2] < s.J['hip.L'].z); bare = []
@@ -713,6 +713,11 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
                 t = np.clip((X[m] - p) @ d / (d @ d), 0, 1); C = p + t[:, None] * d; z = X[m][:, 2]
                 g = np.clip((z - hem - .04) / fade, 0, 1) * np.clip((s.J['hip.L'].z - .01 - z) / fade, 0, 1); g = g * g * (3 - 2 * g)
                 Y[m] = C + (X[m] - C) * (1 - (1 - keep) * g * shown[m])[:, None]
+        tight = [n for n, c in s.cls.items() if c == 'sleeve' and n not in getattr(s, 'sheets', {})]; T = [BVHTree.FromPolygons([tuple(v) for v in s.V(n)], [tuple(p.vertices) for p in s.ob[n].data.polygons]) for n, c in s.cls.items() if c == 'cloth' and s.on_trunk(s.V(n))] if tight else []
+        if T:                                                              # round the seam of a tight sleeve two garments pull at one skin: under both, away from their edges, it steps back a little
+            T += [BVHTree.FromPolygons([tuple(v) for v in s.V(n)], [tuple(p.vertices) for p in s.ob[n].data.polygons]) for n in tight]; N = np.array([v.normal for v in o.data.vertices]); near = np.min([np.linalg.norm(X - np.array(s.J['shoulder' + sx]), axis=1) for sx in ('.L', '.R')], 0) < .8 * s.J['shoulder.L'].x; in_ = np.zeros(len(X))
+            for i in np.flatnonzero(near): in_[i] = any(t.ray_cast(Vector(X[i]) + Vector(N[i]) * 1e-4, Vector(N[i]), .03)[0] is not None for t in T)
+            E = np.array([e.vertices for e in o.data.edges]); n_ = np.bincount(E.ravel(), minlength=len(X)) + 1e-9; m_ = (np.bincount(E[:, 0], in_[E[:, 1]], len(X)) + np.bincount(E[:, 1], in_[E[:, 0]], len(X))) / n_; Y -= N * (.0045 * in_ * np.clip((m_ - .2) / .4, 0, 1))[:, None]
         if not o.data.shape_keys: o.shape_key_add(name='Basis', from_mix=False)
         k = o.shape_key_add(name='fit', from_mix=False); k.data.foreach_set('co', Y.astype(np.float32).ravel()); k.value = 1.
 

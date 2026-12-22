@@ -34,14 +34,15 @@ mark(BODY, 'thigh.L', (.050, .006, .440), (.052, .055, .415), .062)
 HAND = hand('hand.L', BODY); HAND.mirror(); skin([BODY, 'hand.*'], SKIN, hand=HAND)
 
 # ---- clothes: a top that hangs from the bust, a short jacket worn open over it, a wrapped skirt with a slit, high socks that press into the thigh
-HOLE = (.009, .764, .026, .034)                                         # where the arms leave a garment, seen from her side
+HOLE = (.009, .764, .021, .027)      # smaller than the arm's root, and the sleeve begins inside it: they overlap when she lifts the arm
+# where the arms leave a garment, seen from her side
 fill(drape(BODY, 'top', [(.788, .003, 0), (.765, .004, 0), (.742, .004, 0), (.720, .004, .1), (.700, .004, .35), (.680, .004, .55), (.660, .005, .55), (.640, .005, .4), (.618, .003, 0), (.600, .003, 0)], seg=40,
            skip=lambda x, y, z: z > .765 and abs(x) < .048, armhole=HOLE, lined=False), TOP)
 front = lambda z: 23 + 16 * max(0., (z - .74) / .07) + 8 * max(0., (.70 - z) / .08)
 fill(drape(BODY, 'jacket', [(.815, .006, 0), (.800, .008, 0), (.780, .010, 0), (.757, .011, 0), (.735, .012, .2), (.712, .012, .5), (.688, .012, .8), (.664, .012, .8), (.644, .012, .8), (.636, .011, .8)],
            edge=lambda z: (front(z), 360 - front(z)), seg=40, armhole=HOLE), JACKET)
 def on_arm(x, y, z): t = (x - .083) * .72 - (z - .768) * .69; return (t > -.016 or z > .772 and x > .050) and x < .285 and math.hypot(x - .083 - .72 * t, z - .768 + .69 * t, y - .010) < .042      # along the arm, near its middle line
-pair(shell(BODY, 'sleeve.L', on_arm, .0085), JACKET)
+pair(shell(BODY, 'sleeve.L', on_arm, .0085, mat='cloth'), JACKET)
 SLIT = 34
 fill(drape(BODY, 'skirt', [(.624, .009, 0), (.606, .008, 0), (.580, .007, .1), (.550, .007, .2), (.520, .007, .2), (.490, .007, .3), (.460, .008, .5), (.430, .009, .6), (.400, .011, .7), (.385, .012, .7)], seg=44, wind=.006,
            edge=lambda z: (SLIT + 4 - 26 * min(1, max(0, (z - .43) / .19)), SLIT + 360 - 14 * min(1, max(0, (.47 - z) / .10)))), SKIRT)

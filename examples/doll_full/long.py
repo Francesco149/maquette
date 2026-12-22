@@ -2,5 +2,6 @@
 idle = moves.idle('idle')
 walk = moves.walk('walk')
 stroll = moves.play('stroll', 'walk')
+nod = moves.play('nod', 'yes')
 giggle = moves.play('giggle')
 greet = moves.greet('greet')
