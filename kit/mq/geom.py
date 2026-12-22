@@ -119,13 +119,15 @@ def body(name, torso, arm, leg, mat='body', seg=20, shoulder=(1, 4), texel=1.0, 
     def limb(rim, path, side, uo):
         P = A([list(p) + [p[-1]] * (6 - len(p)) for p in path]) * [side, 1, 1, 1, 1, 1]; C = P[:, :3]; k = len(rim)
         base = np.array([V[r] for r in rim]); T = np.gradient(np.vstack([base.mean(0), C]), axis=0)[1:]
+        turn = lambda q, t: np.cross(q - q.mean(0), np.roll(q, -1, 0) - q.mean(0)).sum(0) @ t
         prev = rim; L = 0; pc = base.mean(0); R = []
         for i in range(len(C)):                                        # each ring starts where the rim does: no twist
             r = ring(C[i], *P[i, 3:6], k, T[i], 2.0)
+            if turn(r, T[i]) < 0: r = r[-np.arange(k) % k]             # every ring runs round the limb the same way: where a path rises before it falls (a slim figure's shoulder) one ran backwards and the arm came out inside out
             if i == 0:
                 pb = base - base.mean(0); best = None
                 for o in range(k):
-                    for d in (1, -1):
+                    for d in (1,) if turn(base, T[0]) > 0 else (-1,):
                         rr = r[(o + d * np.arange(k)) % k]; e = ((rr - rr.mean(0) - pb) ** 2).sum()
                         if best is None or e < best[0]: best = (e, o, d)
             r = r[(best[1] + best[2] * np.arange(k)) % k]; R.append(r); L += np.linalg.norm(C[i] - pc); pc = C[i]
