@@ -21,7 +21,7 @@ to change, in animator's terms (timing, spacing, arcs, overlap, anticipation, ov
 Judge especially:
 - Is it alive? Overlap and follow-through (head and arms lag the hips, hair and sleeves settle), no part starting and
   stopping together, holds that still breathe.
-- Does it move like a body of her proportions? A chibi (head a quarter to a third of her height): bouncy, snappy, exaggerated, cute. A full-size figure: weight, longer times, arcs from the shoulder and hip, no doll's bounce. For both: clear silhouettes from both views.
+- Does it move like a body of her proportions? A chibi (head a quarter to a third of her height): bouncy, snappy, exaggerated, cute. A full-size figure: weight, longer times, hips and shoulders in counterpoint, soft parts that follow and settle, never flap; no doll's bounce. For both: clear silhouettes from both views.
 - Hands and wrists: a hand has a clear shape at every rest; no wrist twisted like a rag, no knuckles pointing into the camera for nothing; a raised sleeve lies round the wrist, it does not bare half a forearm or cross the skin.
 - Weight and contacts: planted feet stick, the body sinks into each step, landings compress.
 - Cloth: do wide sleeves have weight? They hang from the wrist, lag behind the arm, fill in a jump, come to rest; they never float, stand off, jerk, show a hole or their lining outside.

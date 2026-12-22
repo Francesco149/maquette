@@ -43,7 +43,7 @@ git clone https://github.com/Francesco149/maquette && cd maquette
 | | |
 |---|---|
 | Modelling a chibi from a turnaround | works: two characters finished so far |
-| Full-size figures | the kit has the proportions, nobody has made one |
+| Full-size figures, slim to curvy | the whole chain works on a test doll (`examples/doll_full`): model, face, rig, clips, soft parts that swing. No character from a drawing yet |
 | Starting a second character from a finished one | works, speed not measured |
 | **Rig and animation** | **work in progress.** The ready moves are clean (nothing snaps, cloth included, each joint as steady as in professional clips) but the hand-written ones are not as natural as a good animator's. So the agent now starts from a library of clips made by a person, fitted to her body, or lets a video model act an action out on her and keys from that |
 

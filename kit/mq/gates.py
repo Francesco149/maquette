@@ -48,7 +48,7 @@ def tag(I, t): im = Image.fromarray(I.clip(0, 255).astype('uint8')); ImageDraw.D
 
 def main(ws):
     G = json.load(open(HERE + '/gates.json')); T = json.load(open(ws + '/ref/task.json')); C = ws + '/out/check/'; me = json.load(open(C + 'mesh.json')); out = []
-    G = {**G, **T.get('gates', {})}
+    G = {**G, **T.get('gates', {})}; full = T.get('kind') == 'full'; G['line_tol'] *= min(1., T['face_focus'][3] / .36)      # as fine on a face a seventh of her height as on a chibi's third
     def gate(stage, name, val, lim, ok, hint=''): out.append(dict(stage=stage, name=name, value=val if isinstance(val, (str, int)) else round(val, 4), limit=lim, ok=bool(ok), hint=hint))
     rows = []
     for v in T['views']:
@@ -79,7 +79,7 @@ def main(ws):
         for p, t, n in me['faults']: gate('mesh', f'{p}: {t}', n, '0', False)
     else: gate('mesh', 'mesh hygiene, joints, bend test', 'clean', 'clean', True)
     arm = forearm(ws, C, me.get('arm'), gate, G)
-    t = me['tris']; lim = T.get('tris', G['tris']) + (G.get('expr', {}).get('tris', 900) if os.path.exists(C + 'expr.json') and json.load(open(C + 'expr.json')).get('keys') else 0)
+    t = me['tris']; lim = T.get('tris', G['tris_full' if full else 'tris']) + (G.get('expr', {}).get('tris', 900) if os.path.exists(C + 'expr.json') and json.load(open(C + 'expr.json')).get('keys') else 0)
     gate('mesh', 'triangles (the expressions get their own 900)', t, f"<= {lim}", t <= lim)
     bad = []
     for v in ('front', 'q', 'side', 'back', 'ql'):                     # pixels where the first thing seen is the back of a face
@@ -91,6 +91,7 @@ def main(ws):
             if not any(n == need or n.startswith(need) for n in parts): gate('mesh', f'part "{need}"', 'missing', 'present', False)
     I = lambda n: on(rgba(C + n + '.png')); turn = [I(f'turn_{i:02d}') for i in range(12)] + [I('turn_hi'), I('turn_lo')]
     sheet([turn[:7], turn[7:]], ws + '/out/look_turn.jpg', 1900); sheet([[I(f'clay_{v}') for v in ('front', 'q', 'side', 'backq')], [I(f'faceclay_{v}') for v in ('front', 'q', 'side', 'low')]], ws + '/out/look_clay.jpg', 1900)
+    if full: up = [I(f'upper_{i}') for i in range(8)]; sheet([up[:4], up[4:]], ws + '/out/look_upper.jpg', 2000)      # a full-size face is 60 pixels wide in look_turn: head and trunk again, twice as near
     sheet([[I('wire_q'), I('facewire_front'), I('facewire_q')]], ws + '/out/look_wire.jpg', 1900)
     n = len(me.get('details', [])); D = [[tag(I(f'detail_{m}_{i:02d}'), me['details'][i][0] if m == 'tex' else '') for i in range(n)] for m in ('tex', 'clay')]
     if n: pad = [np.zeros_like(D[0][0])] * (-n % 7); D = [r + pad for r in D]; sheet([r[k:k + 7] for k in range(0, len(D[0]), 7) for r in D], ws + '/out/look_detail.jpg', 2400)

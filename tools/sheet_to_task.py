@@ -4,7 +4,9 @@
 # ///
 """Generated pictures become a task (no oracle). Cut-outs with alpha: front, side (her left: facing the picture's left
 edge), back; --look adds pictures the agent only looks at (more angles, a bald head, the original).
-  sheet_to_task.py OUT --front F --side S --back B --eye Z [--look NAME=FILE ...] [--folds JSON] [--parts NAME ...] [--kind chibi|full]
+  sheet_to_task.py OUT --front F --side S --back B --eye Z [--face-front HF] [--face-side HS] [--look NAME=FILE ...] [--folds JSON] [--parts NAME ...] [--kind chibi|full]
+--face-front, --face-side: the same head drawn large (draw_refs.py: head), any size, see-through or on a flat colour. It is laid over the front or side picture by itself (headshot.py) and becomes the measured close-up
+face_front / face_side: at full size the face in a turnaround is a hundred pixels wide, too few to trace an eyelid from. OUT/face_check.jpg shows how it lies.
 --eye: the eye line's height, 0 feet .. 1 top of the hair (read it off the front picture).
 The views are brought to one scale and checked against each other BEFORE any modelling: a model cannot match pictures
 that disagree. Exit 2 = regenerate the named view."""
@@ -12,7 +14,9 @@ import argparse, json, os, shutil, sys
 import numpy as np
 from PIL import Image
 from scipy import ndimage as nd
-ap = argparse.ArgumentParser(); ap.add_argument('out'); [ap.add_argument('--' + k) for k in ('front', 'side', 'back')]; ap.add_argument('--look', nargs='*', default=[], metavar='NAME=FILE'); ap.add_argument('--folds', type=json.loads, default={}, help='{"hakama": 12}: parts whose folds must be geometry'); ap.add_argument('--parts', nargs='*', default=[]); ap.add_argument('--contour', type=float, default=.0024, help='width of the drawn outer line, cut away: it is not a part'); ap.add_argument('--brief', default='', help='what the pictures cannot say'); ap.add_argument('--eye', type=float, required=True); ap.add_argument('--kind', default='chibi'); ap.add_argument('--asym', action='store_true', help='the design itself is lopsided'); a = ap.parse_args()
+from cutout import alpha
+import headshot
+ap = argparse.ArgumentParser(); ap.add_argument('out'); [ap.add_argument('--' + k) for k in ('front', 'side', 'back')]; ap.add_argument('--face-front'); ap.add_argument('--face-side'); ap.add_argument('--look', nargs='*', default=[], metavar='NAME=FILE'); ap.add_argument('--folds', type=json.loads, default={}, help='{"hakama": 12}: parts whose folds must be geometry'); ap.add_argument('--parts', nargs='*', default=[]); ap.add_argument('--contour', type=float, default=.0024, help='width of the drawn outer line, cut away: it is not a part'); ap.add_argument('--brief', default='', help='what the pictures cannot say'); ap.add_argument('--eye', type=float, required=True); ap.add_argument('--kind', default='chibi'); ap.add_argument('--asym', action='store_true', help='the design itself is lopsided'); a = ap.parse_args()
 N, FR = 2048, 1.25; os.makedirs(a.out, exist_ok=True); bad = []
 def load(p, centre):
     I = np.asarray(Image.open(p).convert('RGBA')).copy(); m = I[..., 3] > 127
@@ -23,7 +27,7 @@ def trim(i):
     I = np.asarray(i).copy(); r = round(a.contour * N / FR); y, x = np.mgrid[-r:r + 1, -r:r + 1]
     if r: I[..., 3] = np.minimum(I[..., 3], np.where(nd.binary_erosion(I[..., 3] > 127, x * x + y * y <= r * r), 255, 0))
     return Image.fromarray(I)
-F, S, B = trim(load(a.front, 'box')), trim(load(a.side, 'feet')), trim(load(a.back, 'box')); M = lambda i: np.asarray(i)[..., 3] > 127
+whole = dict(front=load(a.front, 'box'), side=load(a.side, 'feet')); F, S, B = trim(whole['front']), trim(whole['side']), trim(load(a.back, 'box')); M = lambda i: np.asarray(i)[..., 3] > 127
 iou = lambda p, q: (p & q).sum() / (p | q).sum()
 mb = iou(M(F), M(B)[:, ::-1]); print(f'front against the mirrored back: {mb:.3f} (want 0.90)'); mb < .90 and bad.append('back')
 if not a.asym: s = iou(M(F), M(F)[:, ::-1]); print(f'front against itself mirrored: {s:.3f} (want 0.88: straight pose, level camera)'); s < .88 and bad.append('front')
@@ -31,11 +35,26 @@ wf, ws = M(F).sum(1) > 0, M(S).sum(1) > 0; rows = lambda i: np.array([np.ptp(np.
 # landmark rows: the neck is the narrowest place between head and body in both pictures
 neck = lambda i: (lambda r: int(np.argmin(np.where((np.arange(N) > N * .25) & (np.arange(N) < N * .62) & (r > 0), r, 9999))))(rows(i)); d = abs(neck(F) - neck(S)) * FR / N; print(f'narrowest row between head and body, front against side: {d:.3f} of the height apart (a hint: long hair hides necks)')
 for n, i in (('front', F), ('side', S), ('back', B)): i.save(f'{a.out}/{n}.png')
-w = .36 if a.kind == 'chibi' else .24; foc = [0, 0, a.eye + (.0 if a.kind == 'chibi' else -.005), w]
+w = .36 if a.kind == 'chibi' else .19; big, seen = {}, []; foc = [0, 0, a.eye + (.0 if a.kind == 'chibi' else -.005), w]
 for n, i in (('front', F), ('side', S)):
     cx = N / 2 if n == 'front' else N / 2 + (np.where(M(S)[int(N * (.5 - (a.eye - .5) / FR))])[0].min() - N / 2) + w * .35 * N / FR
     if n == 'side': foc[1] = round((cx - N / 2) * FR / N, 4)
-    h = w / FR * N / 2; cy = N * (.5 - (a.eye - .5) / FR); i.crop((round(cx - h), round(cy - h), round(cx + h), round(cy + h))).resize((1536, 1536), Image.LANCZOS).save(f'{a.out}/face_{n}.png')
+    h = w / FR * N / 2; cy = N * (.5 - (a.eye - .5) / FR); box = (round(cx - h), round(cy - h), round(cx + h), round(cy + h)); face = i.crop(box).resize((1536, 1536), Image.LANCZOS); shot = getattr(a, 'face_' + n)
+    if shot:
+        H, I, px = alpha(shot), np.asarray(whole[n]).astype(float), N / FR; side = n == 'side'; mid = N / 2 if not side else np.where(M(S)[int(cy)])[0].min(); r = headshot.register(H, I, px, N * (.5 - (max(.3, a.eye - 1.6 * (1 - a.eye)) - .5) / FR)); name = f'face_{n}: {os.path.basename(shot)}'
+        if r is None: sys.exit(f'{name}: not found on the {n} picture')
+        k, x, y, e = r; off = headshot.pieces(H, I, k, x, y, px, a.eye, mid, side); say = ', '.join(f"{q} {'%.2f' % (100 * np.hypot(u, v))}%" for q, u, v in off); print(f'{name}: laid over the {n} picture at {k:.4f} of its size; off by, in % of her height: {say}; what differs in all: {e:.0%}')
+        far = []
+        for q, u, v in off:
+            lim = .008 if 'hair' in q else .004
+            if abs(v) > lim: far.append(f"{q} {abs(v) * 100:.1f}% of her height too {'low' if v > 0 else 'high'}")
+            if abs(u) > lim: far.append(f"{q} {abs(u) * 100:.1f}% too far {'left' if u > 0 else 'right'}")
+        R, t = headshot.place(H, k, x, y, (box[0], box[1], box[2] - box[0]), 1536); q = round(a.contour * 1536 / w); yy, xx = np.mgrid[-q:q + 1, -q:q + 1]; e_ = nd.binary_erosion(np.pad(R[..., 3] > 127, 1, mode='edge'), xx * xx + yy * yy <= q * q)[1:-1, 1:-1] if q else True
+        R[..., 3] = np.minimum(R[..., 3], np.where(e_ | ~nd.binary_erosion(t > .99, iterations=q + 2), 255, 0)); old = np.asarray(face).astype(float); on = lambda P: P[..., :3] * P[..., 3:] / 255 + 136 * (1 - P[..., 3:] / 255); seen.append(np.hstack([on(old), on(R), np.abs(on(old) - on(R)) * (t[..., None] > .5)]))
+        t = np.clip(t * 4 - 3, 0, 1)[..., None]; face = Image.fromarray((R * t + old * (1 - t)).round().clip(0, 255).astype('uint8')); big[f'face_{n}'] = dict(scale=round(k, 5), at=[round(x, 1), round(y, 1)], off={q: round(float(np.hypot(u, v)), 4) for q, u, v in off})
+        if far or e > .5: bad.append(f'the head close-up for {n} (' + ('; '.join(far) or 'it does not look like the same head') + f'): it must be the very head of the {n} picture, only larger')
+    face.save(f'{a.out}/face_{n}.png')
+if seen: Image.fromarray(np.vstack(seen).round().clip(0, 255).astype('uint8')).resize((1536, 512 * len(seen)), Image.LANCZOS).save(f'{a.out}/face_check.jpg'); print(f'{a.out}/face_check.jpg: the sheet, the close-up where it was laid, what differs')
 for k in a.look: k, f = k.split('=', 1); shutil.copy(f, f'{a.out}/look_{k}.png')
-json.dump(dict(views=dict(front=[0, 0], side=[90, 0], back=[180, 0]), face_focus=foc, kind=a.kind, generated=True, brief=a.brief, folds=a.folds, parts=a.parts, soft_views=dict(side=1.8, back=1.8, face_side=1.5)), open(a.out + '/task.json', 'w'), indent=1)
+json.dump(dict(views=dict(front=[0, 0], side=[90, 0], back=[180, 0]), face_focus=foc, kind=a.kind, generated=True, brief=a.brief, folds=a.folds, parts=a.parts, soft_views=dict(side=1.8, back=1.8, face_side=1.5), **({'closeups': big} if big else {})), open(a.out + '/task.json', 'w'), indent=1)
 print('REGENERATE: ' + ', '.join(bad) if bad else 'the views agree'); sys.exit(2 if bad else 0)

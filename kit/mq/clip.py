@@ -15,7 +15,7 @@ import bpy, sys, os, json, math
 import numpy as np
 from mathutils import Vector, Quaternion, Matrix
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
-from mq import motion, sleeve, steady, library, hands
+from mq import motion, sleeve, soft, steady, library, hands
 from mq.motion import set_world, rest_dir, reset, rot
 
 arm = bpy.data.objects['rig']; P = arm.pose.bones; B = arm.data.bones; RIGI = None
@@ -140,7 +140,7 @@ def build_colliders():
         gi = {g.index: g.name for g in o.vertex_groups}; own = {}
         for v in o.data.vertices:
             if not v.groups: continue
-            b = gi[max(v.groups, key=lambda x: x.weight).group]
+            b = soft.carrier(gi[max(v.groups, key=lambda x: x.weight).group], {k: d['parent'] for k, d in (info.get('soft') or {}).items()})
             if c == 'head': b = 'head'
             elif b.startswith('skirt'): b = 'hips'
             elif b not in torso and not (c == 'skin' and ('Leg' in b or 'Arm' in b)): continue
@@ -648,7 +648,7 @@ def steady_chains(c, D, UP):
 
 def bake(c, conf, springs=True, data=None):
     name = c.name + ('' if springs else '_lod'); arm.animation_data_create(); arm.animation_data.action = None   # no action while simulating: it would be played back over the pose
-    film = c.take if getattr(c, 'take', None) and c.take.cloth and 'free' not in c.springs else None; lent = Lent.of(c, c.frames + (0 if c.loop else 1)) if springs else None; sp = Springs(conf.get('springs', {}) | {k: v for k, v in c.springs.items() if k != 'free'}, film); LOCKS.clear(); sub = 3; n = c.frames + (0 if c.loop else 1)
+    film = c.take if getattr(c, 'take', None) and c.take.cloth and 'free' not in c.springs else None; lent = Lent.of(c, c.frames + (0 if c.loop else 1)) if springs else None; sp = Springs(conf.get('springs', {}) | {k: v for k, v in c.springs.items() if k not in ('free', 'soft')}, film); flesh = soft.Swing(NS, RIGI, c.springs.get('soft')) if springs else None; LOCKS.clear(); sub = 3; n = c.frames + (0 if c.loop else 1)
     pre = c.frames * (1 if c.frames >= 120 else 2) if c.loop else 12; faces = face_parts(); MS = []; HIPS, UPS = [], []; SK = [b.name for b in B if b.name.startswith(('skirt', 'hair')) and '.' in b.name and P[b.name].parent]; rest_i = {b.name: b.matrix_local.inverted() for b in B}
     for i in range(-pre if not lent else 0, n):
         f = i % c.frames if c.loop else max(i, 0); CYCLE[0] = i // c.frames if c.loop else 0
@@ -656,7 +656,7 @@ def bake(c, conf, springs=True, data=None):
             t = f + k / sub; cl = contact_locks(c, f); info = pose_frame(c, t, contact_lock=cl, pad=conf.get('arm_pad', .004))
             if lent: lent.put(f); continue
             motion.follow(arm)
-            if springs: sp.step(1 / c.fps / sub, max(t, 0.))
+            if springs: flesh.step(1 / c.fps / sub, 1. if c.loop else eased((c.frames - t) / 9.)); sp.step(1 / c.fps / sub, max(t, 0.))
             else: motion.hang(arm, .85)
         if i >= 0: hq = {'skirt': delta('hips').inverted(), 'hair': Quaternion()}; HIPS.append({b: hq[b[:5] if b[0] == 's' else 'hair'] @ motion.world_dir(arm, b) for b in SK}); UPS.append({b: hq[b[:5] if b[0] == 's' else 'hair'] @ delta(P[b].parent.name) for b in SK})
         if SLV.on: MS.append([np.array(P[n_].matrix @ rest_i[n_]) for n_ in SLV.names])
@@ -666,14 +666,14 @@ def bake(c, conf, springs=True, data=None):
         if data is not None:
             data.append(dict(frame=i + 1, fix=info['fix'], contact={sd: bool(info['plant'][sd]) if sd in info.get('plant', {}) else bool(cl.get(sd) and cl[sd][1] >= .99) for sd in SIDES},
                              down=info.get('down'), ankle={sd: list(wpos(SIDES[sd][0] + 'LowerLeg', 'tail')) for sd in SIDES}, toe={sd: list(wpos(SIDES[sd][0] + 'Toes', 'tail')) for sd in SIDES},
-                             root=list(wpos('hips')), rot={pb.name: list(pb.rotation_quaternion) for pb in P if not pb.name.startswith(('hair', 'skirt', 'sleeve'))}))
+                             root=list(wpos('hips')), rot={pb.name: list(pb.rotation_quaternion) for pb in P if not pb.name.startswith(('hair', 'skirt', 'sleeve')) and not pb.name.endswith(soft.SUF)}))
     if lent: MS = [MS[i % c.frames if c.loop else 0] for i in range(-pre, 0)] + MS if MS else MS      # as long a run-up as in a full bake: the cloth remembers it
     if c.loop and springs and not lent:                                # the springs' last frames ease into the first: a seamless loop
         K = min(6, len(REC) // 3)
         for j in range(K):
             w = (j + 1) / (K + 1); r = REC[len(REC) - K + j]
             for b, (q, l) in r.items():
-                if b.startswith(('hair', 'sleeve', 'skirt')): q0 = REC[0][b][0]; r[b] = (q.slerp(q0 if q.dot(q0) >= 0 else -q0, w), l)
+                if b.startswith(('hair', 'sleeve', 'skirt')) or b.endswith(soft.SUF): q0 = REC[0][b][0]; r[b] = (q.slerp(q0 if q.dot(q0) >= 0 else -q0, w), l)
     if not lent: steady_chains(c, HIPS, UPS)
     if os.environ.get('MQ_LEND') and springs and not lent: Lent.keep(os.environ['MQ_LEND'])
     if SLV.on:                                                         # the sleeves, once everything they hang from and rest on is known
@@ -702,7 +702,7 @@ def bake(c, conf, springs=True, data=None):
     return act, n
 
 class Lent:
-    """Hair and skirt as the clip's last bake had them, for a candidate that differs in an arm (vary.py): neither is simulated again, and a third of the poses do. MQ_LEND=FILE: written by the first bake, read by the others; and by the full bake (MQ_FULL) of the one that was taken, so that its cloth falls as it did on the sheet."""
+    """Hair, skirt and soft parts as the clip's last bake had them, for a candidate that differs in an arm (vary.py): neither is simulated again, and a third of the poses do. MQ_LEND=FILE: written by the first bake, read by the others; and by the full bake (MQ_FULL) of the one that was taken, so that its cloth falls as it did on the sheet."""
     def __init__(s, f): D = np.load(f); s.b = [str(x) for x in D['bones']]; s.q, s.s = D['q'], D['s']
     @staticmethod
     def of(c, n):
@@ -711,7 +711,7 @@ class Lent:
         for i, b in enumerate(s.b): P[b].rotation_quaternion = s.q[f, i]; P[b].scale = s.s[f, i]
         upd()
     @staticmethod
-    def keep(f): bs = sorted(b for b in REC[0] if b.startswith(('hair', 'skirt'))); np.savez(f + '.tmp.npz', bones=np.array(bs), q=np.array([[r[b][0] for b in bs] for r in REC]), s=np.array([[z.get(b, (1., 1., 1.)) for b in bs] for z in SIZE])); os.replace(f + '.tmp.npz', f)
+    def keep(f): bs = sorted(b for b in REC[0] if b.startswith(('hair', 'skirt')) or b.endswith(soft.SUF)); np.savez(f + '.tmp.npz', bones=np.array(bs), q=np.array([[r[b][0] for b in bs] for r in REC]), s=np.array([[z.get(b, (1., 1., 1.)) for b in bs] for z in SIZE])); os.replace(f + '.tmp.npz', f)
 
 def deform(on):
     for o in bpy.data.objects:
@@ -798,7 +798,7 @@ if __name__ == '__main__':
     RIGI = json.load(open(WS + '/out/rig.json')); SLV = sleeve.Sleeves(arm, RIGI, bpy.data.objects); DRAFT = bool(os.environ.get('MQ_DRAFT_CLIP')); SLV.on = SLV.on and not DRAFT; deform(False); measure(); measure_feet(); build_colliders(); CH = chains(); measure_hang(); conf = load_clips(WS).get('ANIM', {}); hands.mine(RIGI.get('shapes') or hands.ready(NS), conf.get('hands')); os.makedirs(WS + '/out/anim', exist_ok=True)
     bpy.context.scene.render.fps = 30; bpy.context.scene.render.fps_base = 1
     arm['mq_colliders'] = json.dumps(dict(capsules=CAPS, hulls={b: dict(z0=h['z0'], z1=h['z1'], radius=h['H'].round(4).tolist()) for b, h in HULLS.items()}))
-    arm['mq_springs'] = json.dumps(dict(chains=CH | {k: v for k, v in RIGI['chains'].items() if k.startswith('sleeve')}, params=SPR))
+    arm['mq_springs'] = json.dumps(dict(chains=CH | {k: v for k, v in RIGI['chains'].items() if k.startswith('sleeve')}, params=SPR, soft={b: dict(d, hz=soft.KIND[d['kind']][1], damp=soft.KIND[d['kind']][2], limit=soft.KIND[d['kind']][3]) for b, d in (RIGI.get('soft') or {}).items()}))
     if '--merge' in A: deform(True); merge(WS); sys.exit(0)
     for name, c in CLIPS.items():
         if want and name not in want: continue

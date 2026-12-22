@@ -5,7 +5,7 @@ picture lands exactly there on the model. Layers run in order: see paint.py."""
 import bpy, sys, os, json, math, time, traceback, glob, fnmatch
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
-from mq import geom, paint, expr
+from mq import geom, flesh, paint, expr
 WS = os.path.abspath(sys.argv[sys.argv.index('--') + 1])
 
 def islands(p):
@@ -49,8 +49,8 @@ def pack(group, size):
     return size / W                                                    # pixels per world unit at texel 1
 
 def main():
-    t0 = time.time(); bpy.ops.wm.read_factory_settings(use_empty=True); geom.PARTS.clear(); os.makedirs(WS + '/out', exist_ok=True)
-    env = {k: getattr(geom, k) for k in dir(geom) if not k.startswith('__')}; env.update({k: getattr(paint, k) for k in paint.API}); env.update({k: getattr(expr, k) for k in expr.API}); env['WS'] = WS
+    t0 = time.time(); bpy.ops.wm.read_factory_settings(use_empty=True); geom.PARTS.clear(); geom.SCALE['face'] = 1.; os.makedirs(WS + '/out', exist_ok=True)
+    env = {k: getattr(geom, k) for k in dir(geom) if not k.startswith('__')}; env.update({k: getattr(flesh, k) for k in flesh.API}); env.update({k: getattr(paint, k) for k in paint.API}); env.update({k: getattr(expr, k) for k in expr.API}); env['WS'] = WS
     paint.reset(WS); expr.reset()
     def start_from(name, drop=()):
         """Begin with a finished character: run base/NAME.py (her whole source) here, then take away the parts that will be new
@@ -88,7 +88,7 @@ def main():
     for p in parts:
         me = bpy.data.meshes.new(p.name); me.from_pydata(p.v.tolist(), [], p.f); me.update(); uvl = me.uv_layers.new(name='UVMap')
         uvl.data.foreach_set('uv', np.vstack(p.corner).astype(np.float32).ravel()); me.materials.append(mats[p.mat]); me.shade_smooth()
-        o = bpy.data.objects.new(p.name, me); col.objects.link(o); o.color = (*pal.random(3) * .8 + .15, 1); o['mat'] = p.mat; o['kind'] = p.kind; o['sym'] = p.sym or ''; o['shell'] = getattr(p, 'shell', 0)
+        o = bpy.data.objects.new(p.name, me); col.objects.link(o); o.color = (*pal.random(3) * .8 + .15, 1); o['mat'] = p.mat; o['kind'] = p.kind; o['sym'] = p.sym or ''; o['shell'] = getattr(p, 'shell', 0); o['lined'] = getattr(p, 'lined', 0)
         if len(p.v) and me.validate(verbose=False): print('NOTE', p.name, 'had invalid faces, dropped')
         if getattr(p, 'keys', None) and len(me.vertices) == len(p.v):    # expressions as shape keys (VRM 1.0 names)
             o.shape_key_add(name='Basis', from_mix=False)
@@ -105,7 +105,7 @@ def main():
         for i, j in q: N[0][i] = N[1][j] = (N[0][i] + N[1][j]).normalized()
         if q:
             for o, m in zip((a, b), N): o.data.normals_split_custom_set_from_vertices(m)
-    info['expr'] = ex; info['tris'] = tris; info['face'] = env.get('FACE') and dict(part=env['FACE'].part.name, W=env['FACE'].W, chin=env['FACE'].chin, H=env['FACE'].H, ny=env['FACE'].ny)
+    info['soft'] = {k: v for p in parts for k, v in getattr(p, 'soft', {}).items()}; info['expr'] = ex; info['tris'] = tris; info['face'] = env.get('FACE') and dict(part=env['FACE'].part.name, W=env['FACE'].W, chin=env['FACE'].chin, H=env['FACE'].H, ny=env['FACE'].ny)
     json.dump(info, open(WS + '/out/build.json', 'w'), indent=1)
     bpy.ops.wm.save_as_mainfile(filepath=WS + '/out/model.blend')
     for o in bpy.data.objects:

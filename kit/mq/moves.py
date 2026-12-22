@@ -7,6 +7,7 @@ import numpy as np
 Clip = None; WS = None; BODY = {}; chan = None; ankle_up = None                                                        # set by clip.py
 HANG = 34.                                                                   # the first character's: the angles below were keyed for it
 def U(): return BODY['leg'] / .305
+def soft_knees(): return min(1., max(.3, 1. - (BODY['leg'] - .33) / .13))      # how far she sinks at rest: a chibi's short legs stand soft, a grown woman's nearly straight
 
 from mq.adjust import offset, crook, wrist, aim, lag, sleeve                   # small changes to one arm of a played clip
 
@@ -161,7 +162,7 @@ def rest(s, a):
 STAND = dict(x=12, hip=(0, 2.6, -2), back=(1.5, -5, 4), look=(1, 5.4, 2))      # nobody stands like a figurine: the weight on one leg, the shoulders the other way, the head a little to the side
 def settle(c, f, look=STAND['look'], happy=.17):
     """The resting stance the idle and both one-shots start and end in: hands folded on the sash (or hanging, beside a very wide skirt), the weight on her left leg, head a little tilted."""
-    body(c, f, STAND['x'], 0, -9, STAND['hip'], STAND['back'], look); fold(c, f)
+    body(c, f, STAND['x'], 0, -9 * soft_knees(), STAND['hip'], STAND['back'], look); fold(c, f)
     for s in 'LR': arm(c, f, s, *rest(s, (FOLD[0] + (BODY.get('fold') or (0, 0, 0))[2],) + FOLD[1:]))
     c.key(f, {'face.happy': happy})
 
@@ -176,7 +177,7 @@ def idle(name='idle', frames=None, breath=1., shift=1., gesture='look', tilt=1.,
     for t in sorted({*L, .22, .40, .56, .72, .88}):                        # the weight, under whatever the head does
         x = at(((0, 0), (.22, 4.5), (.40, 4), (.56, -1), (.72, -4.5), (.88, -3), (1, 0)), t) * w; z = at(((0, -9), (.22, -9.6), (.40, -9.8), (.50, -10.4), (.56, -10.3), (.72, -9.6), (1, -9)), t); look = L.get(t)
         if look is None: ks = sorted({0: STAND['look'], 1: STAND['look'], **L}.items()); look = tuple(at([(k, v[i]) for k, v in ks], t) for i in range(3))
-        nod = 3.2 * at(((0, 0), (.2, 0), (.37, .7), (.49, 1), (.535, -.7), (.6, 0), (1, 0)), t) if g == 'doze' else 0.; hp, bk = STAND['hip'], STAND['back']; body(c, T(t), STAND['x'] + x, 0, z - .6 * max(0., nod), (0, hp[1] + x * .16, hp[2] + x * .1), (bk[0] + nod, bk[1] - x * .28, bk[2] - x * .1 + (look[2] - STAND['look'][2]) * .22), look)
+        nod = 3.2 * at(((0, 0), (.2, 0), (.37, .7), (.49, 1), (.535, -.7), (.6, 0), (1, 0)), t) if g == 'doze' else 0.; hp, bk = STAND['hip'], STAND['back']; body(c, T(t), STAND['x'] + x, 0, (z - .6 * max(0., nod)) * soft_knees(), (0, hp[1] + x * .16, hp[2] + x * .1), (bk[0] + nod, bk[1] - x * .28, bk[2] - x * .1 + (look[2] - STAND['look'][2]) * .22), look)
     l = c.layer('breath'); P = n / 2.; b = breath                           # one even wave a breath, in a little quicker than out; the hands ride on it
     for i in range(2):
         for t, v in ((0, 0), (.11, .16), (.22, .54), (.33, .88), (.44, 1), (.58, .84), (.72, .48), (.86, .14)): l.key((i + t) * P, {'chest.bend': -2.6 * b * v, 'upperChest.bend': -2. * b * v, 'neck.bend': 2.4 * b * v, 'shoulderL.up': 3.4 * b * v, 'shoulderR.up': 3.1 * b * v, 'root.z': .0025 * b * v * U(), 'handL.z': .003 * b * v * U(), 'handR.z': .003 * b * v * U(), 'handL.y': -.002 * b * v * U(), 'fingersL.curl': -4 * b * v, 'fingersR.curl': -3 * b * v})

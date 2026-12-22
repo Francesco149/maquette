@@ -38,7 +38,8 @@ hinge, flex0, fore = {}, {}, {}
 for s in ('left', 'right'):
     u, l = unit(H(s + 'LowerArm') - H(s + 'UpperArm')), unit(H(s + 'Hand') - H(s + 'LowerArm')); hinge[s] = unit(torch.linalg.cross(u, l)); flex0[s] = float(torch.rad2deg(torch.acos((u @ l).clamp(-1, 1)))); fore[s] = l
 # what is sought, frame by frame: name, how many numbers, how far it usually goes (deg; thousandths for root), how fast it may change its mind
-VAR = [('root', 3, 60., 2.2), ('hips', 3, 9., .7), ('back', 3, 18., .9), ('look', 3, 22., 1.2)] + [(s + k, n, sg, ac) for s in ('left', 'right') for k, n, sg, ac in (('Shoulder', 3, 9., 1.2), ('UpperArm', 3, 70., 2.6), ('Elbow', 1, 60., 2.6), ('Twist', 1, 40., 2.6), ('Hand', 3, 30., 3.), ('Step', 3, 40., 3.), ('Foot', 3, 25., 2.))]      # a foot is a body of its own: where it is and how it is turned, in the room (the leg between is solved from both ends, in Blender)
+leg = max(1., float((H('leftUpperLeg') - H('leftLowerLeg')).norm() + (H('leftLowerLeg') - H('leftFoot')).norm()) / .305)      # long legs go further
+VAR = [('root', 3, 60. * leg, 2.2 * leg), ('hips', 3, 9., .7), ('back', 3, 18., .9), ('look', 3, 22., 1.2)] + [(s + k, n, sg, ac) for s in ('left', 'right') for k, n, sg, ac in (('Shoulder', 3, 9., 1.2), ('UpperArm', 3, 70., 2.6), ('Elbow', 1, 60., 2.6), ('Twist', 1, 40., 2.6), ('Hand', 3, 30., 3.), ('Step', 3, 40. * leg, 3. * leg), ('Foot', 3, 25., 2.))]      # a foot is a body of its own: where it is and how it is turned, in the room (the leg between is solved from both ends, in Blender)
 X = {n: torch.zeros(T, k, requires_grad=True) for n, k, _, _ in VAR}; R = np.pi / 180
 L0 = [torch.linalg.inv(G0[par[i]]) @ G0[i] if par[i] >= 0 else G0[i] for i in range(nb)]; A0 = G0[:, :3, :3]
 def fk(X):

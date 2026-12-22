@@ -12,8 +12,9 @@ from mouthtrace import Unroll, trace, N
 WS, film = sys.argv[1:3]; D = f'{WS}/out/film'; HERE = os.path.dirname(os.path.abspath(__file__)); pts, trk = f'{D}/pts.npz', f'{D}/{film}.face.trk.npz'; info = json.load(open(f'{WS}/out/build.json')).get('expr') or {}; ZF = np.load(f'{D}/face.npz'); view = 'face'
 if not info.get('mouth') or 'lips' not in str(ZF['names']): sys.exit('FACE she was built without this kit\'s expressions (Expr with a mouth): her face is yours to key')
 cz, mw = info['mouth']; unit = info.get('unit') or float(np.abs(ZF['iris.L|v'][:, 0]).mean()); mouths = f'{WS}/mouths.json' if os.path.exists(f'{WS}/mouths.json') else f'{HERE}/mouths.json'; U = Unroll(f'{D}/{film}.mp4', f'{D}/{film}.fit.npz', f'{D}/face.npz', f'{D}/cams.json', view); T = min(len(U.V), len(U.G)); K = {}; FZ = U.Z
-# ---- mouth
-J = {k: v for k, v in json.load(open(mouths)).items() if k[0] != '_'}; S = 1800; x0, x1, z0, z1 = -.062, .062, cz - .058, cz + .042; X = U.grid(x0, x1, z0, z1, S); sk = U.at(0, U.grid(-.05, .05, cz + .03, cz + .042, 800)); skin = np.median(sk.reshape(-1, 3), 0); names = list(J); vec = lambda u, l: np.r_[np.asarray(u).ravel(), np.asarray(l).ravel()]
+# ---- mouth, looked at as large as a chibi's (a face a seventh of her height is a third as wide: every size below was found on a wide one)
+k_ = min(1., unit / .06); cz_, unit_ = (cz, unit); cz, unit, mw = cz / k_, unit / k_, mw / k_; big = lambda a, b, c, d, s: U.grid(a * k_, b * k_, c * k_, d * k_, s / k_)
+J = {k: v for k, v in json.load(open(mouths)).items() if k[0] != '_'}; S = 1800; x0, x1, z0, z1 = -.062, .062, cz - .058, cz + .042; X = big(x0, x1, z0, z1, S); sk = U.at(0, big(-.05, .05, cz + .03, cz + .042, 800)); skin = np.median(sk.reshape(-1, 3), 0); names = list(J); vec = lambda u, l: np.r_[np.asarray(u).ravel(), np.asarray(l).ravel()]
 rest = trace(U.at(0, X), skin, S, x0, z1, cz, .0018); w0 = np.linspace(-1, 1, N)[:, None] * [mw / unit, 0]; r0 = vec(w0, w0); B = np.stack([vec(J[n]['upper'], J[n]['lower']) - r0 for n in names], 1); op = np.array([J[n]['open'] for n in names]); C = np.full((T, len(names)), np.nan); tall = np.full(T, np.nan); err = np.full(T, np.nan)
 SH = np.zeros((len(r0), 4)); SH[0::2, 0], SH[0::2, 1], SH[1::2, 2], SH[1::2, 3] = 1, -1, 1, -1
 teeth = np.array([max(J[n]['teeth']) + max(J[n]['low']) for n in names])
@@ -41,6 +42,7 @@ else: C[:] = 0.
 for k, n in enumerate(names):
     if C[:, k].max() > .12: K[n] = C[:, k]
 # ---- eyes
+cz, unit = cz_, unit_
 E = json.load(open(f'{D}/eyes.json')); bx, S2, (W, H) = E['box'], E['S'], E['size']; st = E['states']; G = U.grid(bx[0], bx[1] - .5 / S2, bx[2] + .5 / S2, bx[3], S2)[:H, :W]; ref = [cv2.imread(f'{D}/eyes/{k:03d}.png')[:G.shape[0], :G.shape[1]] for k in range(len(st))]
 ir = FZ['iris.L|v'] if 'iris.L|v' in FZ else None; ex, ez = (abs(ir[:, 0]).mean(), ir[:, 2].mean()) if ir is not None else (unit * .8, cz + .85 * unit); hw, hh = .62 * unit, .52 * unit; pick = {}; soft = lambda a: cv2.GaussianBlur(a, (5, 5), 0).astype(np.float32); ref = [soft(r) for r in ref]
 film_ = [soft(U.at(t, G)) for t in range(T)]; tone = np.median((film_[0] - ref[0]).reshape(-1, 3), 0); cost = {}

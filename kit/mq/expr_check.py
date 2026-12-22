@@ -49,7 +49,7 @@ def folds(name):
             P = co[list(p.vertices)]; x, z = P[:, 0], P[:, 2]; out.append(.5 * np.sum(x * np.roll(z, -1) - np.roll(x, -1) * z))
         return np.array(out)
     b = F.data.shape_keys.key_blocks; r = np.zeros(len(F.data.vertices) * 3, np.float32); b['Basis'].data.foreach_get('co', r); k = r.copy(); b[name].data.foreach_get('co', k)
-    a0, a1 = area(r.reshape(-1, 3)), area(k.reshape(-1, 3)); s = np.sign(np.median(a0[np.abs(a0) > 1e-8])); big = s * a0 > 2e-8
+    a0, a1 = area(r.reshape(-1, 3)), area(k.reshape(-1, 3)); s = np.sign(np.median(a0[np.abs(a0) > 1e-8])); big = s * a0 > 2e-8 * min(1., info['face']['W'] / .115) ** 2
     big[[i for i in ex.get('hole', []) if i < len(big)]] = False      # socket walls and the mouth's inside: hidden, free to fold
     return int((big & (s * a1 < 0)).sum())
 

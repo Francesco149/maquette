@@ -41,6 +41,12 @@ good cloth, repaired and baked one frame at a time, flickered.
 
 A sleeve modelled some other way works too, also a closed one or a shawl over the arms; it is made ready by the rig. A sleeve that is a pouch by design stays one.
 
+## Soft parts
+
+Bust, seat, thighs and belly each get one bone, if a character asks for it (`RIG = dict(soft=dict(bust=1., seat=.7))`; by default none is made). A weight on a spring at its tip lags, overshoots once or twice and dies down; how fast depends on the size of the part.
+The bone takes its weights from the trunk or limb that carries it, by place alone, so the skin and every garment over it move together and nothing comes through; at rest it changes nothing. It gives way less the further it goes, so there is no stop to be seen. A walk moves a large bust by about a
+hundredth of her height, a jump by twice that. All of it is baked, as hair is; `mq_springs` on the exported rig holds the numbers for an engine that wants to do it live (`kit/mq/soft.py`).
+
 ## Nothing decides by itself what one frame looks like
 
 The same fault came back in three places, and each time it was the method, not the number: something is worked out for one frame alone (cloth put right, a skirt panel aimed, a resting hand pushed out of the body), the next frame finds another

@@ -44,7 +44,7 @@ meshes = [o for o in bpy.data.objects if o.type == 'MESH' and o.get('face_mode')
 GARMENT = [o for o in meshes if cls.get(o.name) in ('cloth', 'skirt', 'sleeve', 'band')]
 CHECKED = [o for o in meshes if cls.get(o.name) in ('skin', 'cloth', 'skirt', 'band') and not o.name.startswith('hand') and not (cls.get(o.name) in ('cloth', 'band') and max(o.dimensions) < .1)]   # small ornaments move rigidly
 def covers(o): return [g for g in GARMENT if g.name != o.name and (cls.get(g.name) != 'sleeve' or cls.get(o.name) == 'skin')]   # a sleeve covers only the arm
-C.measure(); C.build_colliders()
+C.measure(); C.build_colliders(); BIG = max(1., sum(C.REST['llenL']) / .305); TALL = C.B['head'].length < .25      # long legs swing a hem further; a small head is out of the close-ups' frame if they are framed for a chibi
 
 def use(name):
     """Play one clip (None: the rest pose): its action on the rig and on every face."""
@@ -75,6 +75,8 @@ RIMS = {}; RIMKD = {}
 def rims(g):
     if g.name not in RIMS:
         bm = bmesh.new(); bm.from_mesh(g.data); RIMS[g.name] = [(e.verts[0].index, e.verts[1].index) for e in bm.edges if e.is_boundary]; bm.free()
+        if g.get('lined'):                                                 # sewn to its lining it has no open edge: the cloth's own border is one all the same
+            n = {}; [n.__setitem__(k, n.get(k, 0) + 1) for p in list(g.data.polygons)[g['lined']:] for k in p.edge_keys]; RIMS[g.name] = [k for k, c in n.items() if c == 1]
     return RIMS[g.name]
 
 def rim_tree(g, V):
@@ -99,7 +101,7 @@ def tree(o):
 def make_tree(o):
     V, N, F = posed(o)
     if o in GARMENT: rim_tree(o, V)                                        # the open edges where this garment is now
-    return BVHTree.FromPolygons([tuple(v) for v in V], F)
+    return BVHTree.FromPolygons([tuple(v) for v in V], F[o.get('lined', 0):])      # inside and outside are told by the cloth, not by its lining
 
 def coverage():
     """At rest: the vertices of skin and cloth that lie just inside a garment (signed distance to its nearest surface,
@@ -120,7 +122,7 @@ def coverage():
     for n, idx in base.items(): cov[n] = [r for r in cov[n] if r[0] not in idx]
     return cov
 
-HIDDEN = {}; LOOK = [(a, e) for a in range(0, 360, 30) for e in (-15, 8, 35)]
+OPEN = []; HIDDEN = {}; LOOK = [(a, e) for a in range(0, 360, 30) for e in (-15, 8, 35)]
 def ray_dir(a, e):
     a, e = math.radians(a), math.radians(e); return Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)))
 
@@ -137,10 +139,13 @@ def hidden_at_rest():
     use(None); sc.frame_set(1); bpy.context.view_layer.update(); T = scene_tree(); D = [ray_dir(a, e) for a, e in LOOK]
     for o in [o for o in CHECKED if cls.get(o.name) == 'skin']:
         V, _, F = posed(o); C_ = np.array([V[list(f)].mean(0) for f in F]); vis = np.array([any(T.ray_cast(Vector(c) + d * .0006, d, 3.)[0] is None for d in D) for c in C_])
-        gi = {g.index: g.name for g in o.vertex_groups}; leg = np.array([bool(v.groups) and any(k in gi[max(v.groups, key=lambda x: x.weight).group] for k in ('Leg', 'hips')) for v in o.data.vertices])
+        gi = {g.index: g.name for g in o.vertex_groups}; leg = np.array([bool(v.groups) and any(k in gi[max(v.groups, key=lambda x: x.weight).group] for k in ('Leg', 'hips', 'SeatSoft', 'ThighSoft')) for v in o.data.vertices])
         vis |= ~np.array([all(leg[i] for i in f) for f in F])
         hid = np.where(~vis)[0]
-        if vis.any() and len(hid): d = cKDTree(C_[vis]).query(C_[hid])[0]; hid = hid[d > .025]
+        if vis.any() and len(hid): d = cKDTree(C_[vis]).query(C_[hid])[0]; hid = hid[d > .025 * BIG]
+        for g in [g for g in GARMENT if cls[g.name] == 'skirt']:            # a slit or a wrap: leg to be seen well above the hem already as she stands
+            hem = posed(g)[0][:, 2].min()
+            if any(c[2] > hem + .03 and v for c, v in zip(C_, vis)) and g not in OPEN: OPEN.append(g)
         if len(hid): HIDDEN[o.name] = [(list(F[i])) for i in hid]
 
 def seen_now():
@@ -155,8 +160,9 @@ def seen_now():
                 d = ray_dir(a, e)
                 if cls.get(n) == 'skin' and d.dot(Vector(nv)) <= 0: continue
                 hit = [p for p in pts if T.ray_cast(Vector(p) + d * .0006, d, 3.)[0] is None]
+                if hit and OPEN: hit = [p for p in hit if any(h[0] is not None and (Vector(p) - h[0]).dot(h[1]) > .0012 for h in (tree(g).find_nearest(Vector(p), .04) for g in OPEN))]      # through a slit one may look in: a fault is only the leg that has come out through the cloth
                 if hit: r = out.setdefault((a, n), [0., []]); r[0] += ar * len(hit) / len(pts); r[1] += hit
-    return {k: v for k, v in out.items() if v[0] >= 25.}
+    return {k: v for k, v in out.items() if v[0] >= 25. * BIG ** 2}
 
 FACES = {}; FBASE = {}; SEEN = {}
 CAMS = [(0, 0), (35, 8), (90, 0), (145, 8), (180, 0), (-35, 8), (-90, 0), (-145, 8)]
@@ -402,7 +408,7 @@ def motion_checks(name, J):
     sv = lambda b: np.array(sp.get(b, [0]))
     hp, hd = sv('hips') + sv('spine') + sv('chest'), sv('head') + sv('neck')
     if len(hp) > 8 and hp.std() > 0 and hd.std() > 0:
-        lags = range(0, 6); cc = [np.corrcoef(np.roll(hp, l), hd)[0, 1] for l in lags]; notes.append(f'head follows the body {int(np.argmax(cc))} frames late (overlap; 0 reads stiff, 2-4 is usual for chibi)')
+        lags = range(0, 6); cc = [np.corrcoef(np.roll(hp, l), hd)[0, 1] for l in lags]; notes.append(f'head follows the body {int(np.argmax(cc))} frames late (overlap; 0 reads stiff, 2-4 is usual)')
     still = [d['frame'] for i, d in enumerate(D[1:]) if sum(sp[b][i] for b in bones) < .4]
     if len(still) > n * .25: notes.append(f'{len(still)} of {n} frames have almost no motion: a held pose still needs a little life (breath, a settle)')
     rng = {b: max(sp[b]) for b in ('hips', 'chest', 'head') if b in sp}; notes.append('fastest turn a frame: ' + ', '.join(f'{b} {v:.1f} deg' for b, v in rng.items()))
@@ -453,7 +459,7 @@ def draw():
             sc.frame_set(f); bpy.context.view_layer.update(); c = Vector(J['data'][f - 1]['root']); c = Vector((c.x, c.y, .5))
             for v, a in VIEW3.items(): render(f'{OUT}/anim/{name}/{v}_{f:04d}.png', a, 520, c)
             for v, a in CLOSE.items():                                  # close to: both sides in every frame (CLIP_close.mp4: what flickers is small), dead ahead for the sheet
-                if v != 'e' or f in {round(1 + i * (n - 1) / 11) for i in range(12)}: render(f'{OUT}/anim/{name}/{v}_{f:04d}.png', a, 520, Vector((c.x, c.y, J['data'][f - 1]['root'][2] + .11)), .66)
+                if v != 'e' or f in {round(1 + i * (n - 1) / 11) for i in range(12)}: render(f'{OUT}/anim/{name}/{v}_{f:04d}.png', a, 520, Vector((c.x, c.y, J['data'][f - 1]['root'][2] + (.68 - C.B['hips'].head_local.z if TALL else .11))), .66)
 
 CLOTH = {}
 def drawn(p, d, part, skip=8):

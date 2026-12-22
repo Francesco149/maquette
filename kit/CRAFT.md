@@ -117,6 +117,27 @@ Leave them to the kit unless the design says otherwise: `BODY = body(..., arm=No
 - **Skin lines**: without a warm line where fingers and thumb touch, a fist is one pale lump. They belong on the sides of the fingers, so that they show when it closes; never dark. A wrist inside a wide sleeve blushes (`cuff=1`).
 `check` measures wrist and forearm (`arm` in the report). After the rig, `./mq.sh hands` shows every shape and says LOOK where light shines through a fist or the thumb sits in a finger, `./mq.sh hands arm` the bare arm.
 
+## A full-size body, slim to curvy
+
+`task.json` says `"kind": "full"`: `Face(..., kind='full')`, `body(..., seg=32)`. Thousandths of her height for a grown woman of 6.5 to 7 heads; slim | very curvy:
+
+| | Height | Half width | | Height | Half width |
+|---|---|---|---|---|---|
+| chin, eyes | 850, 900 | face 40-45 | hips (widest) | 510-530 | 80 \| 98 |
+| neck | 825-850 | 17-20 | crotch | 470-480 | thighs meet |
+| shoulder joint | 765 | 83 | thigh | 435 | 35 \| 48 |
+| bust, highest point | 700 | stands out 25 \| 60 | knee, ankle | 268, 52 | 25-31, 16 |
+| waist | 630 | 52 \| 61 | wrist, hand | hip height | hand 98 long |
+
+- **Volumes, not a wavy tube.** Draw the trunk slim, then add what is soft: `bust(BODY, ...)` cuts loops of its own round each breast into the grid (both share the middle line: that is the cleavage), `swell(BODY, ...)` pushes seat, hips and belly out of it.
+  A breast is a drop, not a ball: a long slope above, full and round below, the tip a little outward, the base inside the ribs' outline. Give the seat three rings between crotch and thigh, or its underside is a corner.
+- **Thighs press together**: from the crotch a hand's width down the inner sides are 2 to 6 apart at rest, no gap to see. A sock or strap presses in: the skin just above it 2 to 4 wider than its edge.
+- **Cloth hangs on a bust, it is not shrunk onto it**: `drape(BODY, name, levels)`. It spans the hollow between the breasts and falls from the highest point (`hang` .6 to .9 loose, .2 fitted, 0 a corset). `shell` is for socks, gloves and sleeves. Open jackets and wrapped skirts are
+  `drape(..., edge=)`: lined, because one looks into them.
+- **The budget** is 20,000 to 28,000 triangles: the body is most of what one sees (5,000 with hands), face as for a chibi, hair 4,000-7,000, clothes 6,000-10,000. Lash, iris and ink distances follow the face's size by themselves; so do the gates' tolerances.
+- `look_upper.jpg` is head and trunk near to; judge the face in `look_face.jpg` and `look_expr.jpg`, never in the whole-body sheets.
+- **Soft parts swing** once the rig is told: `RIG = dict(soft=dict(bust=1., seat=.7, thigh=.6, belly=.4))` in `clips.py`; 0 by default. `bust` and `swell(name='seat.L')` mark the places, `mark(BODY, 'thigh.L', root, tip, r)` any other.
+
 ## Let somebody else draw her
 
 The reference shows her standing still, arms out. What it hides you guess, and after a day you no longer see a bad guess. `./mq.sh film-look` has a video model move her; `out/look_drawn_hands.jpg` and `_limbs.jpg` open with your model as built, and go on with
@@ -155,5 +176,5 @@ Change it when **both films, or several cells, say the same** and the reference 
 
 ## Budget
 
-About 10,000-16,000 triangles for a chibi: face 700-1,500, hair 2,500-5,000, clothes 4,000-7,000, each hand about 500. Spend them on the
+About 10,000-16,000 triangles for a chibi (full size: above): face 700-1,500, hair 2,500-5,000, clothes 4,000-7,000, each hand about 500. Spend them on the
 outline and on joints.
