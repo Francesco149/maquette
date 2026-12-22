@@ -136,7 +136,7 @@ def expr(ws, C, G, gate, I):
 def forearm(ws, C, a, gate, G):
     """A round wrist, a forearm that swells below the elbow and tapers (CRAFT.md "Arm and hand"); returns a remark if the front picture draws it fuller. gates: {"arm": false} in task.json for somebody whose arms are meant to be otherwise."""
     if not a or G.get('arm') is False: return ''
-    A = np.array(a['at']); mean = A[:, 1:3].mean(1); wrist = mean[-1]; r = A[-1, 1] / A[-1, 2]; top = mean[A[:, 0] <= .55].max() / wrist; at = A[mean.argmax(), 0]
+    A = np.array(a['at']); r = min(q[1] / q[2] for q in A if q[0] > .9); A = A[A[:, 0] < 1]; mean = A[:, 1:3].mean(1); wrist = mean[-1]; top = mean[A[:, 0] <= .55].max() / wrist; at = A[mean.argmax(), 0]
     gate('mesh', 'wrist: its thin side against its wide one', float(r), '>= 0.74', r >= .74, 'a ribbon: from the side the hand hangs on a strip. As deep as it is wide on a chibi, 0.85 at full size; arm=None in body() does it')
     ok = top >= 1.13 and at <= .55 and mean.min() >= .93 * wrist; gate('mesh', 'forearm: its fullest against the wrist', float(top), '>= 1.13, in the upper half', ok, f'a pipe or a waist (fullest at {at:.2f} of the way from the elbow): fullest a third below the elbow, then one long taper into the wrist')
     f = f'{ws}/ref/front.png'

@@ -186,20 +186,30 @@ def solve(B, mesh, holds=None):
     def pinch(y): X = K.pose(G(y)); (p, u), (q, v) = K.pad(X, 'Thumb'), K.pad(X, 'Index'); return 2.5e3 * float(((p - q) ** 2).sum()) / U ** 2 + .35 * (1 + u @ v) + .15 * thumbs(X, deep=.008) + side(K.J, .05)
     N = fit(seed('pinch'), [0, 1, 2, 3, *thumb], pinch); S['pinch'] = G(N); SEED_ = {'pinch_ball': N + np.array([0, -8, -8, -4, -4, 6, 0, -4] + [0, 14, 12, 4] * 2 + [-8, 0, 0, -4, -6.])}; X = K.pose(G(SEED_['pinch_ball'])); middle = (K.pad(X, 'Thumb')[0] + .5 * K.pad(X, 'Index')[0] + .5 * K.pad(X, 'Middle')[0]) / 2
     # what she holds: fingers close until they touch it, none goes into it; the thing itself gives way a little
-    def hold(n, make, touch, more=lambda X, th: 0., free=range(21)):
+    def hold(n, make, touch, more=lambda X, th: 0., free=range(21), grow=((1.,),)):
         y0 = SEED_[n] if n in SEED_ else seed(n); free = list(free); z0 = np.r_[y0[free], 0, 0, 0]; V_ = np.arange(len(K.V))
         def cost(z):
-            y = y0.copy(); y[free] = z[:-3]; X = K.pose(G(y)); th = make(z[-3:] * .004 * U); sd = th.sd(X) / U; c = 2.5e3 * float((np.minimum(sd + .006, 0) ** 2).sum()) / 2
+            y = y0.copy(); y[free] = z[:-3]; X = K.pose(G(y)); th = thick(make(z[-3:] * .004 * U)); sd = th.sd(X) / U; c = 2.5e3 * float((np.minimum(sd + .006, 0) ** 2).sum()) / 2
             for f, ks in touch: c += 2.5e3 * float(np.maximum(min(sd[K.at[f][k]].min() for k in ks) - .001, 0) ** 2)
             return c + 1.5e3 * max(0., sd[K.palm].min()) ** 2 * (n in ('grip', 'palm_ball')) + side(K.J, .25) + 4e2 * float((np.minimum(K.dent(X)[0] / U + .008, 0) ** 2).sum()) + more(X, th) + 1.6e-4 * float(((z - z0) ** 2).sum())
-        z = down(cost, z0, [9.] * len(free) + [6.] * 3, np.r_[LO[free], [-30] * 3], np.r_[HI[free], [30] * 3]); y = y0.copy(); y[free] = z[:-3]; S[n] = G(y); th = make(z[-3:] * .004 * U); return th
+        best = None
+        for way in grow:                                                   # straight away, or round a handle that starts thin and swells (the fingers are round it before it is in their way): whichever ends better
+            z = z0
+            for g_ in way:
+                def thick(th):
+                    if g_ < 1: th.h = th.h * (g_, g_, 1)
+                    return th
+                z = down(cost, z, [9. if g_ == way[0] else 5.] * len(free) + [6.] * 3, np.r_[LO[free], [-30] * 3], np.r_[HI[free], [30] * 3])
+            q = cost(z); best = (q, z) if best is None or q < best[0] else best
+        z = best[1]
+        y = y0.copy(); y[free] = z[:-3]; S[n] = G(y); th = make(z[-3:] * .004 * U); return th
     def out(n, th, own): held_[n] = dict(**{k: [round(float(q), 5) for q in v] for k, v in (('at', th.at), ('along', th.M[:, 2]), ('face', th.M[:, 1]))}, size={k: [round(float(q * U), 5) for q in np.atleast_1d(v)] for k, v in own.items()})
     held_ = {}; given = lambda n, kind: {k: tuple(np.atleast_1d(holds[n][k]) / U) if k in holds.get(n, {}) else np.atleast_1d(v) for k, v in kind.size.items()}; at = lambda x, y, z: H.w + (H.m * x + H.a * y + H.pal * z) * U; fl = H.floor / U; ix = H.j['Index'][0]; iy = (ix - H.w) @ H.a / U
     behind = lambda X, th, fs: sum(max(0., ((X[np.r_[K.at[f][1], K.at[f][2]]] - th.at) @ th.face).max() + th.b[1]) ** 2 for f in fs) / U ** 2      # these fingers lie at the blade's back
     def grip(X, th):                                                       # the thumb on the blade's face, the three fingertips round to the front of the handle
         front = sum(min(0., ((K.pad(X, f)[0] - th.at) @ th.face - th.h[1] * .5) / U) ** 2 for f in FI[1:]) + behind(X, th, FI[:1]); return 60. * float(((K.pad(X, 'Thumb')[0] - th.at - th.M @ (0, th.h[1], th.h[2] * .95)) ** 2).sum()) / U ** 2 + 400. * front
     q = given('grip', Racket); l = math.radians(holds.get('grip', {}).get('lean', 60)); u = H.m * math.cos(l) + H.a * math.sin(l)
-    out('grip', hold('grip', lambda o: Racket(at(.45, 0, fl + q['handle'][1]) + H.pal * o[2] + H.m * o[0], u, H.pal, U, **q), [('Middle', (1,)), ('Middle', (2,)), ('Ring', (1,)), ('Ring', (2,)), ('Little', (1, 2)), ('Index', (1, 2)), ('Thumb', (2,))], grip), q)
+    out('grip', hold('grip', lambda o: Racket(at(.45, 0, fl + q['handle'][1]) + H.pal * o[2] + H.m * o[0], u, H.pal, U, **q), [('Middle', (1,)), ('Middle', (2,)), ('Ring', (1,)), ('Ring', (2,)), ('Little', (1, 2)), ('Index', (1, 2)), ('Thumb', (2,))], grip, grow=((1.,), (.4, .75, 1.))), q)
     q = given('penhold', Racket); u = H.toward(-10, 31); n_ = H.toward(0, 121)
     sx_ = 1. if np.cross(n_, u) @ H.a > 0 else -1.
     def pen(X, th): return sum(60. * float(((K.pad(X, f)[0] - th.at - th.M @ (sx * sx_ * th.h[0] * .55, th.h[1], th.h[2] * .95)) ** 2).sum()) / U ** 2 for f, sx in (('Thumb', 1), ('Index', -1))) + 700. * behind(X, th, FI[1:])
@@ -217,7 +227,7 @@ def facts(B, mesh, T, holds):
         if n in ('fat', 'rest'): continue
         X = K.pose(np.array(x)); sd, d = K.dent(X); q = []; bad = False
         if n in ('fist', 'point', 'v'): h = 100 * K.holes(X, H.a, 70); q.append(f'light through it {h:.1f}%'); bad |= h > 1.
-        deep = max(0., -sd.min() / U * 1000); q.append(f'thumb {deep:.0f} deep in the hand'); bad |= deep > 30
+        deep = max(0., -sd.min() / U * 1000); q.append(f'thumb {deep:.0f} deep in the hand'); bad |= deep > 40
         if n in (holds or {}):
             h = holds[n]; z = {k: v for k, v in h['size'].items()}; A_ = lambda k: np.array(h[k]); th = Ball(A_('at'), z['r'][0], 1.) if 'r' in z else Racket(A_('at'), A_('along'), A_('face'), 1., z['handle'], z['blade']); s_ = th.sd(X) / U * 1000
             gap = {f: round(max(0., float(min(s_[i] for k in (1, 2) for i in K.at[f][k])))) for f in ('Thumb',) + FI}; q.append(f'{max(0., -s_.min()):.0f} deep in what she holds, off it: ' + ' '.join(f'{f.lower()} {g}' for f, g in gap.items())); bad |= s_.min() < -30

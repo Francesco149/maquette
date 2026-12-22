@@ -65,9 +65,13 @@ def arms():
     """Her left forearm in slices from elbow to wrist: how wide and how deep (rep['arm'], judged in gates.py). A film shows a wrist like a ribbon or an arm like a pipe on the first day; no silhouette against an A-pose drawing does."""
     J = info['joints']; b = bpy.data.objects.get('body'); rep['arm'] = None
     if not b or 'elbow.L' not in J or 'wrist.L' not in J: return
-    e, w = (np.array(J[k]['at']) for k in ('elbow.L', 'wrist.L')); d = w - e; L = np.linalg.norm(d); d /= L; V = np.array([v.co for v in b.data.vertices]); E = np.array([q.vertices for q in b.data.edges]); t = (V - e) @ d / L; out = []
+    e, w = (np.array(J[k]['at']) for k in ('elbow.L', 'wrist.L')); d = w - e; L = np.linalg.norm(d); d /= L; out = []; M = []
+    for o in (b, bpy.data.objects.get('hand.L')):
+        if o: V = np.array([v.co for v in o.data.vertices]); M.append((V, np.array([q.vertices for q in o.data.edges]), (V - e) @ d / L))
     across = np.cross(d, (0, 1, 0)); across /= np.linalg.norm(across); deep = np.cross(d, across)
-    for u in (.12, .2, .3, .4, .5, .6, .7, .8, .9, .97):
+    for u in (.12, .2, .3, .4, .5, .6, .7, .8, .9, .97, 1.04):                 # the last one is the hand's own: the ribbon often begins there
+        if u > 1 and len(M) < 2: continue
+        V, E, t = M[u > 1]
         a, c = t[E[:, 0]], t[E[:, 1]]; m = (a - u) * (c - u) < 0; k = ((u - a[m]) / (c[m] - a[m]))[:, None]; P = V[E[m, 0]] * (1 - k) + V[E[m, 1]] * k - e - d * u * L; P = P[np.linalg.norm(P, axis=1) < J['elbow.L']['r'] * 2.2]      # not the hip beside it
         if len(P) < 5: continue
         X = np.stack([P @ across, P @ deep], 1); W = [np.ptp(X @ (math.cos(q), math.sin(q))) for q in np.linspace(0, math.pi, 24, endpoint=False)]; out.append([u, float(min(W)), float(max(W)), float(np.ptp(X[:, 0])), *(e + d * u * L).tolist()])
