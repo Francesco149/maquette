@@ -176,6 +176,7 @@ def seen_now():
                 if d.dot(Vector(nv)) <= 0: continue
                 hit = [p for p in pts if T.ray_cast(Vector(p) + d * .0006, d, 3.)[0] is None]
                 if hit and OPEN and not cloth: hit = [p for p in hit if any(h[0] is not None and (Vector(p) - h[0]).dot(h[1]) > .0012 for h in (tree(g).find_nearest(Vector(p), .04) for g in OPEN))]      # through a slit one may look in: a fault is only the leg that has come out through the cloth
+                if hit and cloth: hit = [p for p in hit if any(h[0] is not None and (Vector(p) - h[0]).dot(h[1]) > .0002 and not near_rim(g, h[0], .006) for g in GARMENT if cls[g.name] == 'skirt' for h in [tree(g).find_nearest(Vector(p), .03)])]      # beside a slit the robe may show more than at rest
                 if hit: r = out.setdefault((a, n), [0., []]); r[0] += ar * len(hit) / len(pts); r[1] += hit
     return {k: v for k, v in out.items() if v[0] >= 25. * BIG ** 2}
 
