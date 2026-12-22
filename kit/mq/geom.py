@@ -144,7 +144,7 @@ def body(name, torso, arm, leg, mat='body', seg=20, shoulder=(1, 4), texel=1.0, 
     cr = []
     for i in range(1, k + 1):
         t = i / (k + 1); p = f0 * (1 - t) + b0 * t; p = p - A([0, 0, math.sin(math.pi * t) * .35 * torso[0][2]]); cr.append(len(V)); V.append(p); UV.append((per * .5 * t, cz - .02))
-    ll = idx[0][0:hf + 1] + cr[::-1]; lr = [0] + [n - j for j in range(1, hf)] + [hf] + cr[::-1]
+    ends['crotch'] = cr; ll = idx[0][0:hf + 1] + cr[::-1]; lr = [0] + [n - j for j in range(1, hf)] + [hf] + cr[::-1]
     _, ends['leg.L'] = limb(ll, leg, 1, 1.2); _, ends['leg.R'] = limb(lr, leg, -1, 1.2)
     V = A(V); s = Part(name, V, F, UV, mat, texel=texel); _consistent(s); s.sym = name; s.ends = ends; s.heads = heads
     m_ = getattr(s, 'kept', None) or {i: i for i in range(len(V))}; s.grid = [[m_.get(i) for i in r] for r in idx]; s.arms = {m_[i] for i in (*aL, *aR)}      # what flesh.py builds on: the trunk's grid, and which points are arms

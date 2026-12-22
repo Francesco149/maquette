@@ -5,7 +5,7 @@ picture lands exactly there on the model. Layers run in order: see paint.py."""
 import bpy, sys, os, json, math, time, traceback, glob, fnmatch
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
-from mq import geom, flesh, paint, expr, prop
+from mq import geom, limbs, flesh, paint, expr, prop
 WS = os.path.abspath(sys.argv[sys.argv.index('--') + 1])
 
 def islands(p):
@@ -69,7 +69,9 @@ def main():
     except Exception:
         tb = traceback.format_exc().splitlines(); print('BUILD FAILED in Expr (the expressions)\n' + '\n'.join(tb[-6:])); sys.exit(1)
     parts = list(geom.PARTS.values()); conf = env.get('CONFIG', {}); tex = {}; CELLS = ('eyecell', 'mouthcell')
-    for p in parts: p.corner = corners(p)
+    for p in parts:
+        if hasattr(p, 'grid') and hasattr(p, 'ends') and not hasattr(p, 'cut'): limbs.apart(p)
+        p.corner = corners(p)
     info = {'parts': {}, 'joints': {}, 'texels': {}}
     for mat in sorted({p.mat for p in parts} - set(CELLS)):
         g = [p for p in parts if p.mat == mat]; size = conf.get('texture', {}).get(mat, 2048 if mat in ('body', 'cloth', 'face', 'hair') else 512 if mat == 'mouth' else 1024) // int(os.environ.get('MQ_DRAFT', 1))
@@ -106,6 +108,10 @@ def main():
         for i, j in q: N[0][i] = N[1][j] = (N[0][i] + N[1][j]).normalized()
         if q:
             for o, m in zip((a, b), N): o.data.normals_split_custom_set_from_vertices(m)
+    os.path.exists(WS + '/out/twice.npz') and os.remove(WS + '/out/twice.npz')
+    if paint.TWICE: np.savez(WS + '/out/twice.npz', **{t['part']: t.pop('lost') for t in paint.TWICE})      # what lost its colour, for unseen.py
+    info['twice'] = paint.TWICE; info['meant'] = paint.MEANT
+    for t in sorted(paint.TWICE, key=lambda t: -t['texels'])[:5]: print(f"NOTE {t['part']}: {t['texels']} texels are claimed by two places that want different colours, most at {t['at'][0]} {t['rgb'][0]} and {t['at'][1]} {t['rgb'][1]}")
     info['held'] = prop.HELD; info['soft'] = {k: v for p in parts for k, v in getattr(p, 'soft', {}).items()}; info['expr'] = ex; info['tris'] = tris; info['face'] = env.get('FACE') and dict(part=env['FACE'].part.name, W=env['FACE'].W, chin=env['FACE'].chin, H=env['FACE'].H, ny=env['FACE'].ny)
     json.dump(info, open(WS + '/out/build.json', 'w'), indent=1)
     bpy.ops.wm.save_as_mainfile(filepath=WS + '/out/model.blend')

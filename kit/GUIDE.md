@@ -18,7 +18,9 @@ edit, never a patch on a patch. You do not place vertices by eye and you do not 
 | `./mq.sh check` | about 30 s: full build, pictures, every gate. `out/report.md` says which fail and **where** |
 | `./mq.sh look FILE...` | still pictures at a size you can read: shown to you, or a path to open with your own picture tool |
 | `./mq.sh film-look` | a video model films your model as it stands, hands up, arms over the head, a wide step: how somebody who has seen a million such girls draws yours. 10 to 15 minutes |
-| `./mq.sh review` | a fresh pair of eyes on your pictures. Only once the gates pass |
+| `./mq.sh review` | a fresh pair of eyes on your pictures, once the gates pass. It numbers what it finds |
+| `./mq.sh review --again` | after mending: another fresh pair looks only at those places, before and after, and closes them or not (5 minutes) |
+| `./mq.sh done` | the faults still open |
 
 Pictures are named `front side back q face_front face_q face_side`. Look at every picture you make, with `look`: reading its file name is not looking.
 World frame: height 1, feet at z = 0, she faces -Y, +X is her left (the right side of the front picture).
@@ -45,7 +47,7 @@ Earlier runs passed every gate after a third of their time and spent the rest po
 - Keep the context small: one look per question, no re-reading of guides or sources, no long prints.
 - Build a part, look at it once from 3/4 in clay and once painted, go on. Come back only in step 9.
 - What no picture and no pose shows is done when it is tidy. Do not test for hidden crossings beyond what `check` tells you.
-- One review. Fix what it calls SERIOUS, note the rest, stop.
+- One review, then only `--again`, twice at most.
 
 ## The order (each step passes before the next: later parts hide earlier mistakes)
 
@@ -65,7 +67,8 @@ Earlier runs passed every gate after a third of their time and spent the rest po
 9. **Grind.** `check`, open every `out/look_*.jpg` (`look_detail.jpg`: hands and each ornament close up, also from behind;
    `look_hair.jpg`: the hair in clay all the way round; `look_expr.jpg`: every expression, both faces; `look_expr_clip.jpg`: where something pokes through), fix the largest error, again. Red is missing, blue is too
    much. When two fixes in a row gain nothing, the form is wrong, not the numbers: rebuild that part differently.
-10. **Review.** When all gates pass, run `./mq.sh review` once, fix everything SERIOUS, check again, stop.
+10. **Review.** When all gates pass, `./mq.sh review`; mend, `check`, `./mq.sh review --again`. A fault you mended is open until a reviewer closes it. Finished is `./mq.sh done` at 0, or a line in `NOTES.md` for each that stays:
+   `fault 7: why`. "Mended" is no reason.
 
 ## What the pictures do not show
 
@@ -84,9 +87,9 @@ crushed copy or a smooth shortcut because nobody can check it.
 ## When the reference is drawn
 
 `brief` in `ref/task.json`, if there is one, is the user's word on the design. If the file says `"generated": true`, the pictures are drawings, not renders of one model. `front`, `side` and `back` are
-measured; `look_*.png` (more angles, a bald head for the face under the hair, the original drawing) are only to look at.
+measured; `look_*.png` (more angles, a bald head for the face under the hair, the original drawing) are only to look at; `face_q`, if there, is measured.
 They disagree in small things: front wins for widths, side for depths (but three quarters for how the face turns: CRAFT.md), `look_original.png` for the character's expression.
-A dark contour left along a silhouette is the drawing's, not a part: do not paint a rim for it. Lines inside,
+**The outline belongs to the renderer: never paint it into skin.** A jaw line inked along the front silhouette is a black zigzag from below. Lines inside,
 where pieces meet, are worth painting thinly. A gate that can only be met by copying a drawing mistake: say so in `NOTES.md`
 and leave it.
 

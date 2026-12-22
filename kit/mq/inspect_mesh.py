@@ -36,6 +36,14 @@ def mesh_faults():
         if any(abs(s - 1) > 1e-4 for s in o.matrix_world.to_scale()) or any(abs(r) > 1e-4 for r in o.matrix_world.to_euler()): fault(n, 'transform not applied')
     rep['tris'] = tris
 
+def cloud():
+    """The surface for unseen.py: every triangle with its part and its place in the texture."""
+    V, T, U, P, n = [], [], [], [], 0; ps = [o for o in ob if not o.get('held') and o.get('face_mode') != 'swap' and o.data.uv_layers]
+    for i, o in enumerate(ps):
+        m = o.data; m.calc_loop_triangles(); k = len(m.loop_triangles); v, t, l, u = np.empty(len(m.vertices) * 3), np.empty(k * 3, int), np.empty(k * 3, int), np.empty(len(m.loops) * 2)
+        m.vertices.foreach_get('co', v); m.loop_triangles.foreach_get('vertices', t); m.loop_triangles.foreach_get('loops', l); m.uv_layers[0].data.foreach_get('uv', u); V.append(v.reshape(-1, 3)); T.append(t.reshape(-1, 3) + n); U.append(u.reshape(-1, 2)[l].reshape(-1, 3, 2)); P.append(np.full(k, i)); n += len(m.vertices)
+    np.savez(OUT + '/mesh.npz', v=np.vstack(V).astype('f4'), t=np.vstack(T), uv=np.vstack(U).astype('f4'), part=np.concatenate(P), names=np.array([o.name for o in ps]), mats=np.array([o.get('mat', '') for o in ps]))
+
 def symmetry():
     for o in ob:
         if o.get('sym', '') != o.name: continue
@@ -193,11 +201,11 @@ def bend():
         if w > 3.2: fault(n, f'bend test: worst 1% of edges stretch {w}x (limit 3.2)')
     shots.run(None, OUT + '/bend_clay', dict(mode='clay', res=700, views={'front': [0, 0], 'q': [40, 10], 'side': [90, 0]})); shots.run(None, OUT + '/bend_tex', dict(mode='tex', res=700, views={'q': [40, 10]}))
 
-mesh_faults(); ob = [o for o in ob if not o.get('held')]; symmetry(); loops(); arms(); folds(); face_numbers(); rep['face'] and rep['face']['form'].update(eye_numbers()); details()
+mesh_faults(); cloud(); ob = [o for o in ob if not o.get('held')]; symmetry(); loops(); arms(); folds(); face_numbers(); rep['face'] and rep['face']['form'].update(eye_numbers()); details()
 V4 = {'front': [0, 0], 'side': [90, 0], 'back': [180, 0]}
 if 'q' in task['views']: V4['q'] = task['views']['q']
 fc = task['face_focus']
-shots.run(None, OUT + '/tex', dict(mode='tex', res=1024, views=V4)); shots.run(None, OUT + '/face', dict(mode='tex', res=768, focus=fc, views={'front': [0, 0], 'q': [40, 0], 'side': [90, 0]}))
+shots.run(None, OUT + '/tex', dict(mode='tex', res=1024, views=V4)); shots.run(None, OUT + '/face', dict(mode='tex', res=768, focus=fc, views={'front': [0, 0], 'side': [90, 0], **{'q' + k: [task.get('face_q', {}).get('yaw', 40) + d, 0] for k, d in ((('', 0), ('_less', -5), ('_more', 5)) if 'face_q' in task else (('', 0),))}, **{f'round{i}': v for i, v in enumerate(([-40, 0], [70, 0], [30, -28], [-30, -28]))}}))      # round about: what no drawing shows, unseen.py
 shots.run(None, OUT + '/clay', dict(mode='clay', res=700, views={'front': [0, 0], 'q': [40, 0], 'side': [90, 0], 'backq': [215, 10]}))
 hidden = [o for o in ob if not o.hide_render and not (o.get('mat') in ('face', 'eye', 'mouth') and not o.name.startswith('hair'))]      # the bare head: what hair and collar hide is what turns wrong
 for o in hidden: o.hide_render = True

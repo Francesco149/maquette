@@ -173,8 +173,9 @@ Change it when **both films, or several cells, say the same** and the reference 
 
 - Flat colours that a toon shader can light. No painted light and shade on skin beyond a blush and a soft shadow under the
   bangs; hair a gentle gradient to the tips; cloth flat with thin, darker fold and seam lines.
-- Shadows shift in hue (skin towards red, white towards lilac), never towards grey.
-- Give pixels to what people look at: the eyes most, then the face, then emblems. Mirrored parts share their texture.
+- Shadows shift in hue (skin towards red, white towards lilac), never towards grey. **A cast shadow on skin (jaw on neck, hair on brow) is one step down from the skin's tone, never ink**, also where the front cannot look: at three-quarter one sees it.
+  `check` holds bare skin against the drawn tones all the way round (red in `look_face.jpg`); a mark you mean there: `meant((x, y, z), r, 'why')`.
+- Give pixels to what people look at: the eyes most, then the face, then emblems. Mirrored parts share their texture: paint both alike, or give one `own_uv = True`.
 
 ## Budget
 

@@ -1,4 +1,4 @@
-{"iou": 0.95, "p95": 0.012, "paint": 0.93, "lines": 0.70, "line_tol": 0.0022, "tris": 16000, "tris_full": 28000, "backface": 0.01,
+{"iou": 0.95, "p95": 0.012, "paint": 0.93, "lines": 0.70, "line_tol": 0.0022, "tris": 16000, "tris_full": 28000, "backface": 0.01, "stain": 1.5, "robbed": 2.0,
  "form": {"room": 0.20, "mouth": 0.27, "bump": 0.10, "corner": 42, "iris": 0.24, "skin": 0.20},
  "face": {
   "chibi": {"nose_z": [0.5, 0.95],

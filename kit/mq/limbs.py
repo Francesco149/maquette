@@ -1,6 +1,7 @@
 """An arm and a hand that need no session of their own: what two characters' worth of looking found, as numbers relative to her size, for any figure from 2.5 to 7 heads.
   ARM = arm(shoulder, elbow, wrist, heads=2.7)      rings for body(); body(arm=None, joints=...) does it by itself
   hand('hand.L', BODY)                              grows out of that arm: same twelve points, same slope, where the forearm points
+  apart(BODY)                                       her texture: no two places on one texel (build.py calls it)
 What was wrong before and is right here: the forearm is fullest a third below the elbow and tapers all the way; the wrist is round, not a ribbon; the heel of the hand is as deep as the wrist; the knuckles step down and in toward the little
 finger; the thumb grows out of a ball. All of it is `heads`: a chibi's hand is short, round and thick, a full-size one is long in the palm and slim in the fingers."""
 import numpy as np
@@ -89,3 +90,36 @@ def weld(body, h):
         if e is None or len(e) != 12: continue                             # body(shoulder=...) leaves two rows open for an arm of twelve points
         e = A([body.kept[i] for i in e] if hasattr(body, 'kept') else e).astype(int); P = h.v * (m, 1, 1); q = min(((k * np.arange(12) + j) % 12 for k in (1, -1) for j in range(12)), key=lambda q: ((P[q] - body.v[e]) ** 2).sum())
         gap = np.linalg.norm(body.v[e].mean(0) - body.v[e - 12].mean(0)); slope = (P[q] - P[q + 12]) / np.linalg.norm(P[:12].mean(0) - P[12:24].mean(0)); body.v[e] = P[q]; body.v[e - 12] = .5 * body.v[e - 12] + .5 * (P[q] + slope * gap)
+
+def apart(body, gap=.012):
+    """The texture of a body(): the trunk's two halves side by side, each limb an island of its own, opened along its inner line; no place shares a texel with another, so paint that only one side has (or only the front of an arm)
+    stays there. Which half a face belongs to is read off the rings, never off where it stands: a neck may lean over the middle. build.py does it by itself, unless the part has a `cut` of its own."""
+    n = len(body.grid[0]); kept = getattr(body, 'kept', None); mid = {kept.get(i) if kept else i for i in body.ends['crotch']}; M = {}; F, uv = body.f, body.uv; limb = [any(uv[i, 1] >= 2 for i in q) for q in F]
+    for r in body.grid:
+        for j, i in enumerate(r):
+            if i is not None: M[i] = 0 if j in (0, n // 2) else 1 if j < n // 2 else -1
+    def grow(lab, faces, wall):                                        # labels run over shared edges (the list grows as it is read), never through a wall
+        E = {}
+        for k in faces:
+            for a, b in zip(F[k], F[k][1:] + F[k][:1]):
+                if not wall(a, b): E.setdefault(frozenset((a, b)), []).append(k)
+        todo = [k for k in faces if lab[k]]
+        for k in todo:
+            for e in zip(F[k], F[k][1:] + F[k][:1]):
+                for o in E.get(frozenset(e), ()):
+                    if not lab[o]: lab[o] = lab[k]; todo.append(o)
+    half = [int(np.sign(sum(M.get(i, 0) for i in q))) * (not l) for q, l in zip(F, limb)]; middle = lambda i: i in mid or M.get(i, 1) == 0; grow(half, range(len(F)), lambda a, b: middle(a) and middle(b))
+    lo, hi = np.min([uv[q, 0].min() for q, l in zip(F, limb) if not l]), np.max([uv[q, 0].max() for q, l in zip(F, limb) if not l]); x = hi + gap; base = min(uv[i, 1] for q, l in zip(F, limb) if not l for i in q); cut = {frozenset(q): {i: A([uv[i, 0] if h > 0 else 2 * lo - gap - uv[i, 0], uv[i, 1]]) for i in q} for q, h, l in zip(F, half, limb) if not l}
+    for leg in (True, False):
+        for h in (1, -1):
+            K = [k for k in range(len(F)) if limb[k] and half[k] == h and (max(uv[i, 0] for i in F[k] if uv[i, 1] >= 2) >= 1.2 - 1e-9) == leg]; U = {i: uv[i].copy() for k in K for i in F[k] if uv[i, 1] >= 2}
+            if not K: continue
+            first = min(u[1] for u in U.values()); u0, u1 = min(u[0] for u in U.values()), max(u[0] for u in U.values())
+            for k in K:                                                # where the limb leaves the trunk: the rim lies in the limb's own chart, a face's length before its first ring
+                for a, b in zip(F[k], F[k][1:] + F[k][:1]):
+                    for a, b in ((a, b), (b, a)):
+                        if uv[a, 1] < 2 <= uv[b, 1]: U[a] = A([uv[b, 0], first - np.linalg.norm(body.v[a] - body.v[b])])
+            edge = lambda i: 0 if U[i][0] < u0 + 1e-7 else 1 if U[i][0] > u1 - 1e-7 else None; two = {k: 0 for k in K}; two[K[0]] = 1; grow(two, K, lambda a, b: edge(a) is not None and edge(a) == edge(b)); v0 = min(u[1] for u in U.values())
+            for k in K: cut[frozenset(F[k])] = {i: A([x + (U[i][0] - u0 if two[k] else 2 * u1 - u0 - U[i][0]), base + U[i][1] - v0]) for i in F[k]}
+            x += 2 * (u1 - u0) + gap
+    body.cut = cut; return body
