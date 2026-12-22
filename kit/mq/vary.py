@@ -343,7 +343,7 @@ def ranked(s):
 for rd in range(2, int(opt.get('rounds', 2)) + 1):
     nxt = {}                                                             # cloth is chance: what is level with the clip as it is may still help another
     for s in 'LR':
-        R = ranked(s); base = r0['m'][s]['score']; good = [r['plan'][s] for r in R if r['plan'].get(s) and r['m'][s]['score'] < base + 1.5][:3]; have = {word(r['plan'].get(s, [])) for r in ROWS}; g = []
+        R = ranked(s); base = r0['m'][s]['score']; good = [r['plan'][s] for r in R if r['plan'].get(s) and r['m'][s]['score'] < base + 4][:3]; have = {word(r['plan'].get(s, [])) for r in ROWS}; g = []
         def put(p):
             p = [(n, round(k, 2)) for n, k in p]
             if word(p) not in have and len({n for n, _ in p}) == len(p): have.add(word(p)); g.append(p)
