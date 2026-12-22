@@ -5,7 +5,8 @@
 """Many candidates of one clip side by side under its film (./mq.sh vary CLIP [FILE] ...): baked, checked, measured, ranked, drawn as one sheet.
   vary CLIP                          FILE is vary/CLIP.py; if there is none it is written: the clip is baked, held against the film, and what is usually wrong becomes the first candidates
   vary CLIP FILE [NAME ...]          only these candidates; NAME+NAME*1.5 is one too: two together, the second half as strong again
-     --rounds N   (2) after the first round the best of each side are put together, made stronger and weaker, and tried again; 0: only the clip as it is against the film    --draft  no cloth, no checks: a minute a candidate, for hands and fingers
+     --rounds N   (2) after the first round the best of each side are put together, made stronger and weaker, and tried again; 0: only the clip as it is against the film
+     Every candidate is a draft first (its motion checked), and only the best three of each side get their cloth, the clip as it is beside them.    --draft  no cloth at all, for hands and fingers    --cloth  cloth for every one
      --at L:20,28,50 R:18,50         the moments (by itself: where the hand rests, where it is fastest, where it lands)    --view side  another camera of the film    --film NAME    --side L
   vary CLIP --take best              the winner into clips/CLIP.py; or --take L=soft+crook*1.5 R=path
 FILE holds plain functions, each a candidate: def soft(c, s, k=1.): moves.offset(c, s, [(24, dict(elbow=9 * k))])       s: 'L' or 'R', it is called for both; k: how much (leave it out: no stronger and weaker ones); only='L': for that side alone.
@@ -18,17 +19,19 @@ from PIL import Image, ImageDraw, ImageFont
 WS = os.path.abspath(sys.argv[1]); A = sys.argv[2:]; opt = {}; pos = []
 i = 0
 while i < len(A):
-    if A[i] == '--draft': opt['draft'] = True
+    if A[i] in ('--help', '-h', 'help'): print(__doc__); sys.exit()
+    if A[i] in ('--draft', '--cloth'): opt[A[i][2:]] = True
     elif A[i] in ('--at', '--take'):
         k = A[i][2:]; opt[k] = []
-        while i + 1 < len(A) and not A[i + 1].startswith('--'): opt[k].append(A[i + 1]); i += 1
-    elif A[i].startswith('--'): opt[A[i][2:]] = A[i + 1]; i += 1
-    else: pos.append(A[i])
+        while i + 1 < len(A) and not A[i + 1].startswith('--'): opt[k] += A[i + 1].split(); i += 1
+    elif A[i].startswith('--'): opt[A[i][2:]] = A[i + 1] if i + 1 < len(A) else sys.exit(f'{A[i]} needs a value; ./mq.sh vary --help'); i += 1
+    else: pos += A[i].split()                                             # 'a b a+b' in one pair of quotes is three names too
     i += 1
 if not pos: sys.exit(__doc__)
 clip = pos[0]; SRC = f'{WS}/clips/{clip}.py'; FILE = os.path.join(WS, pos[1]) if len(pos) > 1 and pos[1].endswith('.py') else f'{WS}/vary/{clip}.py'; only = [p for p in pos[1:] if not p.endswith('.py')]; OUT = f'{WS}/out/vary/{clip}'; os.makedirs(OUT, exist_ok=True)
 if not os.path.exists(SRC): sys.exit(f'no clips/{clip}.py: vary works on a clip in a file of its own')
-BASE = open(SRC).read(); m = re.search(rf"^(\w+)\s*=\s*moves\.play\(\s*'{clip}'(?:\s*,\s*'(\w+)')?", BASE, re.M); VAR = m[1] if m else 'c'; film = opt.get('film') or (m[2] or clip if m else clip); D = f'{WS}/out/film'; FILM = all(os.path.exists(f'{D}/{x}') for x in (f'{film}.mp4', f'{film}.fit.npz', 'pts.npz', 'cams.json')); draft = bool(opt.get('draft')); SIDE = {'L': 'left', 'R': 'right'}
+SIDE = {'L': 'left', 'R': 'right'}; WIDE_ = bool(json.load(open(f'{WS}/out/rig.json')).get('sheets'))      # the outline of a sleeve that is still stiff says nothing: without it drafts rank more like cloth does
+BASE = open(SRC).read(); m = re.search(rf"^(\w+)\s*=\s*moves\.play\(\s*'{clip}'(?:\s*,\s*'(\w+)')?", BASE, re.M); VAR = m[1] if m else 'c'; KEEP = 3; film = opt.get('film') or (m[2] or clip if m else clip); D = f'{WS}/out/film'; FILM = all(os.path.exists(f'{D}/{x}') for x in (f'{film}.mp4', f'{film}.fit.npz', 'pts.npz', 'cams.json')); draft = bool(opt.get('draft')); DRY = not draft and not WIDE_;      # no wide sleeve, no cloth to lay: the first look is the last
 
 # ------------------------------------------------------------ candidates as source
 def read(path):
@@ -106,37 +109,38 @@ def beats(X):
 
 # ------------------------------------------------------------ baking
 stat = lambda p: f'{os.path.getmtime(p):.0f}' if os.path.exists(p) else ''
-KEY = '2' + stat(f'{WS}/out/rig.blend') + open(f'{WS}/clips.py').read() + stat(f'{WS}/motion/{film}.clip.gz') + ('draft' if draft else '')
-DONE = {}
-def bake(plan, base=False):
-    src = BASE + block(plan, BASE.count('\ndef taken_') + 1); h = hashlib.sha1((KEY + src).encode()).hexdigest()[:10]; d = f'{OUT}/{h}'; r = dict(plan=plan, dir=d, src=src)
-    if not os.path.exists(d + '/done'):
-        shutil.rmtree(d, True); os.makedirs(d + '/clips'); os.makedirs(d + '/out/anim')
+KEY = '3' + stat(f'{WS}/out/rig.blend') + open(f'{WS}/clips.py').read() + stat(f'{WS}/motion/{film}.clip.gz')
+def bake(plan, cloth):
+    """One candidate as a draft, or (on top of that draft, if it is there) with one take of cloth."""
+    st = 'cloth' if cloth else 'draft'
+    src = BASE + block(plan, BASE.count('\ndef taken_') + 1); h = hashlib.sha1((KEY + src).encode()).hexdigest()[:10]; d = f'{OUT}/{h}'; r = dict(plan=plan, dir=d, src=src, cloth=cloth, shot=d + ('/shot' if cloth else '/shotd'), key=h); done = f'{d}/done.{st}'
+    if not os.path.exists(done):
+        if not os.path.exists(d + '/done.draft'): shutil.rmtree(d, True); os.makedirs(d + '/clips'); os.makedirs(d + '/out/anim')
         for x in ('mq', 'library', 'motion', 'clips.py', 'agent.env', 'out/rig.blend', 'out/rig.json', 'out/build.json', 'out/film'):
-            if os.path.exists(f'{WS}/{x}'): os.symlink(f'{WS}/{x}', f'{d}/{x}')
-        open(f'{d}/clips/{clip}.py', 'w').write(src); t = time.time(); p = subprocess.run(['bash', WS + '/mq.sh', 'vary1', d, clip, 'draft' if draft else 'cloth'], env=dict(os.environ, MQ_LEND=f'{OUT}/{hashlib.sha1((KEY + BASE).encode()).hexdigest()[:10]}.lend.npz'), capture_output=True, text=True)
-        if not os.path.exists(f'{d}/out/anim/{clip}.blend'): r['broken'] = '\n'.join(l for l in (p.stdout + p.stderr).splitlines() if re.search(r'Error|line \d|Traceback', l))[-400:] or 'no bake'; return r
-        open(d + '/done', 'w').write(f'{time.time() - t:.0f}')
-    r['secs'] = int(open(d + '/done').read() or 0); return r
-VER = '4'                                                                  # of measure(): what an older one found is measured again
+            if os.path.exists(f'{WS}/{x}') and not os.path.lexists(f'{d}/{x}'): os.symlink(f'{WS}/{x}', f'{d}/{x}')
+        open(f'{d}/clips/{clip}.py', 'w').write(src); t = time.time(); p = subprocess.run(['bash', WS + '/mq.sh', 'vary1', d, clip, st], env=dict(os.environ, MQ_LEND=f'{OUT}/{hashlib.sha1((KEY + BASE).encode()).hexdigest()[:10]}.lend.npz'), capture_output=True, text=True)
+        if not os.path.exists(f'{d}/out/anim/{clip}.md'): r['broken'] = '\n'.join(l for l in (p.stdout + p.stderr).splitlines() if re.search(r'Error|line \d|Traceback', l))[-400:] or 'no bake'; return r
+        os.replace(f'{d}/out/anim/{clip}.md', f'{d}/{st}.md'); open(done, 'w').write(f'{time.time() - t:.0f}')
+    r['secs'] = int(open(done).read() or 0); return r
+VER = '6'                                                                  # of measure(): what an older one found is measured again
 def shoot(r, spec):
-    s = f"{r['dir']}/spec.json"; h = json.dumps(spec, sort_keys=True, default=int); old = f"{r['dir']}/shot/.spec"
-    p = f"{r['dir']}/m.json"; there = not FILM or not spec.get('body') or os.path.exists(p) and json.load(open(p))['k'] == h + VER or os.path.exists(old) and any(f.startswith('body_') for f in os.listdir(r['dir'] + '/shot'))
+    s = f"{r['shot']}.json"; h = json.dumps(spec, sort_keys=True, default=int); old = r['shot'] + '/.spec'
+    p = r['shot'] + '.m.json'; there = not FILM or not spec.get('body') or os.path.exists(p) and json.load(open(p))['k'] == h + VER or os.path.exists(old) and any(f.startswith('body_') for f in os.listdir(r['shot']))
     if os.path.exists(old) and open(old).read() == h and there: return
-    json.dump(spec | dict(clip=clip, out=r['dir'] + '/shot'), open(s, 'w'), default=int); p = subprocess.run(['bash', WS + '/mq.sh', 'varyshot', f"{r['dir']}/out/anim/{clip}.blend", s], capture_output=True, text=True)
+    json.dump(spec | dict(clip=clip, out=r['shot']), open(s, 'w'), default=int); p = subprocess.run(['bash', WS + '/mq.sh', 'varyshot', next(p for e in (['.blend'] if r['cloth'] else ['.draft.blend', '.blend']) for p in [f"{r['dir']}/out/anim/{clip}{e}"] if os.path.exists(p)), s], capture_output=True, text=True)
     if 'SHOT' not in p.stdout: r['broken'] = (p.stdout + p.stderr)[-400:]
     else: open(old, 'w').write(h)
 
 # ------------------------------------------------------------ measuring
 LIM = dict(twist=95, up=62, side=32); Q = 1.; SEE = 96; WIDE = .28; BACK = .035
 def faults(r):
-    out = []; p = f"{r['dir']}/out/anim/{clip}.md"
-    for l in open(p) if os.path.exists(p) and not draft else []:
+    out = []
+    for l in open(f"{r['dir']}/{'cloth' if r['cloth'] else 'draft'}.md"):
         m = re.match(r'- FAIL (\w+): \w+: (.*)', l)
         if m: n = re.search(r'\((\d+) frames\)', m[2]) or re.search(r'frames (\d+)-(\d+)', m[2]); n = 1 if not n else int(n[1]) if len(n.groups()) == 1 else int(n[2]) - int(n[1]) + 1; sd = 'L' if re.search(r'\.L\b|left', m[2]) else 'R' if re.search(r'\.R\b|right', m[2]) else ''; out.append((m[1], sd, n, m[2]))
     return out
 def measure(r, s):
-    Fc = json.load(open(f"{r['dir']}/shot/facts_{s}.json"))['frames']; n = len(Fc); X = {k: np.array([q[k] for q in Fc], float) for k in ('up', 'side', 'twist', 'elbow', 'm', 'p', 'hand', 'wrist', 'el', 'sh', 'curl')}; M = {}; why = []; bad = 0.
+    Fc = json.load(open(f"{r['shot']}/facts_{s}.json"))['frames']; draft = not r['cloth']; n = len(Fc); X = {k: np.array([q[k] for q in Fc], float) for k in ('up', 'side', 'twist', 'elbow', 'm', 'p', 'hand', 'wrist', 'el', 'sh', 'curl')}; M = {}; why = []; bad = 0.
     ang = lambda a, b: np.degrees(np.arccos(np.clip((a * b).sum(1), -1, 1))); turn = np.maximum(ang(X['m'][1:], X['m'][:-1]), ang(X['p'][1:], X['p'][:-1])); M['turn'] = float(turn.max()); snap = float(np.abs(np.diff(X['curl'], axis=0)).max())
     for k, lim, w in (('twist', LIM['twist'], 'wrist twisted'), ('up', LIM['up'], 'wrist bent'), ('side', LIM['side'], 'wrist bent sideways')):
         o = np.abs(X[k]) - lim; M[k] = float(np.abs(X[k]).max())
@@ -174,7 +178,7 @@ def measure(r, s):
                 if np.isfinite(ba) and np.isfinite(bb_): bare.append((bb_ - ba, SL[f]))
         av = lambda q: float(np.average([x[0] for x in q], weights=[x[-1] for x in q])) if len(q) > 2 else np.nan; M['off'] = av(off); M['far'] = float(np.percentile([x for x, _ in off], 90)) if off else np.nan; M['shape'] = 100 * av(mis); w = max(mis, default=None); M['worst'] = [w[1], w[2], round(100 * w[0])] if w else None
         M['hand'] = 100 * av(own); M['way'] = av(way); M['bare'] = av(bare); M['cuff'] = av([(abs(x), k_) for x, k_ in bare])
-        M['look'] = 1.5 * float(np.nan_to_num(M['shape'])) + .7 * float(np.nan_to_num(M['hand'])) + .7 * float(np.nan_to_num(M['way'])); bad += M['look'] + .25 * np.nan_to_num(M['off']) + .1 * np.nan_to_num(M['far']) + (0 if draft else .3 * np.nan_to_num(M['cuff']))
+        M['look'] = (0 if draft and WIDE_ else 1.5) * float(np.nan_to_num(M['shape'])) + .7 * float(np.nan_to_num(M['hand'])) + .7 * float(np.nan_to_num(M['way'])); bad += M['look'] + .25 * np.nan_to_num(M['off']) + .1 * np.nan_to_num(M['far']) + (0 if draft else .3 * np.nan_to_num(M['cuff']))
         if M['way'] > 12: why.append(f"hand points {M['way']:.0f} beside the film's way")
         if M['off'] > 25: why.append(f"hand {M['off']:.0f} off the film's place")
         if not draft and M['bare'] > 8: why.append(f"{M['bare']:.0f} more bare forearm than the film")
@@ -191,22 +195,22 @@ def differ(a, b, what=(0, 1)):
         for c in np.unique(p): m |= (p == c) & ~cv2.dilate((q == c).astype(np.uint8), GROW).astype(bool)
     w = (np.isin(a, what) | np.isin(b, what)) * SOFT; return float((w * m).sum() / max(w.sum(), 1e-6))
 def KC(r, v, f):
-    k = (r['dir'], v, f)
-    if k not in CC: CC[k] = kinds(cv2.imread(f"{r['dir']}/shot/body_{v}_{f:04d}.png"))
+    k = (r['shot'], v, f)
+    if k not in CC: CC[k] = kinds(cv2.imread(f"{r['shot']}/body_{v}_{f:04d}.png"))
     return CC[k]
 
 def judged(r):
     """measure, once: the pictures it needs are large and go when it is done."""
-    p = f"{r['dir']}/m.json"; k = open(f"{r['dir']}/shot/.spec").read() + VER
+    p = r['shot'] + '.m.json'; k = open(r['shot'] + '/.spec').read() + VER
     if os.path.exists(p) and (o := json.load(open(p)))['k'] == k: return o['m']
     m = {s: measure(r, s) for s in 'LR'}; json.dump(dict(k=k, m=m), open(p, 'w'), default=float)
-    for f in os.listdir(r['dir'] + '/shot'):
-        if f.startswith('body_'): os.remove(f"{r['dir']}/shot/{f}")
+    for f in os.listdir(r['shot']):
+        if f.startswith('body_'): os.remove(f"{r['shot']}/{f}")
     return m
-def work(plans):
+def work(plans, cloth):
     """Bake, shoot and measure these; side by side as far as MQ_JOBS and the machine's slots allow."""
     def one(p):
-        r = bake(p)
+        r = bake(p, cloth)
         if 'broken' not in r: shoot(r, SPEC)
         return r
     with ThreadPoolExecutor(int(os.environ.get('MQ_JOBS') or 3)) as ex:
@@ -232,7 +236,7 @@ def touch(r0, s):
 def propose(r0):
     """Reads the clip as it is against its film; what is usually wrong becomes a function with the numbers in it."""
     L = ['"""Candidates for ' + clip + ', written by ./mq.sh vary from what the clip as it is shows against the film. Change them, throw them out, add your own: any function here is tried."""']; O = {}; say = []
-    Fc = {s: json.load(open(f"{r0['dir']}/shot/facts_{s}.json")) for s in 'LR'}; rj = json.load(open(f'{WS}/out/rig.json')); cf = rj.get('cloth') or {}; wide = bool(rj.get('sheets'))
+    Fc = {s: json.load(open(f"{r0['shot']}/facts_{s}.json")) for s in 'LR'}; rj = json.load(open(f'{WS}/out/rig.json')); cf = rj.get('cloth') or {}; wide = bool(rj.get('sheets'))
     def add(name, why, s, body): O.setdefault(name, dict(why=why, body=body, at={}))['at'][s] = None
     val = {}
     for s in 'LR':
@@ -262,13 +266,14 @@ def propose(r0):
         if t_: O.setdefault('touch', dict(why='the hand down onto what it rests on: the film has it touching there', at={}))['at'][s] = t_
         tw = np.array([z['twist'] for z in q]); j = np.flatnonzero(np.abs(tw) > 60)
         if len(j) > 3: k = int(round(-.5 * float(np.median(tw[j])) * g)); O.setdefault('share', dict(why='the elbow takes half of what the wrist twists', at={}))['at'][s] = [(int(j[0]), k), (int(j[-1]), k)]
-        M = r0['m'][s]; say.append(f"{SIDE[s]} hand: " + ('; '.join(M['why']) or 'no fault found') + (f" (place {M['off']:.0f} off, outline {M['shape']:.0f}% and hand {M['hand']:.0f}% other than the film's, {M['bare']:+.0f} forearm bare)" if FILM else ''))
-        if wide and not draft: O.setdefault('cuff', dict(why='the sleeve held closer to the wrist of a raised arm; hardly longer, or it stretches', at={}))['at'][s] = dict(reach=round(cf.get('reach', .18) + .01, 2), bare=round(min(.08, cf.get('bare', .35) * .3), 2)); O.setdefault('take', dict(why='the same clip, the cloth taken once more: how much of a difference is chance', at={}))['at'][s] = dict(take=1)
+        M = r0['m'][s]; say.append(f"{SIDE[s]} hand: " + ('; '.join(M['why']) or 'no fault found') + (f" (place {M['off']:.0f} off, outline {M['shape']:.0f}% and hand {M['hand']:.0f}% other than the film's" + (f", {M['bare']:+.0f} forearm bare" if r0['cloth'] else '') + ')' if FILM else ''))
+        up_ = np.array([np.subtract(z['el'], z['sh']) / np.linalg.norm(np.subtract(z['el'], z['sh'])) for z in q])[:, 2].max()
+        if wide and up_ > .05: O.setdefault('cuff', dict(why='the sleeve held closer to the wrist of a raised arm; hardly longer, or it stretches (it does nothing while the upper arm hangs)', at={}))['at'][s] = dict(reach=round(cf.get('reach', .18) + .01, 2), bare=round(min(.08, cf.get('bare', .35) * .3), 2))
     call = dict(path='offset', soft='offset', straight='offset', crook_a='crook', crook_b='crook', share='crook', touch='offset', knuckles='aim')
-    for n in ('path', 'soft', 'straight', 'crook_a', 'crook_b', 'knuckles', 'touch', 'share', 'cuff', 'take'):
+    for n in ('path', 'soft', 'straight', 'crook_a', 'crook_b', 'knuckles', 'touch', 'share', 'cuff'):
         if n not in O: continue
         o = O[n]; on = f", only='{next(iter(o['at']))}'" if len(o['at']) == 1 else ''; tab = 'dict(' + ',\n             '.join(f'{s}={v!r}' for s, v in o['at'].items()) + ')'; f = call.get(n)
-        if n in ('cuff', 'take'): L.append(f'def {n}(c, s{on}):\n    """{o["why"]}"""\n    moves.sleeve(c, s, **{tab}[s])')
+        if n == 'cuff': L.append(f'def {n}(c, s{on}):\n    """{o["why"]}"""\n    moves.sleeve(c, s, **{tab}[s])')
         elif f == 'offset': L.append(f'def {n}(c, s, k=1.{on}):\n    """{o["why"]}"""\n    K = {tab}[s]\n    moves.offset(c, s, [(f, {{x: v * k for x, v in d.items()}}) for f, d in K])')
         elif f == 'aim': L.append(f'def {n}(c, s{on}):\n    """{o["why"]}"""\n    moves.aim(c, s, {tab}[s], ease=9)')
         else: L.append(f'def {n}(c, s, k=1.{on}):\n    """{o["why"]}"""\n    K = {tab}[s]\n    moves.{f}(c, s, [(f, v * k) for f, v in K])')
@@ -284,7 +289,7 @@ def sheet(rank):
             for f in BEAT[s]:
                 w, e = film_arm(v, s, f); c = w + (e - w) / max(np.linalg.norm(e - w), 1e-6) * BACK * v['px']; k = sz / (WIDE * v['px']); ims.append(Image.fromarray(cv2.warpAffine(panel(v, f), np.float32([[k, 0, sz / 2 - c[0] * k], [0, k, sz / 2 - c[1] * k]]), (sz, sz), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_CONSTANT, borderValue=(48, 42, 36))[..., ::-1]))
             rows.append((s, f'{SIDE[s]}: FILM', '', ims, '#ffd0d8'))
-        for i, r in enumerate(rank[s]): rows.append((s, ('' if i else '') + word(r['plan'].get(s, [])), f"{r['m'][s]['score']:.1f}", [Image.open(f"{r['dir']}/shot/cell_{s}_{v['name']}_{f:04d}.png").convert('RGB') for f in BEAT[s]], 'white'))
+        for i, r in enumerate(rank[s]): rows.append((s, ('' if i else '') + word(r['plan'].get(s, [])), f"{r['m'][s]['score']:.1f}", [Image.open(f"{r['shot']}/cell_{s}_{v['name']}_{f:04d}.png").convert('RGB') for f in BEAT[s]], 'white'))
     H_ = sum(sz + (22 if i + 1 == len(rows) or rows[i + 1][0] != r[0] else 0) for i, r in enumerate(rows)); I = Image.new('RGB', (W_, H_), '#2a2f36'); d = ImageDraw.Draw(I); y = 0
     for i, (s, a, b, ims, col) in enumerate(rows):
         d.multiline_text((6, y + sz // 2 - 30), '\n'.join(textwrap.wrap(a.replace('+', ' + '), 18)), fill=col, font=ft); d.text((6, y + 6), b, fill='#9fd0a0', font=ft)
@@ -307,17 +312,18 @@ if 'take' in opt:
     b = block(plan, BASE.count('\ndef taken_') + 1)
     if not b: print('the clip as it is was best: nothing to take'); sys.exit()
     open(SRC, 'a').write(b); lend = f'{OUT}/{hashlib.sha1((KEY + BASE).encode()).hexdigest()[:10]}.lend.npz'
-    if os.path.exists(lend): said = hashlib.sha1(b''.join(open(f'{WS}/{x}', 'rb').read() for x in ('clips.py', f'clips/{clip}.py', 'out/rig.json'))).hexdigest(); json.dump(dict(said=said, lend=lend), open(f'{OUT}/taken.json', 'w'))      # so that ./mq.sh anim lays the cloth as the sheet showed it (takes.py --lent)
+    if os.path.exists(lend): said = hashlib.sha1(b''.join(open(f'{WS}/{x}', 'rb').read() for x in ('clips.py', f'clips/{clip}.py', 'out/rig.json'))).hexdigest(); json.dump(dict(said=said, lend=lend, dir=f'{OUT}/{hashlib.sha1((KEY + BASE + b).encode()).hexdigest()[:10]}'), open(f'{OUT}/taken.json', 'w'))      # so that ./mq.sh anim lays the cloth as the sheet showed it (takes.py --lent)
     print(f'clips/{clip}.py now ends with ' + '; '.join(f'{s} {word(plan[s])}' for s in 'LR' if plan.get(s)) + f'. Next: ./mq.sh anim {clip}'); sys.exit()
 view = opt.get('view', 'front'); CELL = 230; VIEW0 = dict(name='front', az=20, el=5, size=[480, 896], center=[0, 0, .5], px=734.)
 if FILM and view not in [v['name'] for v in J['views']]: view = views[0]['name']
-print(f"{clip}: {'film ' + film if FILM else 'no film read (./mq.sh film): only faults are measured'}; {'drafts' if draft else 'with cloth'}", flush=True)
-r0 = bake({})
+for w in only if FN else []: plan_of(w)                                  # a wrong name is said before anything is baked
+print(f"{clip}: {'film ' + film if FILM else 'no film read (./mq.sh film): only faults are measured'}; {'drafts' if draft else 'no wide sleeves' if DRY else 'drafts first, the best with cloth'}", flush=True)
+r0 = bake({}, DRY)
 if 'broken' in r0: sys.exit(f"the clip as it is does not bake: {r0['broken']}")
 if FILM:
     WHEN[:] = json.load(open(f"{r0['dir']}/out/anim/{clip}.json"))[clip].get('when') or []; N = len(WHEN) - 1 if WHEN else N
     HP = {s: np.array([B(s, 'Hand', tm(f)) for f in range(N + 1)]) for s in 'LR'}
-else: shoot(r0, dict(facts=True)); HP = {s: np.array([q['wrist'] for q in json.load(open(f"{r0['dir']}/shot/facts_{s}.json"))['frames']]) for s in 'LR'}
+else: shoot(r0, dict(facts=True)); HP = {s: np.array([q['wrist'] for q in json.load(open(f"{r0['shot']}/facts_{s}.json"))['frames']]) for s in 'LR'}
 BEAT = {s: beats(HP[s])[3] for s in 'LR'}
 for w in opt.get('at', []):
     s, _, x = w.partition(':'); f = [int(q) for q in (x or s).split(',')]; BEAT.update({s: f} if x else {k: f for k in 'LR'})
@@ -327,18 +333,20 @@ DWELL = {s: w ** 1.5 for s, w in DWELL.items()}
 MF = sorted(set(range(2, len(HP['L']), 5)) | set(BEAT['L']) | set(BEAT['R'])) if FILM else []; vs = [v for v in J['views'] if v['name'] == view][0] if FILM else VIEW0
 SPEC = dict(facts=True, body=dict(frames=MF, k=Q, views=views) if FILM else None, cells=[dict(side=s, view=vs, frames=BEAT[s], size=CELL, wide=WIDE, back=BACK) for s in 'LR'])
 if FILM: KF.update({(v['name'], f): kinds(panel(v, f)) for v in views for f in MF})
-work([{}]); r0 = ROWS[0] if ROWS else sys.exit('the clip as it is could not be drawn')
+work([{}], DRY); r0 = ROWS[0] if ROWS else sys.exit('the clip as it is could not be drawn')
 if not FN: propose(r0); FN, other_ = read(FILE)
-asked = [plan_of(w) for w in only] or [[(n, 1.)] for n in FN]; sided = [p for p in asked if all(FN[n]['side'] for n, _ in p)]; whole = [n for p in asked for n, _ in p if not FN[n]['side']]
-lists = {s: [p for p in sided if all(s in FN[n]['only'] for n, _ in p) and s in SHOW] for s in 'LR'}
+asked = [plan_of(w) for w in only] or [[(n, 1.)] for n in FN]; sided = [p for p in asked if all(FN[n]['side'] for n, _ in p)]; blind = lambda p: not draft and not DRY and all(set(re.findall(r'moves\.(\w+)', FN[n]['src'])) == {'sleeve'} for n, _ in p)      # it changes nothing but the cloth: a draft of it says nothing
+whole = [n for p in asked for n, _ in p if not FN[n]['side']]
+lists = {s: [p for p in sided if all(s in FN[n]['only'] for n, _ in p) and s in SHOW] for s in 'LR'}; late = {s: [p for p in lists[s] if blind(p)] for s in 'LR'}; lists = {s: [p for p in lists[s] if not blind(p)] for s in 'LR'}
 def pair(L, R): return [{k: v for k, v in (('L', a), ('R', b)) if v} for a, b in [(L[i] if i < len(L) else None, R[i] if i < len(R) else None) for i in range(max(len(L), len(R)))]]
-if int(opt.get('rounds', 2)) < 1: lists = dict(L=[], R=[]); whole = []
+if int(opt.get('rounds', 2)) < 1: lists = dict(L=[], R=[]); late = dict(L=[], R=[]); whole = []
 if lists['L'] or lists['R']: print(f"round 1: {len(sided)} candidates a side, beats L {BEAT['L']} R {BEAT['R']}", flush=True)
-if lists['L'] or lists['R'] or whole: work(pair(lists['L'], lists['R']) + [{'all': [n]} for n in whole])
-def ranked(s):
+if lists['L'] or lists['R'] or whole: work(pair(lists['L'], lists['R']) + [{'all': [n]} for n in whole], DRY)
+def ranked(s, cloth=None):
+    cloth = DRY if cloth is None else cloth
     seen = {}
     for r in ROWS:
-        if r['plan'].get('all') or r.get('final'): continue
+        if r['plan'].get('all') or r.get('final') or r['cloth'] != cloth: continue
         k = word(r['plan'].get(s, []))
         if k not in seen or r['m'][s]['score'] < seen[k]['m'][s]['score']: seen[k] = r
     return sorted(seen.values(), key=lambda r: r['m'][s]['score'])
@@ -357,17 +365,22 @@ for rd in range(2, int(opt.get('rounds', 2)) + 1):
             if len(good) > 1: put(scale(good[1], 1.6))
         nxt[s] = g[:4]
     if not any(nxt.values()): break
-    print(f'round {rd}: ' + '; '.join(f"{s} {', '.join(map(word, nxt[s])) or 'nothing better to build on'}" for s in 'LR'), flush=True); work(pair(nxt['L'], nxt['R']))
-rank = {s: ranked(s) for s in 'LR'}; best = {s: rank[s][0]['plan'].get(s, []) for s in 'LR'}; both = next((r for r in ROWS if all(r['plan'].get(s, []) == best[s] for s in 'LR') and not r['plan'].get('all')), None)
+    print(f'round {rd}: ' + '; '.join(f"{s} {', '.join(map(word, nxt[s])) or 'nothing better to build on'}" for s in 'LR'), flush=True); work(pair(nxt['L'], nxt['R']), DRY)
+if not draft and not DRY:                                                # with cloth: only the best of the drafts, and what no draft can show
+    top = {s: [r['plan'][s] for r in ranked(s) if r['plan'].get(s)][:KEEP] for s in 'LR'}; lay = {s: top[s] + [(top[s] or [[]])[0] + p for p in late[s] if all(n not in [x for x, _ in (top[s] or [[]])[0]] for n, _ in p)][:2] for s in 'LR'}; at0 = sum(r0['m'][s]['score'] for s in 'LR')
+    todo = [r['plan'] for r in ROWS] if opt.get('cloth') else [{}] + pair(lay['L'], lay['R']) + [r['plan'] for r in ROWS if r['plan'].get('all') and sum(r['m'][s]['score'] for s in 'LR') < at0]
+    print(f"with cloth: {len(todo)} of {len(ROWS)}: " + '; '.join(f"{s} {', '.join(map(word, lay[s])) or 'as it is'}" for s in 'LR'), flush=True); work(todo, True); r0 = next((r for r in ROWS if r['cloth'] and not r['plan']), r0)
+rank = {s: ranked(s, not draft) for s in 'LR'}; best = {s: rank[s][0]['plan'].get(s, []) for s in 'LR'}; both = next((r for r in ROWS if r['cloth'] != draft and all(r['plan'].get(s, []) == best[s] for s in 'LR') and not r['plan'].get('all')), None)
 if not both:
-    print(f"the two best together: L {word(best['L'])}, R {word(best['R'])}", flush=True); n = len(ROWS); work([{s: best[s] for s in 'LR' if best[s]}]); both = ROWS[-1] if len(ROWS) > n else None
+    print(f"the two best together: L {word(best['L'])}, R {word(best['R'])}", flush=True); n = len(ROWS); work([{s: best[s] for s in 'LR' if best[s]}], not draft); both = ROWS[-1] if len(ROWS) > n else None
     if both: both['final'] = True
-json.dump(dict(best=best, rows=[dict(plan=r['plan'], dir=r['dir'], m=r['m'], faults=[f[:3] for f in r['faults']]) for r in ROWS]), open(TAB, 'w'), indent=1, default=float)
+json.dump(dict(best=best, rows=[dict(plan=r['plan'], cloth=r['cloth'], secs=r['secs'], dir=r['dir'], m=r['m'], faults=[f[:3] for f in r['faults']]) for r in ROWS]), open(TAB, 'w'), indent=1, default=float)
 for s in SHOW:
     print(f"\n{SIDE[s]} (lower is better; place and bare in thousandths of her height, outline of arm and sleeve, and of the hand alone, in % other than the film's; points: its middle, seen from the wrist)\n  score  place outline  hand points  bare twist  candidate")
     for r in rank[s][:12]: m = r['m'][s]; z = lambda k, f: format(m[k], f) if FILM and np.isfinite(m.get(k, np.nan)) else '-'; print(f"  {m['score']:5.1f}  {z('off', '4.0f'):>5} {z('shape', '5.0f'):>7} {z('hand', '4.0f'):>5} {z('way', '4.0f'):>6} {z('bare', '+4.0f'):>5} {m['twist']:5.0f}  {word(r['plan'].get(s, []))}" + (': ' + '; '.join(m['why']) if m['why'] else ''))
+    if not draft and not DRY: L = [r for r in ranked(s) if word(r['plan'].get(s, [])) not in {word(q['plan'].get(s, [])) for q in rank[s]}]; L and print('  only drafts: ' + ', '.join(f"{word(r['plan'].get(s, []))} {r['m'][s]['score']:.0f}" for r in L) + f" (the first of the above was {next((r['m'][s]['score'] for r in ranked(s) if r['plan'].get(s, []) == best[s]), 0):.0f} as a draft)")
 for r in ROWS:
-    if r['plan'].get('all'): print(f"both sides, {r['plan']['all'][0]}: L {r['m']['L']['score']:.1f} R {r['m']['R']['score']:.1f} (as it is {r0['m']['L']['score']:.1f}, {r0['m']['R']['score']:.1f})")
+    if r['plan'].get('all') and r['cloth'] != draft: print(f"both sides, {r['plan']['all'][0]}: L {r['m']['L']['score']:.1f} R {r['m']['R']['score']:.1f} (as it is {r0['m']['L']['score']:.1f}, {r0['m']['R']['score']:.1f})")
 if both: print('\ntogether: ' + ', '.join(f"{s} {both['m'][s]['score']:.1f}" for s in 'LR') + ('; fails: ' + '; '.join(f'{k} {t}' for k, _, _, t in both['faults']) if both['faults'] else '' if draft else '; no fault of the checks') + f". As it was: L {r0['m']['L']['score']:.1f}, R {r0['m']['R']['score']:.1f}")
 pick = {}
 for s in SHOW:

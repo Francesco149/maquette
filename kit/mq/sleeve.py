@@ -8,7 +8,7 @@
 What went wrong before and why it is built so: a sleeve glued to its arm goes wherever the arm goes; one pulled back to the shape it was modelled in floats (no weight); a
 solver given both layers, or points that hold on to the wall opposite, tears itself apart. So: one layer, gravity, neighbours along the cloth only, contacts that
 place a point but never throw it."""
-import math, os
+import math, os, pickle
 import numpy as np
 from mq import deps                                                    # SciPy, where Blender has none
 from mq import steady
@@ -436,17 +436,24 @@ class Sleeves:
 
     def deepness(s, b): return 0 if s.par[b] < 0 else 1 + s.deepness(s.par[b])
 
-    def run(s, Ms, fps=30, pre=0, loop=0, sub=None, warm=None, takes=None, guide=None, each=None):
+    def run(s, Ms, fps=30, pre=0, loop=0, sub=None, warm=None, takes=None, guide=None, each=None, only=None, trunk=None):
         """Ms: bone matrices (posed times rest inverse, world) frame by frame, the first `pre` only to settle. Returns for each later frame {bone index: 3 x 4}; a loop of
-        `loop` frames comes back to where it began. takes: {part: which take}, see TAKES. each: {'L': {...}}: one side's own values of CF, and the take it begins with (moves.sleeve)."""
+        `loop` frames comes back to where it began. takes: {part: which take}, see TAKES. each: {'L': {...}}: one side's own values of CF, and the take it begins with (moves.sleeve). only: these parts alone. trunk: a file, where her robe and skirt are
+        in every frame: worked out by the first sleeve, a sixth of its time, and the same for all takes."""
         Ms = np.asarray(Ms, float)[:, :, :3]; cf = s.cf; warm = cf['warm'] if warm is None else warm
         if loop and pre >= loop and pre < cf['pre']:                   # a loop goes round until it repeats itself
             b = s.spine[0]; hp = lambda M: M[b, :, :3] @ s.rest[b][:3, 3] + M[b, :, 3]; go = hp(Ms[loop]) - hp(Ms[0]); m = int(math.ceil((cf['pre'] - pre) / loop)); ext = []
             for j in range(m, 0, -1): c = Ms[:loop].copy(); c[..., 3] -= go * j; ext.append(c)
             Ms = np.concatenate(ext + [Ms]); pre += m * loop
         A = np.concatenate([s.lead(Ms[0], warm), Ms]);      # from the modelled pose into the first one, then a moment to come to rest
-        TR = [s.trunk(M) for M in A]; n_out = len(Ms) - pre; out = [{} for _ in range(n_out)]; s.deep = 0.; s.X = {}; keep, s.cf = cf, dict(cf, sub=sub or cf['sub']); cf = s.cf
+        try: TR = pickle.load(open(trunk, 'rb')) if trunk else None
+        except (OSError, EOFError): TR = None
+        if TR is None:
+            TR = [s.trunk(M) for M in A]
+            if trunk: pickle.dump(TR, open(f'{trunk}.{os.getpid()}', 'wb')); os.replace(f'{trunk}.{os.getpid()}', trunk)
+        n_out = len(Ms) - pre; out = [{} for _ in range(n_out)]; s.deep = 0.; s.X = {}; keep, s.cf = cf, dict(cf, sub=sub or cf['sub']); cf = s.cf
         for L in s.sl:
+            if only and L['part'] not in only: continue
             own = dict((each or {}).get('L' if L['sd'] == 'left' else 'R', {})); tk = (takes or {}).get(L['part'], 0) + int(own.pop('take', 0)); s.cf = dict(cf, **own)
             X = s.fall(L, A, TR, fps, TAKES[tk % len(TAKES)], guide.at(TRUST[tk % len(TRUST)]) if guide else None, [None if i < warm else (i - warm - pre) % loop if loop else max(0, i - warm - pre) for i in range(len(A))])[warm:]; Y = X[pre:]; Mp = Ms[pre:]; tr = TR[warm + pre:]
             if loop and pre >= loop:                                    # the cycle before and this one differ by almost nothing once it has settled: one fades into the other, and the loop closes

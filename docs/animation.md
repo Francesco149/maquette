@@ -36,7 +36,7 @@ good cloth, repaired and baked one frame at a time, flickered.
    frame or two. So time is one more thread: every point is tied to itself a frame earlier and later, as seen from the arm that carries it, and all frames are solved together. The bones are fitted the same way, each tied to itself in the
    frames beside, and so are the columns of a skirt, which open a frame early for a foot that comes through.
 4. **The bones learn it.** Before there is any clip the rig rehearses: the arms swing, reach, fold, and every point learns which four of 24 bones carry it best, its direction as well as its place.
-5. **Takes.** Cloth is chance. The checks judge each bake; a sleeve with a fault is simulated again in slightly thicker or thinner air, up to five times, and the best take is kept.
+5. **Takes.** Cloth is chance. A sleeve with a fault is laid again, that sleeve alone (`kit/mq/fall.py`, `takes.py`), in slightly thicker or thinner air, up to five times, and the best take is kept. No fall of cloth mends an arm that jumps: a clip whose motion has a fault gets no cloth at all until it is mended.
 6. **One-sided cloth.** In a tight fold a lining can come out through its cloth by a millimetre. The sleeve's material does not draw backs, so one sees what belongs there.
 
 A sleeve modelled some other way works too, also a closed one or a shawl over the arms; it is made ready by the rig. A sleeve that is a pouch by design stays one.
@@ -77,10 +77,10 @@ spends a day on a clip, most of it writing scripts to bake and lay out what it t
 
 - the clip as it is is held against its film, in the film's own cameras: outline of arm, sleeve and hand (each window follows its own hand, so shape and place are judged apart), how far the hand is off, how much forearm shows between hand and cuff, how far the wrist is bent and twisted, what the cloth checks say. What is looked at longest counts most;
 - what is usually wrong is written down as candidates with the numbers read off the film (`vary/CLIP.py`, plain functions; the agent adds its own);
-- each is baked with its cloth. Left and right come from the same bakes and are chosen apart. The best are put together, made stronger and weaker, and tried again; the pair that won is baked once more;
+- each is baked as a draft, a minute each: body, hair and skirt, wide sleeves stiff, the motion checked. The best three of each side then get their cloth, which costs three times as much. Where candidates really differ, the best draft is the best with cloth or among its first three; where they are level, which one wins is the cloth's chance. Left and right come from the same bakes and are chosen apart. The best are put together, made stronger and weaker, and tried again; the pair that won is baked once more;
 - one sheet: the film on top, a row a candidate, the moments that carry the clip as columns. The numbers rank, the eye decides.
 
-A candidate borrows hair and skirt from the first bake, gets one take of cloth and the checks that concern an arm; the full bake at the end has the last word. Cloth is chance: a row called `take` is the same clip with another fall of the cloth, and shows how large a difference has to be to mean anything.
+A candidate borrows hair and skirt from the first bake, gets one take of cloth and the checks that concern an arm; the full bake at the end has the last word. Cloth is chance: the same arm scored up to 8 points apart when only the other arm had changed, so small differences mean nothing.
 
 ## Teaching an agent what an action looks like
 

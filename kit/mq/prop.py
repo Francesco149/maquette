@@ -159,7 +159,7 @@ def cuts(K):
         V = np.vstack(V); T = BVHTree.FromPolygons(V.tolist(), F); lo, hi = V.min(0), V.max(0); best = (0., '', [])
         for o in K.meshes:
             c = K.cls.get(o.name)
-            if c == 'held' or c == 'sleeve' and o.name.endswith(sd) or o.name.startswith('hand') and o.name.endswith(sd): continue
+            if not K.judged(o.name) or c == 'held' or c == 'sleeve' and o.name.endswith(sd) or o.name.startswith('hand') and o.name.endswith(sd): continue
             v, _, f = K.posed(o)
             if (v.max(0) < lo).any() or (v.min(0) > hi).any(): continue
             P_ = [v[list(f[j])].mean(0) for _, j in T.overlap(K.tree(o))]

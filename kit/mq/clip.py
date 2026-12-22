@@ -1,6 +1,7 @@
 """Clips: the workspace's clips.py (and every clips/*.py after it, in the same names), keyed in channels, turned into baked animation.
   blender -b --disable-autoexec out/rig.blend -P mq/clip.py -- WORKSPACE CLIP      (./mq.sh anim: every clip in a process of its own, side by side)
-Writes out/anim/CLIP.blend and CLIP.json (per frame data for anim_check.py): clips never touch each other's files or state.
+Writes out/anim/CLIP.blend, CLIP.json (per frame data for anim_check.py) and CLIP.run (what the sleeves need to know): clips never touch each other's files or state. The wide sleeves are still stiff: fall.py lays them.
+  ... -- WORKSPACE CLIP --lod   from CLIP.run the simple version, CLIP_lod (./mq.sh merge asks for it where it is missing)
   ... -- WORKSPACE --merge      (./mq.sh merge) puts every baked clip together: out/anim.blend, out/anim.glb (hair, sleeves and
 skirt simulated and baked in), out/anim_lod.glb (the cloth only following the body: low-end devices, far away), out/anim.json.
 
@@ -8,14 +9,14 @@ Feet: `plant` says where and when a foot is on the ground; the heel strike, the 
 the hip height the legs can reach are worked out from the character's own sole and leg length (foot_goal). `contact` is the older way.
 
 Per frame: channels from the keys (cubic, clamped at extremes, `drag` lag) -> forward pose -> hand IK -> planted feet
-(contacts) -> arms pushed out of the body and head (the collision solve) -> skirt clears the legs -> springs; then wide
-sleeves over the whole clip (sleeve.py) -> keys.
+(contacts) -> arms pushed out of the body and head (the collision solve) -> skirt clears the legs -> springs -> keys;
+then wide sleeves over the whole clip (fall.py, sleeve.py).
 The channels and how to key them: ANIM.md."""
-import bpy, sys, os, json, math
+import bpy, sys, os, json, math, pickle
 import numpy as np
 from mathutils import Vector, Quaternion, Matrix
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
-from mq import motion, sleeve, soft, steady, library, hands, prop
+from mq import motion, sleeve, soft, steady, library, hands, prop, fall
 from mq.motion import set_world, rest_dir, reset, rot
 
 arm = bpy.data.objects['rig']; P = arm.pose.bones; B = arm.data.bones; RIGI = None
@@ -629,7 +630,7 @@ def contact_locks(c, f):
             out[sd] = (T, max(0., min(1., (ff - a + 1) / 2, (b - ff) / 2)))
     return out
 
-LOCKS = {}; REC = []; SIZE = []; prevq = {}; CYCLE = [0]; SLV_OUT = {}
+LOCKS = {}; REC = []; SIZE = []; prevq = {}; CYCLE = [0]; RUN = {}
 def solve_pass(c, conf):
     """Where the arms and hands need help, worked out over the whole clip: every frame says what it lacks, the slowest curve that gives it is laid over them, and they are asked again."""
     CURVE.clear(); LOCKS.clear(); c.soft = {}; d = solve_hips(c); n = c.frames + (0 if c.loop else 1); pad = conf.get('arm_pad', .004)
@@ -660,7 +661,7 @@ def bake(c, conf, springs=True, data=None):
     name = c.name + ('' if springs else '_lod'); arm.animation_data_create(); arm.animation_data.action = None   # no action while simulating: it would be played back over the pose
     film = c.take if getattr(c, 'take', None) and c.take.cloth and 'free' not in c.springs else None; lent = Lent.of(c, c.frames + (0 if c.loop else 1)) if springs else None; sp = Springs(conf.get('springs', {}) | {k: v for k, v in c.springs.items() if k not in ('free', 'soft')}, film); flesh = soft.Swing(NS, RIGI, c.springs.get('soft')) if springs else None; LOCKS.clear(); sub = 3; n = c.frames + (0 if c.loop else 1)
     pre = c.frames * (1 if c.frames >= 120 else 2) if c.loop else 12; faces = face_parts(); MS = []; HIPS, UPS = [], []; SK = [b.name for b in B if b.name.startswith(('skirt', 'hair')) and '.' in b.name and P[b.name].parent]; rest_i = {b.name: b.matrix_local.inverted() for b in B}
-    for i in range(-pre if not lent else 0, n):
+    for i in range(-pre if springs and not lent else 0, n):      # nothing in the simple version remembers a run-up
         f = i % c.frames if c.loop else max(i, 0); CYCLE[0] = i // c.frames if c.loop else 0
         for k in range(sub if springs and not lent else 1):
             t = f + k / sub; cl = contact_locks(c, f); info = pose_frame(c, t, contact_lock=cl, pad=conf.get('arm_pad', .004))
@@ -686,12 +687,7 @@ def bake(c, conf, springs=True, data=None):
                 if b.startswith(('hair', 'sleeve', 'skirt')) or b.endswith(soft.SUF): q0 = REC[0][b][0]; r[b] = (q.slerp(q0 if q.dot(q0) >= 0 else -q0, w), l)
     if not lent: steady_chains(c, HIPS, UPS)
     if os.environ.get('MQ_LEND') and springs and not lent: Lent.keep(os.environ['MQ_LEND'])
-    if SLV.on:                                                         # the sleeves, once everything they hang from and rest on is known
-        if springs or c.name not in SLV_OUT: tf = f'{WS}/out/anim/{c.name}.takes.json'; gd = sleeve.Guide.of(WS, film, SLV, c.fps); print(f"NOTE {c.name}: sleeves {'led by the film' if gd else 'simulated alone' + (' (the film has no sleeve guide: ./mq.sh film again)' if film is not None else '')}"); SLV_OUT[c.name] = SLV.run(MS, c.fps, pre, c.frames if c.loop else 0, takes=json.load(open(tf))['now'] if os.path.exists(tf) else None, guide=gd, each=c.sleeves)
-        O = SLV_OUT[c.name]                                              # the simple version has the same body: the same sleeves
-        for r, o, M in zip(REC, O, MS[pre:]):
-            for n_, m in SLV.local(o, M).items(): l, q, _ = Matrix(m.tolist()).decompose(); r[n_] = (q, l)
-        if SLV.deep > .03: print(f'NOTE {c.name}: a sleeve still sits {SLV.deep * 1000:.0f} mm inside the robe or skirt: key that arm a little further out')
+    if SLV.on: RUN[name] = dict(Ms=np.array(MS)[:, :, :3], pre=len(MS) - n)      # the sleeves are laid apart from all this, once everything they hang from and rest on is known (fall.py)
     act = bpy.data.actions.new(name); arm.animation_data.action = act
     for i, r in enumerate(REC):
         for b, (q, l) in r.items():
@@ -712,7 +708,7 @@ def bake(c, conf, springs=True, data=None):
     return act, n
 
 class Lent:
-    """Hair, skirt and soft parts as the clip's last bake had them, for a candidate that differs in an arm (vary.py): neither is simulated again, and a third of the poses do. MQ_LEND=FILE: written by the first bake, read by the others; and by the full bake (MQ_FULL) of the one that was taken, so that its cloth falls as it did on the sheet."""
+    """Hair, skirt and soft parts as the clip's last bake had them, for a candidate that differs in an arm (vary.py): neither is simulated again, and a third of the poses do. MQ_LEND=FILE: written by the first bake, read by the others; and by the full bake of the one that was taken (takes.py), so that its cloth falls as it did on the sheet."""
     def __init__(s, f): D = np.load(f); s.b = [str(x) for x in D['bones']]; s.q, s.s = D['q'], D['s']
     @staticmethod
     def of(c, n):
@@ -793,9 +789,16 @@ def merge(ws):
     for n in CLIPS:
         jf = f'{ws}/out/anim/{n}.json'
         if not os.path.exists(jf): print('NOTE not baked yet:', n); continue
+        if not os.path.exists(f'{ws}/out/anim/{n}.gates.json'): print(f'NOTE {n} is only a draft: its sleeves are stiff')
         out.update(json.load(open(jf)))
         with bpy.data.libraries.load(f'{ws}/out/anim/{n}.blend') as (src, dst): dst.actions = [a for a in src.actions if a not in bpy.data.actions]
-    arm.animation_data_create()
+        if os.path.exists(f'{ws}/out/anim/{n}.lod'):
+            with bpy.data.libraries.load(f'{ws}/out/anim/{n}.lod.blend') as (src, dst): dst.actions = [a for a in src.actions if a not in bpy.data.actions]
+    arm.animation_data_create(); left = arm.animation_data.action
+    for n in out:
+        L = f'{ws}/out/anim/{n}'
+        if os.path.exists(L + '.lod') and os.path.exists(L + '.gates.json') and RIGI.get('sheets'): fall.put(arm, ws, n, ','.join(f'{p}:{t}' for p, t in json.load(open(L + '.takes.json'))['now'].items()), pickle.load(open(L + '.lod', 'rb')))      # the simple version has the same body: the same sleeves
+    arm.animation_data.action = left; reset(arm)
     for o in bpy.data.objects:
         if o.type == 'MESH' and o.data.shape_keys and 'fit' not in o.data.shape_keys.key_blocks: o.data.shape_keys.animation_data_create()
     json.dump(out, open(ws + '/out/anim.json', 'w')); only_tracks(list(out) + [n + '_lod' for n in out])
@@ -805,14 +808,19 @@ def merge(ws):
 
 if __name__ == '__main__':
     A = sys.argv[sys.argv.index('--') + 1:]; WS = os.path.abspath(A[0]); want = A[1].split(',') if len(A) > 1 and A[1] and A[1] != '--merge' else None
-    RIGI = json.load(open(WS + '/out/rig.json')); SLV = sleeve.Sleeves(arm, RIGI, bpy.data.objects); DRAFT = bool(os.environ.get('MQ_DRAFT_CLIP')); SLV.on = SLV.on and not DRAFT; deform(False); measure(); measure_feet(); build_colliders(); CH = chains(); measure_hang(); conf = load_clips(WS).get('ANIM', {}); hands.mine(RIGI.get('shapes') or hands.ready(NS), conf.get('hands')); os.makedirs(WS + '/out/anim', exist_ok=True)
+    RIGI = json.load(open(WS + '/out/rig.json')); SLV = sleeve.Sleeves(arm, RIGI, bpy.data.objects); LOD = '--lod' in A; deform(False); measure(); measure_feet(); build_colliders(); CH = chains(); measure_hang(); conf = load_clips(WS).get('ANIM', {}); hands.mine(RIGI.get('shapes') or hands.ready(NS), conf.get('hands')); os.makedirs(WS + '/out/anim', exist_ok=True)
     bpy.context.scene.render.fps = 30; bpy.context.scene.render.fps_base = 1
     arm['mq_colliders'] = json.dumps(dict(capsules=CAPS, hulls={b: dict(z0=h['z0'], z1=h['z1'], radius=h['H'].round(4).tolist()) for b, h in HULLS.items()}))
     arm['mq_springs'] = json.dumps(dict(chains=CH | {k: v for k, v in RIGI['chains'].items() if k.startswith('sleeve')}, params=SPR, soft={b: dict(d, hz=soft.KIND[d['kind']][1], damp=soft.KIND[d['kind']][2], limit=soft.KIND[d['kind']][3]) for b, d in (RIGI.get('soft') or {}).items()}))
     if '--merge' in A: deform(True); merge(WS); sys.exit(0)
     for name, c in CLIPS.items():
         if want and name not in want: continue
-        meshes_out(True); solve_pass(c, conf); data = []; bake(c, conf, True, data); None if DRAFT or os.environ.get('MQ_LEND') and not os.environ.get('MQ_FULL') else bake(c, conf, False); meshes_out(False)
+        B_ = f'{WS}/out/anim/{name}'; meshes_out(True)
+        if LOD:                                                        # the simple version: the same body as solved before, nothing hangs or swings; merge puts the sleeves of the other on it
+            R = pickle.load(open(B_ + '.run', 'rb')); CURVE.update(R['curve']); DROP.update(R['drop']); c.take and c.take.__dict__.update(R['touch']); bake(c, conf, False); bpy.data.libraries.write(B_ + '.lod.blend', {a for a in bpy.data.actions if a.name.startswith(name + '_lod')}, fake_user=True, compress=True)
+            pickle.dump(RUN[name + '_lod']['Ms'] if SLV.on else None, open(B_ + '.lod', 'wb')); print(f'LOD {name}'); continue
+        solve_pass(c, conf); data = []; bake(c, conf, True, data); meshes_out(False); t = c.take if getattr(c, 'take', None) and c.take.cloth and 'free' not in c.springs else None
+        pickle.dump(RUN.get(name, {}) | dict(curve=dict(CURVE), drop=dict(DROP), touch={k: getattr(c.take, k) for k in ('table', 'now') if hasattr(c.take, k)}, loop=c.frames if c.loop else 0, fps=c.fps, each=c.sleeves, film=t and dict(name=t.name, mirror=t.mirror, own=t.own, when=[float(t.when(f)) for f in range(c.frames + 1)])), open(B_ + '.run', 'wb'))
         json.dump({name: dict(frames=c.frames, loop=c.loop, fps=c.fps, travel=list(c.travel), contacts=c.contacts, marks=[m for d in data for m in d.pop('marks')], held=list(c.held), **(dict(when=[round(c.take.when(f), 2) for f in range(c.frames + 1)]) if c.take and c.take.tm is not None else {}), data=data)}, open(f'{WS}/out/anim/{name}.json', 'w'))
         deform(True); bpy.ops.wm.save_as_mainfile(filepath=f'{WS}/out/anim/{name}.blend', copy=True); deform(False)
         print(f'BAKED {name}: {c.frames} frames, arm fixes up to {max([max(d["fix"].values()) for d in data] + [0]):.0f} deg')

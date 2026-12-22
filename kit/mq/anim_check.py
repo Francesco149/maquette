@@ -1,6 +1,8 @@
 """Checks and pictures for one baked clip (./mq.sh anim runs it after clip.py, one process a clip, side by side).
-  blender -b --disable-autoexec out/anim/CLIP.blend -P mq/anim_check.py -- WORKSPACE CLIP [--fast | --draw I/N | --trail]   (mq.sh runs the check, the drawing in shares and the trail side by side)
-Writes out/anim/CLIP.md (each fault with frames and place; mq.sh joins them into out/anim_report.md) and CLIP.gates.json, and:
+  blender -b --disable-autoexec out/anim/CLIP.blend -P mq/anim_check.py -- WORKSPACE CLIP [--draft | --only SLEEVE --with SLEEVE:TAKE,... | --draw I/N | --trail]   (takes.py runs the check, mq.sh the drawing in shares and the trail side by side)
+  --draft   the motion before any cloth is laid: all that is not the wide sleeves' (they hang there stiff, in the way of the light but not judged) and needs no flat pictures; what changes slowly every third frame
+  --only    one sleeve, in a take of it that is not in the blend yet (--with, fall.py): what a sleeve can do wrong and nothing else; the flat pictures only if nothing was found without them
+Writes out/anim/CLIP.md (each fault with frames and place; mq.sh joins them into out/anim_report.md), CLIP.faults.json (the same for takes.py) and CLIP.gates.json (not for a draft), and:
   out/look_anim_<clip>.jpg   12 frames, 3/4, front and side
   out/look_trail_<clip>.jpg  onion skin and the paths of head, hands, hips and toes: spacing and arcs
   out/look_worst_<clip>.jpg  close-ups of the worst frames, red dots where something is wrong
@@ -32,19 +34,21 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from bpy_extras.object_utils import world_to_camera_view
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
-from mq import shots, flicker, prop
+from mq import shots, flicker, prop, fall
 import mq.clip as C
 
 A = sys.argv[sys.argv.index('--') + 1:]; WS = os.path.abspath(A[0]); DRAW = [int(x) for x in A[A.index('--draw') + 1].split('/')] if '--draw' in A else None
-if DRAW: A.remove(A[A.index('--draw') + 1])
+arg = lambda k: A.pop(A.index(k) + 1) if k in A else None; DRAW and arg('--draw'); ONLY, WITH = arg('--only'), arg('--with'); TO = arg('--to'); DRAFT = '--draft' in A; LIGHT = bool(os.environ.get('MQ_LIGHT')); FLAT = not DRAFT and not LIGHT
 WANT = [a for a in A[1:] if a and not a.startswith('--')]; WANT = WANT[0].split(',') if WANT else None
 OUT = WS + '/out'; C.WS = WS; arm = C.arm; P = C.P; sc = bpy.context.scene
 info = json.load(open(OUT + '/rig.json')); cls = info['classes']; AJ = {}
 for n_ in WANT: AJ.update(json.load(open(f'{OUT}/anim/{n_}.json')))
 meshes = [o for o in bpy.data.objects if o.type == 'MESH' and o.get('face_mode') != 'swap']
+SHEETS = info.get('sheets') or {}
+def judged(n): return n == ONLY if ONLY else not (DRAFT and n in SHEETS)      # a wide sleeve before its cloth is laid is a stiff thing; and one take of a sleeve says nothing new about the rest
 GARMENT = [o for o in meshes if cls.get(o.name) in ('cloth', 'skirt', 'sleeve', 'band')]
 CHECKED = [o for o in meshes if cls.get(o.name) in ('skin', 'cloth', 'skirt', 'band') and not o.name.startswith('hand') and not (cls.get(o.name) in ('cloth', 'band') and max(o.dimensions) < .1)]   # small ornaments move rigidly
-def covers(o): return [g for g in GARMENT if g.name != o.name and (cls.get(g.name) != 'sleeve' or cls.get(o.name) == 'skin')]   # a sleeve covers only the arm
+def covers(o): return [g for g in GARMENT if g.name != o.name and (cls.get(g.name) != 'sleeve' or cls.get(o.name) == 'skin') and judged(g.name)]   # a sleeve covers only the arm
 C.measure(); C.build_colliders(); BIG = max(1., sum(C.REST['llenL']) / .305); TALL = C.B['head'].length < .25      # long legs swing a hem further; a small head is out of the close-ups' frame if they are framed for a chibi
 
 def use(name):
@@ -102,7 +106,7 @@ def tree(o):
 def make_tree(o):
     V, N, F = posed(o)
     if o in GARMENT: rim_tree(o, V)                                        # the open edges where this garment is now
-    return BVHTree.FromPolygons([tuple(v) for v in V], F[o.get('lined', 0):])      # inside and outside are told by the cloth, not by its lining
+    return BVHTree.FromPolygons(V.tolist(), F[o.get('lined', 0):])      # inside and outside are told by the cloth, not by its lining
 
 def coverage():
     """At rest: the vertices of skin and cloth that lie just inside a garment (signed distance to its nearest surface,
@@ -128,10 +132,11 @@ def ray_dir(a, e):
     a, e = math.radians(a), math.radians(e); return Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)))
 
 def scene_tree():
+    if not any(o.hide_render for o in meshes) and not visible([]) and SEEN['of']: return SEEN['t']      # the same tree
     Vs, Fs, off = [], [], 0
     for o in meshes:
         V, _, F = posed(o); Vs.append(V); Fs += [tuple(i + off for i in f) for f in F]; off += len(V)
-    return BVHTree.FromPolygons([tuple(v) for v in np.vstack(Vs)], Fs)
+    return BVHTree.FromPolygons(np.vstack(Vs).tolist(), Fs)
 
 def hidden_at_rest():
     """The faces of the legs and hips no camera can see at rest (36 directions), kept only where they lie 2.5 cm inside what shows: a hem
@@ -166,14 +171,13 @@ def spread9(P_):
 def seen_now():
     """{camera angle: visible area in mm2 on a 1 m figure, points} of what was hidden at rest: rays from points on each face to eight cameras."""
     if not HIDDEN: return {}
-    T = scene_tree(); out = {}
+    T = scene_tree(); out = {}; D_ = [ray_dir(a, e) for a, e in CAMS]
     for n, faces in HIDDEN.items():
-        V, _, _ = posed(bpy.data.objects[n])
-        for f in faces:
-            P_ = V[f]; ar = .5 * np.linalg.norm(np.cross(P_[2 % len(f)] - P_[0], P_[-1] - P_[1 % len(f)])) * 1e6; cloth = cls.get(n) != 'skin'; pts = spread9(P_) if cloth else spread(P_); nv = np.cross(P_[1] - P_[0], P_[2] - P_[0])
-            for a, e in CAMS:
-                d = ray_dir(a, e)
-                if d.dot(Vector(nv)) <= 0: continue
+        V, _, _ = posed(bpy.data.objects[n]); c0, c1, c2, cz = (V[[f[i % len(f)] for f in faces]] for i in (0, 1, 2, -1)); AR = .5 * np.linalg.norm(np.cross(c2 - c0, cz - c1), axis=1) * 1e6; to = np.cross(c1 - c0, c2 - c0) @ np.array(D_).T > 0; cloth = cls.get(n) != 'skin'
+        for j in np.flatnonzero(to.any(1)):
+            P_ = V[faces[j]]; ar = AR[j]; pts = spread9(P_) if cloth else spread(P_)
+            for (a, e), d, on in zip(CAMS, D_, to[j]):
+                if not on: continue
                 hit = [p for p in pts if T.ray_cast(Vector(p) + d * .0006, d, 3.)[0] is None]
                 if hit and OPEN and not cloth: hit = [p for p in hit if any(h[0] is not None and (Vector(p) - h[0]).dot(h[1]) > .0012 for h in (tree(g).find_nearest(Vector(p), .04) for g in OPEN))]      # through a slit one may look in: a fault is only the leg that has come out through the cloth
                 if hit and cloth: hit = [p for p in hit if any(h[0] is not None and (Vector(p) - h[0]).dot(h[1]) > .0002 and not near_rim(g, h[0], .006) for g in GARMENT if cls[g.name] == 'skirt' for h in [tree(g).find_nearest(Vector(p), .03)])]      # beside a slit the robe may show more than at rest
@@ -186,13 +190,13 @@ def visible(pts):
     """The points some camera can see: a ray toward the camera from just in front of the point meets nothing (hair,
     a sleeve, another garment). Built once a frame over every shown mesh."""
     import math as m
-    f = bpy.context.scene.frame_current
+    f = (arm.animation_data.action.name if arm.animation_data and arm.animation_data.action else None, sc.frame_current)
     if SEEN.get('f') != f:
         Vs, Fs, off = [], [], 0; own = []
         for o in meshes:
             if o.hide_render: continue
             V, _, F = posed(o); Vs.append(V); own += [(o.name, k) for k in range(len(F))]; Fs += [tuple(i + off for i in fc) for fc in F]; off += len(V)
-        SEEN.clear(); SEEN['f'] = f; SEEN['t'] = BVHTree.FromPolygons([tuple(v) for v in np.vstack(Vs)], Fs); SEEN['of'] = own
+        SEEN.clear(); SEEN['f'] = f; SEEN['t'] = BVHTree.FromPolygons(np.vstack(Vs).tolist(), Fs); SEEN['of'] = own
     T = SEEN['t']; dirs = [Vector((m.sin(m.radians(a)) * m.cos(m.radians(e)), -m.cos(m.radians(a)) * m.cos(m.radians(e)), m.sin(m.radians(e)))) for a, e in CAMS]
     return [p for p in pts if any(T.ray_cast(Vector(p) + d * .0006, d, 3.)[0] is None for d in dirs)]   # 0.6 mm: the next layer of a pleat may be that close
 
@@ -263,7 +267,7 @@ def exposed(cov, raw=False):
     return out
 
 SHOES = [o for o in meshes if cls.get(o.name) == 'shoe']
-TRUNKS = [o for o in meshes if cls.get(o.name) in ('cloth', 'band', 'skirt') and max(o.dimensions) >= .1]; LOOSE = [o for o in meshes if cls.get(o.name) == 'sleeve']; THRU = {}
+TRUNKS = [o for o in meshes if cls.get(o.name) in ('cloth', 'band', 'skirt') and max(o.dimensions) >= .1]; LOOSE = [o for o in meshes if cls.get(o.name) == 'sleeve' and judged(o.name)]; THRU = {}
 def deep_in(rest=False):
     """{sleeve: (share of its surface inside the trunk's clothes, how deep, the points)}: a point is inside when the nearest cloth's outside looks away from it
     and a level ray outward meets that cloth again. What already was inside at rest (the armhole) does not count."""
@@ -286,7 +290,7 @@ def deep_in(rest=False):
         if bad: out[o.name] = (len(bad) / len(k), max(bad.values()), V[seen])
     return out
 
-TUBES = {n: sh for n, sh in (info.get('sheets') or {}).items() if sh['tube']}                  # sleeves round the arm; cloth without an armhole (a shawl over the arms) has no inside to look into, and lies as it was laid
+TUBES = {n: sh for n, sh in SHEETS.items() if sh['tube']}                  # sleeves round the arm; cloth without an armhole (a shawl over the arms) has no inside to look into, and lies as it was laid
 def hanging():
     """Degrees between straight down and the line from the open edge's top (on the arm) to its lowest corner, for each wide sleeve."""
     out = {}
@@ -335,7 +339,7 @@ def out_of_sleeve():
     for n, rows in SLV.items():
         V, N, _ = posed(bpy.data.objects[n])
         for i, g in rows:
-            if over(T[g], V[i], N[i]) or any(over(t, V[i], N[i]) for t in T.values()): continue      # at the armhole the robe may take over
+            if not judged(g) or over(T[g], V[i], N[i]) or any(over(t, V[i], N[i]) for t in T.values()): continue      # at the armhole the robe may take over
             if g not in loose or not at_hem(g, V[i]) and round_arm(T[g], Vector(V[i]), loose[g]['side']): bad.setdefault(g, []).append(V[i])
     for g, v in bad.items():
         if len(v) >= 2: v = visible(v)
@@ -369,7 +373,7 @@ def inside(base):
         if m.sum() >= 3: out[n] = (V[idx[m]], float(pen[m].max()))
     return out
 
-EDGES = {o.name: np.array([e.vertices for e in o.data.edges]) for o in CHECKED + [o for o in meshes if cls.get(o.name) in ('sleeve', 'hair')]}
+EDGES = {o.name: np.array([e.vertices for e in o.data.edges]) for o in CHECKED + [o for o in meshes if cls.get(o.name) in ('sleeve', 'hair')] if judged(o.name)}
 REST = {}; HID_E = {}
 def hidden_edges():
     """Skin under a sleeve follows the sleeve (rig.py under): its stretch is nobody's concern."""
@@ -379,7 +383,7 @@ def hidden_edges():
 
 def lining_edges():
     """Nor is a sleeve's lining: the edges whose faces look at another wall of the same sleeve."""
-    for o in [o for o in meshes if cls.get(o.name) == 'sleeve']:
+    for o in LOOSE:
         V, _, F = posed(o); T = tree(o); ext = set()
         for p in o.data.polygons:
             c = V[list(p.vertices)].mean(0); n = p.normal
@@ -478,9 +482,8 @@ def draw():
         use(name); n = J['frames'] + (0 if J['loop'] else 1); os.makedirs(f'{OUT}/anim/{name}', exist_ok=True); sc.frame_set(2)
         for f in [f for f in range(1, n + 1) if f % DRAW[1] == DRAW[0]]:
             sc.frame_set(f); bpy.context.view_layer.update(); c = Vector(J['data'][f - 1]['root']); c = Vector((c.x, c.y, .5))
-            for v, a in VIEW3.items(): render(f'{OUT}/anim/{name}/{v}_{f:04d}.png', a, 520, c)
-            for v, a in CLOSE.items():                                  # close to: both sides in every frame (CLIP_close.mp4: what flickers is small), dead ahead for the sheet
-                if v != 'e' or f in {round(1 + i * (n - 1) / 11) for i in range(12)}: render(f'{OUT}/anim/{name}/{v}_{f:04d}.png', a, 520, Vector((c.x, c.y, J['data'][f - 1]['root'][2] + (.68 - C.B['hips'].head_local.z if TALL else .11))), .66)
+            near = [c.x, c.y, J['data'][f - 1]['root'][2] + (.68 - C.B['hips'].head_local.z if TALL else .11), .66]; at = lambda v: f'{OUT}/anim/{name}/{v}_{f:04d}.png'
+            shots.many({at(v): (a, [c.x, c.y, c.z, 1.4]) for v, a in VIEW3.items()} | {at(v): (a, near) for v, a in CLOSE.items() if v != 'e' or f in {round(1 + i * (n - 1) / 11) for i in range(12)}}, 520)      # close to: both sides in every frame (CLIP_close.mp4: what flickers is small), dead ahead for the sheet
 
 CLOTH = {}
 def drawn(p, d, part, skip=8):
@@ -498,7 +501,7 @@ def see_through():
     """Where one can look through a wide sleeve (its material is one-sided: the back of cloth or lining is not drawn). From each camera, at places where the cloth shows its back: there must be lining, or
     more of the sleeve, or the arm in it; never her clothes, her hair or the air behind. And the cloth seen from outside must be cloth: no lining out on the wrong side of a wall."""
     out = {}; dirs = [Vector((math.sin(math.radians(a)) * math.cos(math.radians(e)), -math.cos(math.radians(a)) * math.cos(math.radians(e)), math.sin(math.radians(e)))) for a, e in CAMS]; visible([])
-    for n, sh in TUBES.items():
+    for n, sh in [q for q in TUBES.items() if judged(q[0])]:
         o = bpy.data.objects[n]; m = sh['cloth']; V = np.array(posed(o)[0])[:m]
         if n not in CLOTH: CLOTH[n] = C.sleeve.Cloth(np.array([v.co for v in o.data.vertices])[:m], [list(f) for f in sh['quads']], np.array(sh['pins'], int))
         K = CLOTH[n]; fc = V[K.F].mean(1); fn = C.sleeve.nrm(np.cross(V[K.F[:, 2]] - V[K.F[:, 0]], V[K.F[:, 3]] - V[K.F[:, 1]])); deep = K.along[K.F].min(1); pit = C.sleeve.DEEP * np.percentile(K.along, 98); bad = []
@@ -526,9 +529,10 @@ def run():
     for n, E in EDGES.items():
         V, _, _ = posed(bpy.data.objects[n]); REST[n] = np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1) if len(E) else np.zeros(0)
     # MQ_LIGHT: a candidate of vary.py differs in an arm: what the robe and the skirt cover is as it was, only sleeves, hands and flicker are looked at
-    LIGHT = bool(os.environ.get('MQ_LIGHT')); cov = {} if LIGHT else coverage(); LIGHT or hidden_at_rest(); in_sleeve(); hidden_edges(); lining_edges(); base = arm_verts(); deep_in(True); report = []; gates = {}; LAST = {}
+    REST_ = not (LIGHT or ONLY); cov = coverage() if REST_ else {}; REST_ and hidden_at_rest(); in_sleeve(); hidden_edges(); lining_edges(); base = {} if ONLY else arm_verts(); deep_in(True); report = []; gates = {}; LAST = {}; SL = {n: sh for n, sh in SHEETS.items() if judged(n)}
+    if WITH: fall.put(arm, WS, WANT[0], WITH)
     def half(f, fn, *a):
-        if not LIGHT or f % 2 or fn not in LAST: LAST[fn] = fn(*a)      # every other frame will do for a candidate
+        if f % (3 if DRAFT else 2 if LIGHT else 1) == 1 % (3 if DRAFT else 2 if LIGHT else 1) or fn not in LAST: LAST[fn] = fn(*a)      # every other frame will do for a candidate, every third for a draft
         return LAST[fn]
     for name, J in AJ.items():
         if WANT and name not in WANT: continue
@@ -537,37 +541,41 @@ def run():
         for f in range(1, n + 1):
             sc.frame_set(f); bpy.context.view_layer.update(); pts = []
             if f == 1: sc.frame_set(2); sc.frame_set(1); bpy.context.view_layer.update()   # a fresh action evaluates late once
-            for part, bad in list(exposed(cov).items()) + list(crossings(cov).items()):
+            for part, bad in list(half(f, exposed, cov).items()) + list(half(f, crossings, cov).items()) if cov else []:
                 per.setdefault(('covered', part), []).append(f)
-            for g in GARMENT + SHOES:
+            for g in [g for g in GARMENT + SHOES if judged(g.name)]:
                 z = posed(g)[0][:, 2]; below = z < -.006
                 if below.sum() >= 3: per.setdefault(('floor', g.name), []).append((f, float(-z.min()))); pts += list(posed(g)[0][below])
-            for part, bad in half(f, out_of_sleeve).items(): per.setdefault(('sleeve', part), []).append((f, len(bad))); pts += list(bad)
+            for part, bad in half(f, out_of_sleeve).items() if LOOSE else []: per.setdefault(('sleeve', part), []).append((f, len(bad))); pts += list(bad)
             for part, (sh_, dp, bad) in half(f, deep_in).items():
                 if sh_ > .03 or dp > .02: per.setdefault(('through', part), []).append((f, sh_, dp)); pts += list(bad)
-            for part, bad in half(f, see_through).items(): per.setdefault(('lining', part), []).append((f, len(bad))); pts += list(bad)
-            for part, a_ in hanging().items():
+            for part, bad in half(f, see_through).items() if SL else []: per.setdefault(('lining', part), []).append((f, len(bad))); pts += list(bad)
+            for part, a_ in [q for q in hanging().items() if judged(q[0])]:
                 if a_ > max(105, rest_lean(part) + 60): per.setdefault(('hang', part), []).append((f, a_))
-            for (a, part), (ar, bad) in seen_now().items(): per.setdefault(('seen', f'{part} from {a} deg'), []).append((f, ar)); pts += bad
-            for part, (bad, pen) in half(f, inside, base).items():
+            for (a, part), (ar, bad) in half(f, seen_now).items(): per.setdefault(('seen', f'{part} from {a} deg'), []).append((f, ar)); pts += bad
+            for part, (bad, pen) in half(f, inside, base).items() if not ONLY else []:
                 per.setdefault(('inside', part), []).append((f, pen)); pts += list(bad)
             st = stretch()
             for part, r in st.items():
                 sk_ = cls.get(part) == 'skirt'; lim = (3.1 if part in (info.get('sheets') or {}) else 2.6) if not sk_ else 4.2 if posed(bpy.data.objects[part])[0][:, 2].min() < .02 else 3.2      # a skirt parts over the legs, and spreads where it lies on the floor
                 if r > lim: per.setdefault(('stretch', part), []).append((f, r))   # a skirt on columns: 3.2
-            for h_, (cut, at_, bad) in prop.cuts(sys.modules['__main__']).items():
+            for h_, (cut, at_, bad) in prop.cuts(sys.modules['__main__']).items() if not ONLY else []:
                 if cut > .018: per.setdefault(('held', h_, at_), []).append((f, cut)); pts += bad
-            for h_, m_ in prop.grasp(sys.modules['__main__']).items(): per.setdefault(('grasp', h_, m_), []).append(f)
+            for h_, m_ in prop.grasp(sys.modules['__main__']).items() if not ONLY else []: per.setdefault(('grasp', h_, m_), []).append(f)
             FL.look()
-            tips.append([[list(Vector(posed(bpy.data.objects[n_])[0][i_]) - P['upperChest'].head) for i_ in sh['watch']] + [list(P[sh['side'] + 'LowerArm'].tail - P['upperChest'].head)] for n_, sh in (info.get('sheets') or {}).items()])
+            if not ONLY: FL.snap()
+            tips.append([[list(Vector(posed(bpy.data.objects[n_])[0][i_]) - P['upperChest'].head) for i_ in sh['watch']] + [list(P[sh['side'] + 'LowerArm'].tail - P['upperChest'].head)] for n_, sh in SL.items()])
             worst.append((len(pts), f, pts))
             c = Vector(D[f - 1]['root']); c = Vector((c.x, c.y, .5))
         if tips and tips[0]:                                               # cloth moves smoothly: no point of a sleeve changes its pace in one frame by far more than it usually does or the arm just did, the loop's seam included
             X = np.array(tips + (tips[:2] if J['loop'] else [])) * 1000; ac = np.linalg.norm(np.diff(X, 2, axis=0), axis=3); hand = ac[..., -1:]; hand = np.max([np.roll(hand, j, 0) for j in (-1, 0, 1, 2)], 0); ac = ac[..., :-1]; ty = np.median(ac, 0) + 1.
-            for q_, p_ in enumerate(info['sheets']):
+            for q_, p_ in enumerate(SL):
                 over = np.where((ac[:, q_] > 22) & (ac[:, q_] > 2.2 * hand[:, q_]) & (ac[:, q_] > 5 * ty[q_]), ac[:, q_], 0); i, k = np.unravel_index(int(over.argmax()), over.shape)
                 if over[i, k] > 0: faults.append(('pops', f'{name}: {p_} jerks between frames {i + 1} and {(i + 2) % n + 1} ({over[i, k]:.0f} mm a frame faster; usually {ty[q_, k]:.0f})', [i + 1]))
-            notes.append('sleeves change pace by at most ' + ', '.join(f'{ac[:, q_].max():.0f} mm a frame ({p_}; the hand {hand[:, q_].max():.0f})' for q_, p_ in enumerate(info['sheets'])))
+            notes.append('sleeves change pace by at most ' + ', '.join(f'{ac[:, q_].max():.0f} mm a frame ({p_}; the hand {hand[:, q_].max():.0f})' for q_, p_ in enumerate(SL)))
+        if ONLY:                                                         # a take with a fault is taken again whatever flashes up in it
+            if any(ONLY in f[1] for f in faults) or any(len(v) > dict(lining=2, hang=10).get(k[0], 0) for k, v in per.items()): FL.views = {}
+            for f in range(1, n + 1) if FL.views else []: sc.frame_set(f); bpy.context.view_layer.update(); FL.snap()
         ff, fn, moments = FL.judge(J['loop'], [m['frame'] - 1 for m in J.get('marks', []) if m['name'] == 'hit']); faults += [('flicker', f'{name}: {t}', fr) for t, fr in ff]; notes += fn
         for (k, h_, x_), fr in [(k, v) for k, v in per.items() if len(k) == 3]:
             del per[(k, h_, x_)]
@@ -583,19 +591,24 @@ def run():
             if k == 'hang' and len(fr) > 10: faults.append(('hang', f'{name}: {part} does not hang, frames {fr[0][0]}-{fr[-1][0]} ({len(fr)} frames), up to {max(x[1] for x in fr):.0f} deg off straight down', [x[0] for x in fr]))
             if k == 'inside': faults.append(('inside', f'{name}: {part} goes into the body or head, frames {fr[0][0]}-{fr[-1][0]}, up to {max(p for _, p in fr) * 1000:.0f} mm', [x for x, _ in fr]))
             if k == 'stretch': faults.append(('stretch', f'{name}: {part} stretches {max(r for _, r in fr):.1f}x, frames {fr[0][0]}-{fr[-1][0]}', [x for x, _ in fr]))
-        gates[name] = {k: sum(1 for f in faults if f[0] == k) == 0 for k in ('seen', 'covered', 'sleeve', 'lining', 'through', 'hang', 'inside', 'feet', 'floor', 'pops', 'flicker', 'stretch') + (('held',) if J.get('held') else ())}
-        report += [f'## {name} ({J["frames"]} frames{", loop" if J["loop"] else ""})', ''] + [f'- FAIL {k}: {m}' for k, m, _ in faults] + [f'- note: {m}' for m in notes] + ['']
+        if ONLY: faults = [f for f in faults if ONLY in f[1]]
+        json.dump(faults, open(f'{OUT}/anim/{TO or name}.faults.json', 'w'), default=int)
+        if ONLY: return
+        no = ('sleeve', 'lining', 'through', 'hang') if DRAFT and SHEETS else ()
+        gates[name] = {k: sum(1 for f in faults if f[0] == k) == 0 for k in ('seen', 'covered', 'sleeve', 'lining', 'through', 'hang', 'inside', 'feet', 'floor', 'pops', 'flicker', 'stretch') + (('held',) if J.get('held') else ()) if k not in no}
+        report += [f'## {name} ({J["frames"]} frames{", loop" if J["loop"] else ""}{": a DRAFT, no sleeve was laid or judged" if no else ": a draft" if DRAFT else ""})', ''] + [f'- FAIL {k}: {m}' for k, m, _ in faults] + [f'- note: {m}' for m in notes] + ['']
         worst.sort(key=lambda w: -w[0]); shots_w = []
         for k, (cnt, f, pts) in enumerate(worst[:3]):
-            if cnt == 0: break
+            if cnt == 0 or DRAFT or LIGHT: break
             sc.frame_set(f); bpy.context.view_layer.update(); c = Vector(np.mean(pts, 0)); mk = marker_set(pts)
             for v in ([35, 8], [-35, 8], [90, 0]):
                 pth = f'{OUT}/anim/w_{name}_{f:04d}_{v[0]}.png'; render(pth, v, 520, c, .32); shots_w.append(pth)
             for o in mk: bpy.data.objects.remove(o)
-        if shots_w: shots.sheet(f'{OUT}/look_worst_{name}.jpg', shots_w, cols=3, size='420x420', bg='#454f5c'); [os.remove(p) for p in shots_w]
-        if not LIGHT: FL.sheet(name, moments); FL.tracks(name)
-        print(f'CHECKED {name}: ' + ', '.join(f'{k} {"ok" if v else "FAIL"}' for k, v in gates[name].items()))
-    n_ = '+'.join(gates); open(f'{OUT}/anim/{n_}.md', 'w').write('\n'.join(report) + '\n'); json.dump(gates, open(f'{OUT}/anim/{n_}.gates.json', 'w'), indent=1)
+        if shots_w and not DRAFT: shots.sheet(f'{OUT}/look_worst_{name}.jpg', shots_w, cols=3, size='420x420', bg='#454f5c'); [os.remove(p) for p in shots_w]
+        if FLAT: FL.sheet(name, moments); FL.tracks(name)
+        print(f'CHECKED {name}: ' + ', '.join(f'{k} {"ok" if v else "FAIL"}' for k, v in gates[name].items()) + (f'. A draft: its sleeves are not laid yet ({", ".join(no)} not judged), nor is what flashes up in a picture' if no else ''))
+    n_ = '+'.join(gates); open(f'{OUT}/anim/{n_}.md', 'w').write('\n'.join(report) + '\n')
+    if not DRAFT: json.dump(gates, open(f'{OUT}/anim/{n_}.gates.json', 'w'), indent=1)      # a draft has no gates to show: nobody shall take it for a clip that passed
 
 def trail(name, n, D):
     """Onion skin of eight frames under the paths of head, hands, hips and toes (a dot every frame: spacing)."""

@@ -8,8 +8,8 @@ Best start is a **film of her**, read back onto her bones; then a library clip, 
 ```sh
 ./mq.sh film-make wave "She sees a friend, her face lights up, she lifts one hand beside her head, palm to the viewer, and waves three times, the other hand resting at her belt"
         # one action, with its reason; which hand; what the other does; the face. No MQ_VIDEO: it says how to make the film yourself, then ./mq.sh film wave FILE. -> out/look_film_wave.jpg, clips/wave.py (skip this if clips/wave.py and out/film/wave.mp4 are there)
-./mq.sh anim wave --draft; ./mq.sh hand wave wave R; ./mq.sh hand wave wave L; ./mq.sh beside wave wave face          # 1. look at the beats
-./mq.sh vary wave                     # 2. what is usually wrong, measured against the film and tried: one sheet, a table, the best of each side put together. 10 to 40 minutes: run it in the background and look at nothing else meanwhile
+./mq.sh anim wave --draft; ./mq.sh hand wave wave R; ./mq.sh hand wave wave L; ./mq.sh beside wave wave face          # 1. mend what FAILs, look at the beats
+./mq.sh vary wave                     # 2. what is usually wrong, measured against the film and tried: one sheet, a table, the best of each side put together. About 10 minutes, in the background
 ./mq.sh vary wave --take best         #    or --take L=soft+crook_a*1.6 R=path, whatever the SHEET says
 ./mq.sh anim wave                     # 3. once in full, with every check and picture
 ./mq.sh watch wave                    # 4. once all through; then done
@@ -17,7 +17,7 @@ Best start is a **film of her**, read back onto her bones; then a library clip, 
 **1. Look at the beats** (each pose she rests in, the fastest moment on the way, each landing) and write one line for each into `NOTES.md`: shape of each hand, which way the palm faces, what it touches, face; film against clip. The film can be wrong (six fingers, a melting hand): then do what it means.
 Set right by hand only what `vary` cannot know, a line each: the **shape** of a hand `moves.shape(c, 15, 70, 'R', 'fist')` (fist point v pinch thumbup flat open unfurl cup soft; holding: grip penhold pinch_ball palm_ball), the palm `moves.facing(c, 'R', [(15, (0, 1, 0)), (70, (0, 1, 0))])` (the back of the hand looks back, so the palm to the viewer), a **touch** (the line `eye` prints), the face `c.key(f, {'face.laugh': .8})` on top of the film's. Body, head, feet, timing are the film's: do not re-key them.
 
-**2. Candidates, not tries.** Never bake one idea after the other: every idea about an arm, a hand, a cuff is a function in `vary/CLIP.py`, and eight are baked and drawn side by side in one go. The first call writes that file for you from what the clip shows; read the sheet, add what you see is missing, call it again (what is baked already is not baked twice).
+**2. Candidates, not tries.** Never bake one idea after the other: an idea about an arm, hand or cuff is a function in `vary/CLIP.py`, and eight are baked side by side: as drafts, the best three of each side with cloth. The first call writes that file for you from what the clip shows; read the sheet, add what you see is missing, call it again (what is baked already is not baked twice).
 ```python
 def soft(c, s, k=1.):                                   # s: 'L' or 'R', it is called for both; k: how much, so that it can be made stronger and weaker by itself; only='L': one side
     moves.offset(c, s, [(20, dict(elbow=9 * k)), (30, dict(elbow=9 * k)), (40, dict(elbow=0))])
@@ -39,9 +39,9 @@ Every call re-reads your whole context: one look per question, one sheet per loo
 
 | Command | What |
 |---|---|
-| `./mq.sh vary CLIP [FILE] [NAMES] [--draft] [--at L:20,50 R:18] [--view side] [--rounds 1]` | above. NAMES: only these, and sums: `tuck*1.4+cuff soft+cuff`. `--draft`: no cloth, no checks, for hands and fingers. -> `out/look_vary_CLIP.jpg` |
-| `./mq.sh anim CLIP --draft` | 1 to 3 minutes: body, hands, face and hair, wide sleeves stiff, no checks. Look with `beside`, `hand`, `eye` |
-| `./mq.sh anim CLIP [--fast]` | with its cloth and every check: FAIL lines with frames. A sleeve with a fault is taken again by itself, up to five times. Without `--fast` the pictures too: `out/look_anim_CLIP.jpg`, `look_trail_CLIP.jpg` (paths), `look_worst_CLIP.jpg`, `out/anim/CLIP.mp4`, `CLIP_close.mp4` |
+| `./mq.sh vary CLIP [FILE] [NAMES] [--draft] [--at L:20,50 R:18] [--view side] [--rounds 1]` | above. NAMES: only these, and sums: `tuck*1.4+cuff soft+cuff`. `--draft`: no cloth at all, for hands and fingers. -> `out/look_vary_CLIP.jpg` |
+| `./mq.sh anim CLIP --draft` | a minute: body, hands, face, hair, wide sleeves stiff, and **every fault of the motion** (jumps, twitches, hands inside her, feet), not the sleeves'. `beside`, `hand`, `eye` |
+| `./mq.sh anim CLIP [--fast]` | with its cloth and every check: FAIL lines with frames. A motion with a fault gets no cloth (or `--anyway`). A bad sleeve is taken again by itself, up to five times. Without `--fast` the pictures too: `out/look_anim_CLIP.jpg`, `look_trail_CLIP.jpg` (paths), `look_worst_CLIP.jpg`, `out/anim/CLIP.mp4`, `CLIP_close.mp4` |
 | (both) | `out/look_flicker_CLIP.jpg`: the moments where something changes most from one frame to the next (red: a fault). **Look at it every time**: on no other sheet. `out/look_time_CLIP.jpg`: time as a picture; what snaps is a step |
 | `./mq.sh hand CLIP FILM L [arm] [FRAMES]` | one hand followed through the clip under the film's, and on its own from four sides; in words where wrist or fingers go too far, how far it is from the film. FRAMES: `12`, `20,24,28` or `20-60` |
 | `./mq.sh beside CLIP FILM [body \| face \| handL \| handR] [FRAMES]` | the film above, your clip below, through the film's cameras, large |
@@ -138,8 +138,8 @@ in an idle; hands reach the crown and cross on the chest, and go round the bust,
   stretch with root up, legs straight, arms up, head up.
 - **Exaggeration [chibi]** is for emotes, jumps and reactions, not for rest and walking: there head turns and tilts 1.5-2x what a person does, hands open wide or curl tight. Feet lift clearly off the ground.
 - **Walks.** `walk` is the everyday one, `march` big and proud.
-- **Wide sleeves are cloth** (simulated when a clip is baked: weight, air, the arm inside, her clothes beside them) and baked onto bones. Key the arm and the hand, never the sleeve. A sleeve a check finds
-  fault with is taken again by itself, up to five times (`out/anim/CLIP.takes.json`). If it still fails, the arm asks too much of it: give it room (a few degrees more `out`), or a frame or two more for
+- **Wide sleeves are cloth** (simulated when a clip is baked: weight, air, the arm inside, her clothes beside them) and baked onto bones. Key the arm and the hand, never the sleeve. If five takes
+  of it fail, the arm asks too much of it: give it room (a few degrees more `out`), or a frame or two more for
   the move. **Soft parts** (bust, seat, thighs, belly) swing by themselves when `RIG = dict(soft=dict(bust=1., seat=.7, thigh=.6))` says so (then `./mq.sh rig`); less in one clip: `c.spring('soft', bust=.4)`. Do not key them. Other cloth: `RIG = dict(cloth=dict(grav=9.8, air=14, drag=1.6))`, then `./mq.sh rig`.
 - **The arms.** They hang as close as her clothes let them (`BODY['hang']`); arms held off the body all the time read as a doll. A hand that
   rests must rest ON something (`moves.fold`, `hand_ik` to a bone), never hover; in an idle the arms are at rest and head, eyes and breath do the acting. [chibi] They are short: a hand reaches her cheek only with the elbow out and up.

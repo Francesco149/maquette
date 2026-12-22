@@ -15,7 +15,6 @@ import bpy
 from mathutils import Vector
 
 VIEWS = {'q': (35, 8), 'f': (0, 5), 's': (90, 0), 'r': (-60, 8)}; RES = 440; WIDE = 1.15          # 383 pixels a body height
-if os.environ.get('MQ_LIGHT'): VIEWS = {}      # a candidate (vary.py): how cloth moves is still judged from its points; what flashes up in a picture the full check says
 SNAP = dict(sleeve=9., hair=15., skirt=15.); OWN = .25; TONE = 24.; TWITCH = dict(body=3., loose=3.5); NEAR = 6; SMALL = 26; GAP = .02                           # mm a frame, each frame, and on top this share of the carrier's own; degrees; pixels: how far off counts as the same place, the smallest patch that counts; body heights: further behind what is round it, it is seen through a gap
 
 def axes(v):
@@ -24,10 +23,10 @@ def axes(v):
 class Flicker:
     """K: anim_check's namespace (use, posed, cls, info, P, arm, shots, sc ...)."""
     def __init__(s, K):
-        s.K = K; s.loose = [o for o in K.meshes if K.cls.get(o.name) in ('sleeve', 'hair', 'skirt') and len(o.data.vertices) > 20]; sheets = K.info.get('sheets') or {}
+        s.K = K; s.views = VIEWS if K.FLAT else {}; s.loose = [o for o in K.meshes if K.cls.get(o.name) in ('sleeve', 'hair', 'skirt') and len(o.data.vertices) > 20 and K.judged(o.name)]; sheets = K.info.get('sheets') or {}
         s.by = {o.name: ((sheets[o.name]['side'] + 'LowerArm') if o.name in sheets else ('left' if np.mean([v.co.x for v in o.data.vertices]) > 0 else 'right') + 'LowerArm' if K.cls[o.name] == 'sleeve' else 'head' if K.cls[o.name] == 'hair' else 'hips') for o in s.loose}
         s.nv = {o.name: sheets[o.name]['cloth'] if o.name in sheets else len(o.data.vertices) for o in s.loose}; s.V = {o.name: [] for o in s.loose}; s.J = {}; s.tree = {}; s.M3 = []; s.Hm = []; s.body = [b.name for b in K.arm.data.bones if not b.name.startswith(('sleeve', 'hair', 'skirt')) and not b.name.endswith('Soft')]; s.big = max(1., sum(K.C.REST['llenL']) / .305)      # long limbs: the same turn carries their ends further, and what counts as sudden grows with them (measured on a chibi, leg .305)
-        s.Q = {o.name: [] for o in s.loose}; s.X = {o.name: np.array([v.co for v in o.data.vertices])[:s.nv[o.name]] for o in s.loose}; s.chain = {n: ([b for b in ('chest',) if b in K.P] + [c.replace('LowerArm', 'UpperArm'), c] if 'Arm' in c else [c]) for n, c in s.by.items()}; s.ri = {b: np.array(K.arm.data.bones[b].matrix_local.inverted()) for L in s.chain.values() for b in L}; s.N = {o.name: [] for o in s.loose}; s.C = {b: [] for b in ('hips', 'head', 'leftLowerArm', 'rightLowerArm', 'leftLowerLeg', 'rightLowerLeg')}; s.paint(sheets); s.M = {v: [] for v in VIEWS}
+        s.Q = {o.name: [] for o in s.loose}; s.X = {o.name: np.array([v.co for v in o.data.vertices])[:s.nv[o.name]] for o in s.loose}; s.chain = {n: ([b for b in ('chest',) if b in K.P] + [c.replace('LowerArm', 'UpperArm'), c] if 'Arm' in c else [c]) for n, c in s.by.items()}; s.ri = {b: np.array(K.arm.data.bones[b].matrix_local.inverted()) for L in s.chain.values() for b in L}; s.N = {o.name: [] for o in s.loose}; s.C = {b: [] for b in ('hips', 'head', 'leftLowerArm', 'rightLowerArm', 'leftLowerLeg', 'rightLowerLeg')}; s.views and s.paint(sheets); s.M = {v: [] for v in s.views}
 
     # ---- the flat pictures: one colour a thing, cloth and lining apart, the face all one skin
     def paint(s, sheets):
@@ -45,24 +44,29 @@ class Flicker:
             for p in o.data.polygons: i = next(i for i, f in ids if f is None or f(p)); col[p.loop_start:p.loop_start + p.loop_total, :3] = lin(s.pal[i])
             at.data.foreach_set('color', col.ravel()); o.data.color_attributes.active_color = at; o.data.color_attributes.render_color_index = list(o.data.color_attributes).index(at) if hasattr(o.data.color_attributes, 'render_color_index') else 0
 
-    def shot(s, v, c):
-        K = s.K; sc = K.sc; K.shots.camera(v, RES, [c[0], c[1], c[2], WIDE]); f = f'{bpy.app.tempdir or "/tmp/"}mqflick_{os.getpid()}.png'; sc.render.filepath = f; bpy.ops.render.render(write_still=True); im = bpy.data.images.load(f); a = np.empty(RES * RES * 4, np.float32); im.pixels.foreach_get(a); bpy.data.images.remove(im); a = a.reshape(RES, RES, 4)
+    def flat(s, f):
+        im = bpy.data.images.load(f); a = np.empty(RES * RES * 4, np.float32); im.pixels.foreach_get(a); bpy.data.images.remove(im); a = a.reshape(RES, RES, 4)
         g = np.round(a[..., :3] * (s.k - 1)).astype(int); lut = np.zeros((s.k,) * 3, np.uint8)
         for t, i in s.code.items(): lut[t] = i
         return np.where(a[..., 3] > .5, lut[g[..., 0], g[..., 1], g[..., 2]], 0).astype(np.uint8)
 
     def look(s):
-        """This frame: where everything is, and the flat pictures."""
+        """This frame: where everything is."""
         K = s.K
         for o in s.loose: V, N, _ = K.posed(o); m = s.nv[o.name]; s.V[o.name].append(V[:m].copy()); s.N[o.name].append(np.array(N[:m], float)); Ts = [np.array(K.P[b].matrix) @ s.ri[b] for b in s.chain[o.name]]; s.Q[o.name].append(np.array([s.X[o.name] @ T[:3, :3].T + T[:3, 3] for T in Ts]))      # and where it would be, were it stiff on each bone that carries it (trunk, upper arm, forearm)
         for b in s.C: s.C[b].append(np.array(K.P[b].tail if b != 'hips' else K.P[b].head))
         for nm in s.by:
             for j in s.joints(nm): L = s.J.setdefault(j, []); L.append(np.array(getattr(K.P[j[0]], j[1]))) if len(L) < len(s.C['hips']) else None
         h = np.linalg.inv(np.array(K.P['hips'].matrix)); s.Hm.append(h); s.M3.append(np.array([[(h @ np.array([*q, 1.]))[:3] for q in (K.P[b].head, K.P[b].tail)] for b in s.body]).reshape(-1, 3))      # every bone's two ends as seen from the hips
-        sc = K.sc; sh = sc.display.shading; g = bpy.data.objects.get('mq_ground'); keep = (sh.light, sh.color_type, sc.display.render_aa, sc.render.film_transparent, g.hide_render if g else True, sh.show_backface_culling); sh.light, sh.color_type, sc.display.render_aa, sc.render.film_transparent = 'FLAT', 'VERTEX', 'OFF', True
+
+    def snap(s):
+        """And its flat pictures."""
+        if not s.views: return
+        K = s.K; sc = K.sc; sh = sc.display.shading; g = bpy.data.objects.get('mq_ground'); keep = (sh.light, sh.color_type, sc.display.render_aa, sc.render.film_transparent, g.hide_render if g else True, sh.show_backface_culling); sh.light, sh.color_type, sc.display.render_aa, sc.render.film_transparent = 'FLAT', 'VERTEX', 'OFF', True
         if g: g.hide_render = True
-        c = s.C['hips'][-1] + (0, 0, .12)
-        for k, v in VIEWS.items(): s.M[k].append(s.shot(v, c))
+        c = s.C['hips'][len(next(iter(s.M.values())))] + (0, 0, .12)
+        F = {f'{bpy.app.tempdir or "/tmp/"}mqflick_{os.getpid()}_{k}.png': (v, [c[0], c[1], c[2], WIDE]) for k, v in s.views.items()}
+        K.shots.many(F, RES); [s.M[k].append(s.flat(f)) for k, f in zip(s.views, F)]
         sh.light, sh.color_type, sc.display.render_aa, sc.render.film_transparent, gh, sh.show_backface_culling = keep
         if g: g.hide_render = gh
 
@@ -125,7 +129,7 @@ class Flicker:
             if len(bad): faults.append((f'{nm} twitches, {say(bad)}, worst at {f + 1}: {p[f]:.1f} where a professional clip stays under {TWITCH["loose"]:.1f}', [int(x) + 1 for x in bad]))
         from scipy.ndimage import maximum_filter, label, binary_opening
         got = {}
-        for k, v in VIEWS.items():
+        for k, v in s.views.items():
             R, U, D = axes(v); px = RES / WIDE; M = np.array(s.M[k]); go = {}
             for c in range(len(s.who)):
                 nm = s.who[c]; b = s.by.get(nm.replace(' lining', ''), 'head' if nm in ('skin', 'hair') else 'hips'); bs = list(C) if nm in ('skin', 'the air') or s.K.cls.get(nm) in ('shoe', 'cloth', 'skin') else [b]; go[c] = [np.stack([C[b] @ R, C[b] @ U], 1) * px for b in bs]      # where its carrier is in the picture (which follows the hips); skin, small things and what shows between them may go with any limb
@@ -141,7 +145,10 @@ class Flicker:
                     g0 %= n; g1 %= n; new = (M[f] != M[g0]) & (M[f] != M[g1])
                     if new.sum() < SMALL: continue
                     for c in np.unique(M[f][new]):
-                        m = new & (M[f] == c); m = binary_opening(m, np.ones((5, 5) if c == 0 else (3, 3), bool))      # a slit of air or a thread's width is no patch
+                        if not s.K.judged(s.who[c].replace(' lining', '')): continue
+                        m = new & (M[f] == c)
+                        if m.sum() < SMALL: continue
+                        ys, xs = np.nonzero(m); y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1; m[y0:y1, x0:x1] = binary_opening(np.pad(m[y0:y1, x0:x1], 3), np.ones((5, 5) if c == 0 else (3, 3), bool))[3:-3, 3:-3]      # a slit of air or a thread's width is no patch. (Only where there is any: over the whole picture this took half of all the checks' time)
                         if m.sum() < SMALL: continue
                         ys, xs = np.nonzero(m); box = (ys.min(), ys.max() + 1, xs.min(), xs.max() + 1); q = m[box[0]:box[1], box[2]:box[3]].copy(); q &= ~near(c, f, g0, box)
                         if q.sum() >= SMALL: q &= ~near(c, f, g1, box)
