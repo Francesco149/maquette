@@ -121,7 +121,7 @@ def unmeasured(ws, T, G, gate):
     for f in F: f['times'] = f['area'] / (G['stain'] * (fine if f['part'] in ('face', 'mouth_lips') else 1))
     F = sorted([f for f in F if f['times'] > 1], key=lambda f: -f['times']); say = '; '.join(f"{f['part']} at {f['at']} {f['rgb']}" for f in F[:4])
     gate('paint', 'bare skin with ink or a stain where no drawing looks', len(F), '0', not F, say + '. Red in look_face.jpg and look_turn.jpg. The outline is the renderer\'s, never painted into skin; a cast shadow is one step down from the skin\'s tone. A mark you mean: meant()')
-    R = unseen.robbed(ws, S, B.get('twice')); R = [r for r in R if r[0] > G['robbed']]; gate('paint', 'one texel wanted in two colours by two places in sight', len(R), '0', not R, '; '.join(f"{t['part']}: {t['at'][0]} wants {t['rgb'][0]}, {t['at'][1]} {t['rgb'][1]}, the later one wins" for _, t in R[:4]) + '. Unwrap them apart (`cut`), or paint both alike')
+    R = unseen.robbed(ws, S, B.get('twice')); R = [r for r in R if r[0] > G['robbed'] and unseen.bare(r[1]['part'])]; gate('paint', 'bare skin: one texel wanted in two colours by two places in sight', len(R), '0', not R, '; '.join(f"{t['part']}: {t['at'][0]} wants {t['rgb'][0]}, {t['at'][1]} {t['rgb'][1]}, the later one wins" for _, t in R[:4]) + '. Unwrap them apart (`cut`), or paint both alike')
     return S, np.concatenate([f['pts'] for f in F]) if F else none
 
 def expr(ws, C, G, gate, I):

@@ -10,6 +10,7 @@ SKIN = ('face', 'mouth_lips', 'body', 'hand.*'); MEASURED = {'front': (0, 0), 's
 EDGE = .6                                                             # facing a camera less than this, a stroke is drawn out over the surface
 ROUND = [(i * 30, 0) for i in range(12)] + [(35, 35), (-35, -20), (30, -28), (-30, -28)]
 
+bare = lambda name: any(fnmatch.fnmatch(name, n) for n in SKIN)      # on cloth a fold line that shows on both sides is a remark (build says NOTE), on skin it is a stain
 def axes(az, el): a, e = np.radians([az, el]); r = np.array([np.cos(a), np.sin(a), 0]); d = np.array([np.sin(a) * np.cos(e), -np.cos(a) * np.cos(e), np.sin(e)]); return r, np.cross(d, r), d
 class Cloud:
     def __init__(s, ws, step):
@@ -36,7 +37,7 @@ def faults(ws, T, lab, rgba, face='face', meant=(), step=None):
     h = np.unique(np.round(L[q] / 4), axis=0, return_inverse=True)[1].ravel(); base = np.median(L[q][h == np.bincount(h).argmax()], 0); near = np.linalg.norm(L - base, axis=1) < 14; tones = []; skin = np.zeros(len(L), bool)
     for p, name in enumerate(S.names):
         q = S.part == p; k = q & (best > .5)
-        if not any(fnmatch.fnmatch(name, n) for n in SKIN) and p != fp or not k.any() or near[k].mean() < .3: continue
+        if not bare(name) and p != fp or not k.any() or near[k].mean() < .3: continue
         skin |= q
         for v, c in see.items():
             R = rgba(f'{ws}/ref/{v}.png', 1024); X = lab(R); r = axes(*MEASURED[v])[0]; k = q & (c > .5); i = np.round(511.5 + S.P[k] @ r * 819.2).astype(int).clip(0, 1023); j = np.round(511.5 - (S.P[k][:, 2] - .5) * 819.2).astype(int).clip(0, 1023); ij = np.unique(j * 1024 + i); tones.append(X.reshape(-1, 3)[ij][flat(R, X).ravel()[ij]])
