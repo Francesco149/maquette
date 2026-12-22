@@ -27,8 +27,15 @@ def trim(i):
     I = np.asarray(i).copy(); r = round(a.contour * N / FR); y, x = np.mgrid[-r:r + 1, -r:r + 1]
     if r: I[..., 3] = np.minimum(I[..., 3], np.where(nd.binary_erosion(I[..., 3] > 127, x * x + y * y <= r * r), 255, 0))
     return Image.fromarray(I)
-whole = dict(front=load(a.front, 'box'), side=load(a.side, 'feet')); F, S, B = trim(whole['front']), trim(whole['side']), trim(load(a.back, 'box')); M = lambda i: np.asarray(i)[..., 3] > 127
+whole = dict(front=load(a.front, 'box'), side=load(a.side, 'feet'), back=load(a.back, 'box')); M = lambda i: np.asarray(i)[..., 3] > 127
 iou = lambda p, q: (p & q).sum() / (p | q).sum()
+# The middle of a picture's outline is not her middle: hair or a tail that reaches further in one view than in the other moves her aside. One body cannot match a front and a back
+# whose middles differ, and 10 thousandths of her height cost a modeller hours: the shift at which the front covers the mirrored back best says by how much they do.
+f, b = M(whole['front'])[::8], M(whole['back'])[::8, ::-1]; R = N // 16; k = max(range(-R, R + 1), key=lambda k: (iou(np.roll(f, k, 1), b), -abs(k))); off = abs(k) * FR / N
+if off > .003:
+    mid = lambda m: abs(np.median([np.ptp(x) / 2 + x[0] for x in map(np.flatnonzero, m) if len(x)]) - m.shape[1] / 2); n = 'front' if mid(f) >= mid(b) else 'back'
+    o = Image.new('RGBA', (N, N)); o.paste(whole[n], (k, 0)); whole[n] = o; print(f'{n}: she stood {off * 1000:.0f} thousandths of her height beside the middle (measured against the other view, mirrored): moved. Look at {n}.png: nose, navel and the gap between the feet belong on the middle line')
+F, S, B = (trim(whole[n]) for n in ('front', 'side', 'back'))
 mb = iou(M(F), M(B)[:, ::-1]); print(f'front against the mirrored back: {mb:.3f} (want 0.90)'); mb < .90 and bad.append('back')
 if not a.asym: s = iou(M(F), M(F)[:, ::-1]); print(f'front against itself mirrored: {s:.3f} (want 0.88: straight pose, level camera)'); s < .88 and bad.append('front')
 wf, ws = M(F).sum(1) > 0, M(S).sum(1) > 0; rows = lambda i: np.array([np.ptp(np.where(r)[0]) if r.any() else 0 for r in M(i)])
