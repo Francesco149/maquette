@@ -17,7 +17,7 @@ def corners(p):
     uv = p.uv; out = []
     span = np.ptp(uv[:, 0]) if len(uv) else 0
     for q in p.f:
-        c = uv[q].copy()
+        c = uv[q].copy(); own = getattr(p, 'cut', {}).get(frozenset(q)); c = np.array([own[i] for i in q]) if own else c
         if hasattr(p, 'wrap'):
             seg, per = p.wrap
             if np.ptp(c[:, 0]) > per / 2 and np.ptp(c[:, 1]) > 1e-9: c[c[:, 0] < per / 2, 0] += per      # an end cap lies on one line of the texture: it stays there
@@ -96,6 +96,7 @@ def main():
         if ex: o['face_mode'] = 'morph' if p.name in ex['morph'] else 'swap' if p.name in ex['swap'] else 'both'
         if ex and o['face_mode'] == 'swap': o.hide_render = True; o.hide_set(True)
         n = sum(len(q) - 2 for q in p.f); tris += n; info['parts'][p.name] = dict(tris=n, mat=p.mat, kind=p.kind, sym=p.sym)
+        if getattr(p, 'hinges', None): info.setdefault('hands', {})[p.name] = {f: [p.v[ids].mean(0).round(5).tolist() for ids in H] for f, H in p.hinges.items()}      # a hand of the kit's says where its knuckles are
         for j, (c, r) in p.joints.items(): info['joints'][j] = dict(part=p.name, at=[round(float(x), 4) for x in c], r=r)
     info['expr'] = ex; info['tris'] = tris; info['face'] = env.get('FACE') and dict(part=env['FACE'].part.name, W=env['FACE'].W, chin=env['FACE'].chin, H=env['FACE'].H, ny=env['FACE'].ny)
     json.dump(info, open(WS + '/out/build.json', 'w'), indent=1)

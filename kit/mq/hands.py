@@ -6,8 +6,11 @@ fingers, twist, its two joints. `rest` is the hand as it was modelled."""
 import math
 import numpy as np
 from mathutils import Quaternion, Vector, Matrix
+from mathutils.bvhtree import BVHTree
+from . import deps                                                       # SciPy
+from scipy import ndimage
 FI = ('Index', 'Middle', 'Ring', 'Little'); SG = ('Proximal', 'Intermediate', 'Distal'); TH = ('Metacarpal', 'Proximal', 'Distal')
-NAMES = ('fist', 'point', 'v', 'pinch', 'flat', 'open', 'cup', 'soft', 'thumbup')
+NAMES = ('fist', 'point', 'v', 'pinch', 'thumbup', 'flat', 'open', 'unfurl', 'cup', 'soft', 'grip', 'penhold', 'pinch_ball', 'palm_ball')
 unit = lambda v: v / max(np.linalg.norm(v), 1e-9)
 
 def swell(fat, bend): u = min(1., max(0., bend / 165.)); return 1 + (fat - 1) * u * u * (3 - 2 * u)
@@ -69,53 +72,127 @@ def down(f, x, step, lo, hi, rounds=60):
                 y = x.copy(); y[i] = min(hi[i], max(lo[i], y[i] + g * step[i])); q = f(y)
                 if q < best - 1e-12: x, best, moved = y, q, True; break
         if not moved: step *= .55
-        if step.max() < .3: break
+        if step.max() < .4: break
     return x
 
-def solve(B, mesh=None):
-    """Every named shape for this hand: {name: 29 angles}."""
-    H = Hand(B, mesh); L = H.L; plane = lambda P: (P - H.w) @ H.pal; R0 = {f: H.rest(f) for f in FI}; full = lambda lean, b: [lean] * 3 + list(np.cumsum(b))
-    def close(bend, tight=1.):
-        """These bends (a joint each), the fingers brought together until neighbours touch; a tip that would go into the palm stops on it."""
-        out = {}
-        for f in FI:
-            b = np.array(bend[f], float)
-            for _ in range(40):
-                P = H.finger(f, full(0, b))
-                if min(plane(P[2]), plane(P[3])) >= H.floor + .8 * H.r[f] or b[1] < 20: break
-                b *= (.99, .975, .955)
-            out[f] = b
-        def cost(x):
-            P = [H.finger(f, full(x[i], out[f])) for i, f in enumerate(FI)]; c = 0.
-            for i in range(3):
-                for k in (1, 2, 3): d = (P[i][k] - P[i + 1][k]) @ H.a / (H.r[FI[i]] + H.r[FI[i + 1]]) - .97; c += (d * d if d > 0 else 6 * d * d) * (1. if k < 3 else .5)      # side by side, in their order
-            return c * tight + 3e-5 * float(x @ x) + 6e-5 * x[1] ** 2
-        x = down(cost, [0.] * 4, [8] * 4, [-30] * 4, [30] * 4); return {f: full(float(x[i]), out[f]) for i, f in enumerate(FI)}
-    def outer(P, k): u = unit(P[k + 1] - P[k]); n = P[k:k + 2].mean(0) - P.mean(0); n = n - u * (n @ u) - H.a * (n @ H.a); return unit(n)      # the outside of a bent finger at bone k
-    over = lambda F, f, k, t, out=1.: (lambda P: P[k] + (P[k + 1] - P[k]) * t + outer(P, k) * (H.r[f] + H.r['Thumb']) * out)(H.finger(f, F[f]))
-    def lay(F, aim, start=(40, 10, 0, 20, 20), reach=1.):
-        """The thumb, its pad on `aim` (a point), going through no finger and not into the palm."""
-        Q = {f: H.finger(f, F[f]) for f in FI}; rt = H.r['Thumb']
-        def cost(x):
-            P = H.thumb(x); c = reach * (np.linalg.norm(P[3] - aim) / L) ** 2 * 40
-            for f in FI:
-                for k in (0, 1, 2):
-                    for q in (1, 2): d = seg(P[q], P[q + 1], Q[f][k], Q[f][k + 1]) / (rt + H.r[f]) - .95; c += 14 * d * d if d < 0 else 0.
-            for q in (1, 2, 3): d = (plane(P[q]) - H.floor - .5 * rt) / L; c += 60 * d * d if d < 0 and (P[q] - H.w) @ H.a < .45 * L else 0.
-            return c + 1.2e-5 * (x[0] ** 2 * .4 + x[1] ** 2 * .5 + x[2] ** 2 + (x[3] - 18) ** 2 + (x[4] - 22) ** 2)
-        lo, hi = (-25, -45, -60, -12, -8), (110, 60, 60, 65, 80); best = min((down(cost, s_, [16, 12, 14, 12, 12], lo, hi) for s_ in (start, (70, 0, 20, 30, 30), (30, 25, -20, 10, 30), (60, -25, 0, 40, 20), (85, 10, 0, 10, 45))), key=cost); return [float(v) for v in best]
-    fist = {f: (82, 96, 60) for f in FI}; S = {'rest': dict(R0, Thumb=[0.] * 5)}; straight = lambda lean: full(lean, (2, 4, 3))
-    F = close(fist); S['fist'] = dict(F, Thumb=lay(F, over(F, 'Index', 1, .9) * .5 + over(F, 'Middle', 1, .5) * .5))
-    G = dict(F, Index=straight(2)); S['point'] = dict(G, Thumb=lay(G, over(G, 'Middle', 1, .5)))
-    G = dict(F, Index=straight(13), Middle=straight(-11)); S['v'] = dict(G, Thumb=lay(G, over(G, 'Ring', 1, .4)))
-    S['thumbup'] = dict(F, Thumb=lay(F, H.j['Thumb'][0] + unit(H.a + H.m * .3 + H.pal * .1) * np.linalg.norm(H.j['Thumb'][3] - H.j['Thumb'][0]), start=(0, -10, 0, 0, 0)))
-    C = close({'Index': (50, 58, 30), 'Middle': (40, 44, 24), 'Ring': (33, 38, 20), 'Little': (28, 34, 18)}, .5); P = H.finger('Index', C['Index']); S['pinch'] = dict(C, Thumb=lay(C, P[3] + unit(P[0] - P[3]) * (H.r['Index'] + H.r['Thumb']) * .9, start=(45, 20, 0, 10, 25), reach=3.))
-    C = close({f: (32, 34, 22) for f in FI}); P = H.finger('Index', C['Index']); S['cup'] = dict(C, Thumb=lay(C, P[1] + H.pal * .25 * L + H.a * .16 * L, start=(35, 15, 0, 10, 15), reach=.5))
-    C = close({f: (2, 5, 3) for f in FI}); P = H.finger('Index', C['Index']); S['flat'] = dict(C, Thumb=lay(C, P[1] + H.a * (H.r['Index'] + H.r['Thumb']) * 1.15 + H.pal * .06 * L, start=(0, 15, 0, 5, 5)))
-    S['open'] = {**{f: straight((16, 4, -9, -22)[i]) for i, f in enumerate(FI)}, 'Thumb': [0., 0., 0., -4., 0.]}
-    C = close({'Index': (12, 17, 10), 'Middle': (18, 22, 13), 'Ring': (23, 26, 15), 'Little': (26, 28, 16)}, .25); P = H.finger('Index', C['Index']); S['soft'] = dict(C, Thumb=lay(C, P[1] + H.pal * .28 * L + H.a * .32 * L, start=(20, 10, 0, 8, 10), reach=.4))
-    return {**{n: flat(d) for n, d in S.items()}, 'fat': [round(H.fat, 3)]}
-def flat(d): return [round(float(v), 2) for f in FI for v in d[f]] + [round(float(v), 2) for v in d['Thumb']]
+class Skin:
+    """Her left hand's real surface, posed without Blender's help: what touches, what sinks in, where light shows through."""
+    def __init__(s, H, mesh):
+        s.H = H; me = mesh.data; s.V = np.array([v.co for v in me.vertices]); s.F = np.array([[p.vertices[0], p.vertices[i], p.vertices[i + 1]] for p in me.polygons for i in range(1, len(p.vertices) - 1)]); gi = {g.index: g.name for g in mesh.vertex_groups}
+        s.B = [(f, k) for f in ('Thumb',) + FI for k in range(3)]; ix = {'left' + f + (TH if f == 'Thumb' else SG)[k]: i + 1 for i, (f, k) in enumerate(s.B)}; W = np.zeros((len(s.V), 16))
+        for i, v in enumerate(me.vertices):
+            for g in v.groups: W[i, ix.get(gi[g.group], 0)] += g.weight
+        s.W = W / np.maximum(W.sum(1), 1e-9)[:, None]; s.own = s.W.argmax(1); s.at = {f: [np.where(s.own == 1 + 3 * i + k)[0] for k in range(3)] for i, f in enumerate(('Thumb',) + FI)}; s.palm = np.where(s.own == 0)[0]
+        th = s.W[:, 1:4].sum(1); s.rest_f = s.F[(th[s.F] < .5).all(1)]; s.tv = np.where(s.W[:, 2:4].sum(1) > .6)[0]      # the thumb's own flesh, and everything that is not thumb
+    def pose(s, x):
+        H = s.H; M = np.zeros((16, 3, 3)); T = np.zeros((16, 3)); M[0] = np.eye(3); s.J = {}
+        for i, f in enumerate(('Thumb',) + FI):
+            R = np.eye(3); th = f == 'Thumb'; P = H.thumb(x[24:29]) if th else H.finger(f, x[6 * i - 6:6 * i]); g = 1. if th else swell(H.fat, x[6 * i - 2]); s.J[f] = P
+            for k, q in enumerate(H.thumb_turns(x[24:29]) if th else H.turns(f, x[6 * i - 6:6 * i])): R = R @ q; b = 1 + 3 * i + k; M[b] = R * g; T[b] = P[k] - M[b] @ H.j[f][k]
+        return np.einsum('nb,nbi->ni', s.W, np.einsum('bij,nj->nbi', M, s.V) + T)
+    def pad(s, X, f, k=2):
+        """The middle of a finger's soft side at its last bone, and which way it faces."""
+        a, b = s.J[f][k], s.J[f][k + 1]; c = X[s.at[f][k]]; d = unit(b - a); o = c.mean(0); n = s.J[f].mean(0) - o; n = n - d * (n @ d)
+        if f == 'Thumb': n = s.face(X)
+        n = unit(n) if np.linalg.norm(n) > .02 * s.H.L else unit(s.H.pal - d * (s.H.pal @ d)); return o + n * (((c - o) @ n).max()), n
+    def face(s, X): a, b, c = s.J['Thumb'][1:4]; n = np.cross(s.H.lxw, b - a); return n
+    def dent(s, X):
+        """How deep the thumb lies in the fingers and the palm, and how far it is from touching (its last bone)."""
+        t = BVHTree.FromPolygons(X.tolist(), s.rest_f.tolist()); sd = []
+        for i in s.tv: co, n, _, d = t.find_nearest(Vector(X[i])); sd.append(d if (Vector(X[i]) - co).dot(n) > 0 else -d)
+        sd = np.array(sd); last = np.isin(s.tv, s.at['Thumb'][2]); return sd, float(sd[last].min()) if last.any() else 0.
+    def holes(s, X, d, n=56):
+        """Light through the hand seen along d: the share of its picture that is background with hand all round."""
+        x = unit(np.cross(d, s.H.m if abs(d @ s.H.m) < .9 else s.H.a)); y = np.cross(d, x); Q = np.stack([X @ x, X @ y], 1); lo, hi = Q.min(0), Q.max(0); px = (hi - lo).max() / n; on = np.zeros((n + 4, n + 4), bool); gx = (np.arange(n + 4) - 1.5) * px
+        for f in s.F:
+            t = Q[f] - lo; a, b = t[1] - t[0], t[2] - t[0]; D = a[0] * b[1] - a[1] * b[0]
+            if abs(D) < 1e-14: continue
+            i0, j0 = np.floor(t.min(0) / px + 1).astype(int); i1, j1 = np.ceil(t.max(0) / px + 3).astype(int); u = gx[i0:i1, None] - t[0, 0]; v = gx[None, j0:j1] - t[0, 1]; p = (u * b[1] - v * b[0]) / D; q = (v * a[0] - u * a[1]) / D; on[i0:i1, j0:j1] |= (p >= -.02) & (q >= -.02) & (p + q <= 1.02)
+        lab, k = ndimage.label(~on); return float(((lab > 0) & (lab != lab[0, 0])).sum() / on.sum())
+
+# lean (toward the thumb) and the three bends one after the other of each finger; the thumb: across, toward the fingers, twist, its two joints. Found by eye against films of a chibi with the kit's kind of hand: where solve() starts from
+SEED = dict(
+    fist=((-5, 85, 107, 59), (-2, 94, 103, 58), (5, 87, 107, 59), (17, 107, 101, 57), (11, 8, 57, 48, 65)), open=((19, -3, 3, 2), (1, -4, 4, 2), (-15, -3, 12, -6), (-33, 0, 6, 3), (-24, 4, 0, -6, 9)), unfurl=((12, 0, 3, 2), (2, -3, 6, 2), (-8, -1, 11, -5), (-20, 2, 9, 2), (-18, 6, 0, -4, 11)),
+    flat=((-9, 0, 3, 3), (-5, 0, 5, 1), (0, 1, 8, -4), (9, 1, 7, 3), (-33, -12, -26, -9, -3)), soft=((-2, 10, 15, 8), (-4, 16, 20, 10), (-5, 21, 28, 9), (1, 27, 24, 16), (-7, -10, -12, 7, -4)), cup=((-5, 34, 29, 16), (-4, 35, 36, 16), (-3, 38, 42, 16), (7, 42, 42, 19), (9, -5, 9, 13, 16)),
+    pinch=((-4, 49, 56, 32), (-1, 34, 45, 28), (-3, 30, 40, 16), (3, 22, 32, 14), (26, 16, 69, 23, 36)), grip=((14, 16, 14, 8), (0, 62, 70, 40), (2, 66, 74, 42), (8, 72, 74, 42), (22, 4, 35, 22, 28)), penhold=((22, 34, 52, 36), (4, 30, 26, 14), (2, 36, 30, 16), (6, 40, 34, 18), (12, 8, 40, 18, 26)),
+    pinch_ball=((-2, 44, 44, 26), (-8, 46, 46, 26), (-6, 50, 56, 30), (6, 56, 58, 32), (22, 4, 60, 12, 24)), palm_ball=((3, 8, 8, 5), (0, 6, 8, 5), (-3, 9, 9, 5), (-7, 13, 11, 7), (-20, 0, -14, -2, 6)))
+SEED['point'] = ((0, -2, 4, 2),) + SEED['fist'][1:4] + ((14, 4, 59, 46, 71),); SEED['v'] = ((14, -3, 4, 2), (-19, -4, 4, 1)) + SEED['fist'][2:4] + ((22, 4, 55, 50, 50),); SEED['thumbup'] = SEED['fist'][:4] + ((-24, 34, 4, -6, 9),)
+def full(seed): return np.array([q for l, *b in seed[:4] for q in (l, l, l, *np.cumsum(b))] + list(seed[4]), float)
+
+class Racket:
+    """A handle (half width, half thickness, length) and a blade (radius, half thickness), in hand lengths; `at` the handle's middle, `along` toward the blade, `face` out of the forehand side."""
+    size = dict(handle=(.080, .065, .57), blade=(.43, .032))
+    def __init__(s, at, along, face, U, handle, blade): s.at, s.along = at, unit(along); s.face = unit(face - s.along * (face @ s.along)); s.M = np.stack([np.cross(s.face, s.along), s.face, s.along], 1); s.U = U; s.h = np.array(handle) * (1, 1, .5) * U; s.b = np.array(blade) * U
+    def sd(s, X):
+        q = (X - s.at) @ s.M; r = s.h[1] * .7; d = np.abs(q) - s.h + r; box = np.linalg.norm(np.maximum(d, 0), axis=1) + np.minimum(d.max(1), 0) - r
+        e = np.stack([np.hypot(q[:, 0], q[:, 2] - s.h[2] - s.b[0] * .97) - s.b[0], np.abs(q[:, 1]) - s.b[1]], 1); return np.minimum(box, np.linalg.norm(np.maximum(e, 0), axis=1) + np.minimum(e.max(1), 0))
+class Ball:
+    size = dict(r=.115)
+    def __init__(s, at, r, U): s.at, s.r, s.M = at, r * U, np.eye(3)
+    def sd(s, X): return np.linalg.norm(X - s.at, axis=1) - s.r
+
+def solve(B, mesh, holds=None):
+    """Every named shape for this hand, and where what it holds lies in it: ({name: 29 angles}, {name: {at, along, face, size}}).
+    What she can hold: `grip` a racket held shakehand (three fingers round the handle, the forefinger along the blade's back, the thumb on its face), `penhold` (thumb and forefinger meet in front of the handle, three fingers behind the blade), `pinch_ball` (a ball
+    between the thumb and two fingers), `palm_ball` (a ball lying on the open palm, for a serve). holds = {name: sizes} in body heights changes what is held: grip=dict(handle=(half width, half thickness, length), blade=(radius, half thickness), lean=degrees between
+    fingers and handle), pinch_ball=dict(r=...). Without it a real racket (28 x 23 x 100 mm, blade 150) and a real ball (40 mm) for a hand of 175 mm.
+    The second dictionary goes into rig.json `holds`: at (the handle's or ball's middle), along (from the handle to the blade), face (out of the forehand side), as they lie at her LEFT hand in rest; held(C, 'R', 'grip') gives the matrix for the pose she is in."""
+    H = Hand(B, mesh); K = Skin(H, mesh); U = H.L + sum(np.linalg.norm(q - p) for p, q in zip(H.j['Middle'], H.j['Middle'][1:])); K.H.lxw = H.lx['Distal']; S = {'rest': np.array([v for f in FI for v in H.rest(f)] + [0.] * 5)}; holds = holds or {}; R = H.r
+    LO, HI = np.array([-35, -12, -6, -8] * 4 + [-40, -45, -40, -14, -10.]), np.array([35, 112, 118, 82] * 4 + [100, 60, 80, 70, 85.]); G = lambda x: np.array([q for i in range(4) for q in (x[4 * i],) * 3 + tuple(np.cumsum(x[4 * i + 1:4 * i + 4]))] + list(x[16:21]))      # 21 numbers a person thinks in -> 29 angles
+    seed = lambda n: np.array([v for r in SEED[n] for v in r], float); plane = lambda P: (P - H.w) @ H.pal
+    def side(J, tight=1.):
+        """Neighbours side by side: they touch and do not cross."""
+        c = 0.
+        for f, g in zip(FI, FI[1:]):
+            for k in (1, 2, 3): d = (J[f][k] - J[g][k]) @ H.a / (R[f] + R[g]) - .97; c += (d * d if d > 0 else 6 * d * d) * (1. if k < 3 else .5)
+        return c * tight
+    def lows(X, f):
+        """How deep a bent finger's tip lies in the palm's plane, in hand lengths (below 0: in it)."""
+        return (plane(X[K.at[f][2]]).min() - H.floor) / U
+    def fit(x, free, cost, step=9.):
+        """Only the numbers `free` move; each pays for leaving the shape it started from."""
+        x = np.array(x, float); free = list(free); z0 = x[free].copy()
+        def f(z): y = x.copy(); y[free] = z; return cost(y) + 1.6e-4 * float(((z - z0) ** 2).sum())
+        x[free] = down(f, z0, [step] * len(free), LO[free], HI[free]); return x
+    def thumbs(X, near=-.004, deep=.012, w=6e3):
+        sd, d = K.dent(X); return w * ((d / U - near) ** 2 + .15 * float((np.minimum(sd / U + deep, 0) ** 2).sum()))
+    fingers, thumb = range(16), range(16, 21)
+    # the closed fist: tips pressed into the palm, no light through it from the thumb's side, then the thumb laid across from outside
+    def fist(y):
+        X = K.pose(G(y)); c = side(K.J, .6) + sum(3e3 * min(0., lows(X, f) + .022) ** 2 + 1.5e3 * max(0., lows(X, f) + .004) ** 2 for f in FI)
+        for f in FI: P = K.J[f]; c += 8 * min(0., seg(P[0], P[1], P[2], P[3]) / (2 * R[f]) - .8) ** 2
+        return c + (18. * (K.holes(X, H.a) + .5 * K.holes(X, unit(H.a + .35 * H.pal))) if y is not None else 0.)
+    F = fit(seed('fist'), fingers, fist, 7.); lay = lambda y: thumbs(K.pose(G(y)))
+    for n, own in (('fist', ()), ('point', (0,)), ('v', (0, 1)), ('thumbup', ())):
+        y = F.copy(); y[16:] = seed(n)[16:]
+        for i in own: y[4 * i:4 * i + 4] = seed(n)[4 * i:4 * i + 4]
+        S[n] = G(y if n == 'thumbup' else fit(y, thumb, lay))
+    for n in ('flat', 'cup', 'soft', 'open', 'unfurl'):                    # fingers together (or apart) as they are meant, the thumb through nothing
+        y = seed(n); tight = dict(flat=.8, cup=.15, soft=.04).get(n, 0)
+        if tight: y = fit(y, [0, 4, 8, 12], lambda y: (K.pose(G(y)), side(K.J, tight))[1], 5.)
+        S[n] = G(fit(y, thumb, lambda y: 6e2 * float((np.minimum(K.dent(K.pose(G(y)))[0] / U + .006, 0) ** 2).sum()), 5.))
+    def pinch(y): X = K.pose(G(y)); (p, u), (q, v) = K.pad(X, 'Thumb'), K.pad(X, 'Index'); return 2.5e3 * float(((p - q) ** 2).sum()) / U ** 2 + .35 * (1 + u @ v) + .15 * thumbs(X, deep=.008) + side(K.J, .05)
+    S['pinch'] = G(fit(seed('pinch'), [0, 1, 2, 3, *thumb], pinch))
+    # what she holds: fingers close until they touch it, none goes into it; the thing itself gives way a little
+    def hold(n, make, touch, more=lambda X, th: 0., free=range(21), dent=1.):
+        y0 = seed(n); free = list(free); z0 = np.r_[y0[free], 0, 0, 0]; V_ = np.arange(len(K.V))
+        def cost(z):
+            y = y0.copy(); y[free] = z[:-3]; X = K.pose(G(y)); th = make(z[-3:] * .004 * U); sd = th.sd(X) / U; c = 2.5e3 * float((np.minimum(sd + .006, 0) ** 2).sum()) / 4
+            for f, ks in touch: c += 2.5e3 * float(np.maximum(min(sd[K.at[f][k]].min() for k in ks) - .001, 0) ** 2)
+            return c + 1.5e3 * max(0., sd[K.palm].min()) ** 2 * (n in ('grip', 'palm_ball')) + side(K.J, .12) + dent * .1 * thumbs(X, near=9., w=0.) + dent * 4e2 * float((np.minimum(K.dent(X)[0] / U + .008, 0) ** 2).sum()) + more(X, th) + 1.6e-4 * float(((z - z0) ** 2).sum())
+        z = down(cost, z0, [9.] * len(free) + [6.] * 3, np.r_[LO[free], [-30] * 3], np.r_[HI[free], [30] * 3]); y = y0.copy(); y[free] = z[:-3]; S[n] = G(y); th = make(z[-3:] * .004 * U); return th
+    def out(n, th, own): held_[n] = dict(**{k: [round(float(q), 5) for q in v] for k, v in (('at', th.at), ('along', th.M[:, 2]), ('face', th.M[:, 1]))}, size={k: [round(float(q * U), 5) for q in np.atleast_1d(v)] for k, v in own.items()})
+    held_ = {}; given = lambda n, kind: {k: tuple(np.atleast_1d(holds[n][k]) / U) if k in holds.get(n, {}) else np.atleast_1d(v) for k, v in kind.size.items()}; at = lambda x, y, z: H.w + (H.m * x + H.a * y + H.pal * z) * U; fl = H.floor / U; ix = H.j['Index'][0]; iy = (ix - H.w) @ H.a / U
+    q = given('grip', Racket); l = math.radians(holds.get('grip', {}).get('lean', 60)); u = H.m * math.cos(l) + H.a * math.sin(l); tip = lambda X, th: 60. * float(((K.pad(X, 'Thumb')[0] - th.at - th.M @ (0, th.h[1], th.h[2] * .95)) ** 2).sum()) / U ** 2
+    out('grip', hold('grip', lambda o: Racket(at(.41, 0, fl + q['handle'][1]) + H.pal * o[2] + H.m * o[0], u, H.pal, U, **q), [('Middle', (1,)), ('Middle', (2,)), ('Ring', (1,)), ('Ring', (2,)), ('Little', (1, 2)), ('Index', (1, 2)), ('Thumb', (2,))], tip), q)
+    q = given('penhold', Racket); u = H.toward(-14, 34); n_ = H.toward(0, 124)
+    sx_ = 1. if np.cross(n_, u) @ H.a > 0 else -1.
+    def pen(X, th): return sum(60. * float(((K.pad(X, f)[0] - th.at - th.M @ (sx * sx_ * th.h[0] * .55, th.h[1], th.h[2] * .95)) ** 2).sum()) / U ** 2 for f, sx in (('Thumb', 1), ('Index', -1)))
+    out('penhold', hold('penhold', lambda o: Racket(at(.68, iy + R['Index'] / U + q['handle'][0] * .9, .13) + o @ np.stack([H.m, H.a, H.pal]), u, n_, U, **q), [('Index', (2,)), ('Thumb', (2,)), ('Middle', (1, 2)), ('Ring', (1, 2))], pen), q)
+    q = given('pinch_ball', Ball); between = lambda X, th: (lambda t, f: .6 * float(((unit(t) + unit(unit(f[0]) + unit(f[1]))) ** 2).sum()))(K.pad(X, 'Thumb')[0] - th.at, [K.pad(X, f)[0] - th.at for f in ('Index', 'Middle')])
+    out('pinch_ball', hold('pinch_ball', lambda o: Ball(at(.78, .14, .40) + o @ np.stack([H.m, H.a, H.pal]), q['r'][0], U), [('Index', (2,)), ('Middle', (2,)), ('Thumb', (2,))], between), q)
+    q = given('palm_ball', Ball); out('palm_ball', hold('palm_ball', lambda o: Ball(at(.56, .02, fl + q['r'][0]) + H.pal * o[2], q['r'][0], U), [], free=[1, 5, 9, 13]), q)
+    return {**{n: [round(float(v), 2) for v in x] for n, x in S.items()}, 'fat': [round(H.fat, 3)]}, held_
 def mine(T, own):
     """Shapes set by eye, over the solved ones: ANIM = dict(hands=dict(fist=dict(Index=(lean, b1, b2, b3), Thumb=(across, to the fingers, twist, j1, j2)))) in clips.py; the bends joint by joint."""
     for n, d in (own or {}).items():
@@ -127,7 +204,12 @@ def mine(T, own):
 def ready(C):
     """The shapes of a character rigged before there were any."""
     import bpy
-    m = [o for o in bpy.data.objects if o.type == 'MESH' and o.name.startswith('hand') and sum(v.co.x for v in o.data.vertices) > 0]; C.RIGI['shapes'] = solve(C.B, m[0] if m else None) if 'leftThumbMetacarpal' in C.B else {}; return C.RIGI['shapes']
+    m = [o for o in bpy.data.objects if o.type == 'MESH' and o.name.startswith('hand') and sum(v.co.x for v in o.data.vertices) > 0]; C.RIGI['shapes'], C.RIGI['holds'] = solve(C.B, m[0]) if m and 'leftThumbMetacarpal' in C.B else ({}, {}); return C.RIGI['shapes']
+
+def held(C, sd, name):
+    """Where the thing she holds in the shape `name` is now, armature space: a 4 x 4 matrix whose origin is the handle's (or ball's) middle, z along the handle toward the blade, y out of the forehand side. The right hand is the left one's mirror image."""
+    h = C.RIGI['holds'][name]; z, y = np.array(h['along']), np.array(h['face']); M = Matrix(np.vstack([np.c_[np.stack([np.cross(y, z), y, z], 1), h['at']], [0, 0, 0, 1]]).tolist()); g = Matrix.Diagonal((-1, 1, 1, 1)); M = M if sd == 'L' else g @ M @ g
+    b = C.SIDES[sd][0] + 'Hand'; return C.P[b].matrix @ C.B[b].matrix_local.inverted() @ M
 
 def put(C, sd, v, curls, spread=0.):
     """The fingers of one hand: the named shapes as far as they are keyed (shapeL.fist 0..1), the keyed curls for the rest. curls: five of them (thumb first), already with everything keyed on top: 0 the hand as modelled, about 85 its own fist;
