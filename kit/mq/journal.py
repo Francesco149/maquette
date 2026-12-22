@@ -3,7 +3,7 @@
   python3 mq/journal.py list WORKSPACE [N]            the last N commands (./mq.sh journal; ./maquette journal LABEL)
   python3 mq/journal.py restore WORKSPACE ID DIR      her source as it was when command ID started: a folder to build in again
 journal/ (or $MQ_JOURNAL):
-  events.jsonl   start: id, time, command, state (its source, a commit), by (the agent program). end: exit, secs, waited (of those, only waiting for a Blender slot), cpu (seconds, all processes), rss_mb (the largest
+  events.jsonl   start: id, t (time), cmd, state (its source, a commit), by (the agent program). end: exit, secs, waited (of those, only waiting for a Blender slot), transfer (of those, files on their way to another machine and back: MQ_REMOTE), cpu (seconds, all processes), rss_mb (the largest
                  process), gates {check | clip: 'passed/all'}, made (pictures and films it wrote; `pic`: the copy kept), says (the end of what it printed)
   .git           every state of her source that a command saw. A git of its own: the agent's commits, resets and `git clean -fdx` do not touch it
   pics/          the pictures as they were, 1200 px wide, webp (made after the command is done, by a process of its own)
@@ -136,12 +136,15 @@ def agent():
     return ''
 
 def run(ws, cmd):
-    what = cmd[0] if cmd else 'help'; J = home(ws); t0 = time.time(); i = f'{int(t0 * 1000):x}{os.getpid() % 4096:03x}'; ok = True; quiet = what in QUIET; e = dict(ev='start', id=i, t=round(t0, 2), cmd=cmd)
+    """One command, start to end. With MQ_REMOTE set and empty this is the other machine: the calling side keeps the journal, and only hears how long was waited here."""
+    far = os.environ.get('MQ_REMOTE') == ''; what = cmd[0] if cmd else 'help'; J = home(ws); t0 = time.time(); i = f'{int(t0 * 1000):x}{os.getpid() % 4096:03x}'; ok = True; quiet = what in QUIET; e = dict(ev='start', id=i, t=round(t0, 2), cmd=cmd)
     try:
+        if far: raise InterruptedError
         os.makedirs(J + '/pics', exist_ok=True); e['by'] = agent()
         if not quiet: e['state'] = state(J, ws, i + ' ' + ' '.join(cmd)[:200])
+    except InterruptedError: pass
     except (OSError, subprocess.SubprocessError) as x: e['note'] = str(x)[-300:]
-    try: write(J, e)
+    try: far or write(J, e)
     except OSError as x: ok = False; print(f'journal: {x}', file=sys.stderr)
     tmp = None; env = dict(os.environ, MQ_RUN=ws); code = 1; tail = b''
     try:
@@ -170,6 +173,9 @@ def run(ws, cmd):
     finally:
         try:
             import resource; t1 = time.time(); u = resource.getrusage(resource.RUSAGE_CHILDREN); r = dict(ev='end', id=i, t=round(t1, 2), exit=code, secs=round(t1 - t0, 1)); w, n = waits(tmp + '/waits', t0, t1) if tmp else (0., 0)
+            if far: print(f'REMOTE wait={w:g} transfer=0', flush=True); return code
+            R = [[float(x) for x in m] for m in re.findall(r'^REMOTE wait=([\d.]+) transfer=([\d.]+)', tail.decode(errors='replace'), re.M)]
+            if R: w += round(sum(x[0] for x in R), 1); r['transfer'] = round(sum(x[1] for x in R), 1)      # not work: a queue there, files going over
             r |= dict(waited=w, blenders=n, cpu=round(u.ru_utime + u.ru_stime, 1), rss_mb=round(u.ru_maxrss / (2 ** 20 if sys.platform == 'darwin' else 1024))); M = [] if quiet else made(ws, t0); new = []
             for f in M[:80]:
                 m = dict(file=f)
