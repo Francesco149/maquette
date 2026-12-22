@@ -629,7 +629,7 @@ def contact_locks(c, f):
             out[sd] = (T, max(0., min(1., (ff - a + 1) / 2, (b - ff) / 2)))
     return out
 
-MARKS = {}; LOCKS = {}; REC = []; SIZE = []; prevq = {}; CYCLE = [0]; SLV_OUT = {}
+LOCKS = {}; REC = []; SIZE = []; prevq = {}; CYCLE = [0]; SLV_OUT = {}
 def solve_pass(c, conf):
     """Where the arms and hands need help, worked out over the whole clip: every frame says what it lacks, the slowest curve that gives it is laid over them, and they are asked again."""
     CURVE.clear(); LOCKS.clear(); c.soft = {}; d = solve_hips(c); n = c.frames + (0 if c.loop else 1); pad = conf.get('arm_pad', .004)
@@ -696,8 +696,6 @@ def bake(c, conf, springs=True, data=None):
             if b == 'hips' or b.startswith('sleeve_'): pb.location = l; pb.keyframe_insert('location', frame=i + 1)
     for b in {b for r in SIZE for b in r}:                                 # joints and fingers that swell as they fold
         for i, r in enumerate(SIZE): P[b].scale = r.get(b, (1., 1., 1.)); P[b].keyframe_insert('scale', frame=i + 1)
-    if data is not None and c.marks: MARKS[c.name] = [m for d in data for m in d['marks']]
-    if c.name in MARKS: act['marks'] = json.dumps(MARKS[c.name])
     REC.clear(); SIZE.clear(); prevq.clear()
     for o in faces:                                                    # the face's keys, one action per clip
         if not any(k.startswith('face.') for k in c.keys): break
@@ -786,7 +784,7 @@ def merge(ws):
         if o.type == 'MESH' and o.data.shape_keys and 'fit' not in o.data.shape_keys.key_blocks: o.data.shape_keys.animation_data_create()
     json.dump(out, open(ws + '/out/anim.json', 'w')); only_tracks(list(out) + [n + '_lod' for n in out])
     for a in bpy.data.actions: a.use_fake_user = True
-    bpy.ops.wm.save_as_mainfile(filepath=ws + '/out/anim.blend'); export(ws + '/out/anim.glb', list(out)); export(ws + '/out/anim_lod.glb', [n + '_lod' for n in out])
+    bpy.ops.wm.save_as_mainfile(filepath=ws + '/out/anim.blend'); export(ws + '/out/anim.glb', list(out)); export(ws + '/out/anim_lod.glb', [n + '_lod' for n in out]); [prop.stamp(ws + f'/out/{q}.glb', out) for q in ('anim', 'anim_lod')]
     print('EXPORTED anim.glb, anim_lod.glb:', ', '.join(f'{n} {d["frames"]}' for n, d in out.items()))
 
 if __name__ == '__main__':

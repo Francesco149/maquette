@@ -31,7 +31,7 @@ if not PART:
     for o in bpy.data.objects: o.select_set(o.type in ('MESH', 'ARMATURE'))
     bpy.ops.export_scene.gltf(filepath=f'{OUT}/{NAME}.glb', export_format='GLB', use_selection=True, export_yup=True, export_extras=True, export_morph=True, export_morph_normal=False, export_skins=True,
                               export_animations=True, export_animation_mode='NLA_TRACKS', export_force_sampling=True, export_anim_slide_to_zero=True)
-    ref = {}
+    from mq import prop; prop.stamp(f'{OUT}/{NAME}.glb', J); ref = {}
     def play(a, name, off):
         a.animation_data_create() if not a.animation_data else None
         for t in a.animation_data.nla_tracks: t.mute = True

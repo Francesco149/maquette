@@ -77,6 +77,14 @@ for o in obs:                                                              # the
 HINT = os.path.splitext(a[0])[0] + '.turns.json'; HINT = json.load(open(HINT)) if os.path.exists(HINT) else {}; TURN = {}
 for b_, K_ in HINT.items():                                               # which way hips, chest or head look, said by whoever looked at the film: {"hips": [[36, -40], [60, -50]]}, frame at 30 a second, degrees, 0 to the front, plus to her left. A film's side camera paints a turned trunk opener than its front camera does, and no pose is both
     f_, d_ = np.array(K_, float).T; t_ = np.arange(T) / fps * 30; TURN[dict(chest='upperChest').get(b_, b_)] = (torch.tensor(np.interp(t_, f_, d_), dtype=torch.float32), torch.tensor(((t_ >= f_[0] - .7) & (t_ <= f_[-1] + .7)).astype(np.float32)))
+def off_axis(G, q): a_, b_ = G[:, ix['hips'], :3, 3], G[:, ix['neck'], :3, 3]; u = b_ - a_; t = ((q - a_) * u).sum(1, keepdim=True) / (u * u).sum(1, keepdim=True); return (q - a_ - u * t.clamp(0, 1)).norm(dim=1)
+def reach_in(G): return {s: [off_axis(G, middle(G, s)), off_axis(G, G[:, ix[s + 'Hand'], :3, 3]), off_axis(G, (G[:, ix[s + 'Hand'], :3, 3] + G[:, ix[s + 'LowerArm'], :3, 3]) / 2)] for s in ('left', 'right')}
+def trunk(G):
+    """No hand and no forearm is inside her trunk: one camera alone does not know how far before her chest a hand is. (Nearer than at the start is allowed as far as they were then.)"""
+    e = 0.
+    for s, L_ in reach_in(G).items():
+        for d in L_: e = e + ((torch.relu(torch.minimum(d[0].detach(), WAIST) - d) * 1000 / 5) ** 2).sum() / T * .6
+    return e
 def told(G):
     e = 0.
     for b_, (d, w) in TURN.items(): D = G[:, ix[b_], :3, :3] @ torch.tensor(np.linalg.inv(P['rest'][ix[b_]][:3, :3]), dtype=torch.float32); e = e + (((torch.rad2deg(torch.atan2(D[:, 1, 0], D[:, 0, 0])) - d) / 6) ** 2 * w).sum() * 6 / T
@@ -100,6 +108,7 @@ def loss(hard=0.):
     for s in ('left', 'right'): p = p + .02 * (G[:, ix[s + 'LowerArm'], 2, 3] * 1000).sum() / T      # an elbow hidden in a sleeve hangs: of all the ways a hand can be where it is seen, the lowest elbow
     for s in ('left', 'right'):                                              # no leg is longer than it is, no foot goes through the floor: in a jump a skirt hides both feet, and what the hips do says where they are
         f_, h_ = G[:, ix[s + 'Foot'], :3, 3], G[:, ix[s + 'UpperLeg'], :3, 3]; p = p + ((torch.relu((f_ - h_).norm(dim=1) - LEG[s]) * 1000 / 4) ** 2).sum() / T * .5 + ((torch.relu(float(G0[ix[s + 'Foot']][2, 3]) - .004 - f_[:, 2]) * 1000 / 5) ** 2).sum() / T * .5
+    if PROP: p = p + trunk(G)
     for s in ('left', 'right'): f = flex0[s] + X[s + 'Elbow'][:, 0]; p = p + (torch.relu(6 - f) ** 2 + torch.relu(f - 148) ** 2).sum() / T * .02
     return e + p, e, G
 def run(N, h0, h1, k=1.):
@@ -162,6 +171,9 @@ def lost_prop(G):
     D = G[:, ix[PROP + 'Hand']] @ iG0[ix[PROP + 'Hand']]; m = torch.einsum('tij,j->ti', D[:, :3, :3], pm) + D[:, :3, 3]; n = torch.einsum('tij,j->ti', D[:, :3, :3], pn); bad = torch.zeros(T, dtype=torch.bool)
     for o in obs: q = o['prop']; c = torch.stack([o['wh'][0] / 2 + (m - o['o']) @ o['r'] * o['px'], o['wh'][1] / 2 - (m - o['o']) @ o['u'] * o['px']], 1); bad |= (((c - q['c']).norm(dim=1) / o['px'] > .05) | (q['side'] * (n @ torch.linalg.cross(o['r'], o['u'])) < -.1)) & (q['sure'] > .5)
     return bad
+with torch.no_grad():                                                      # how thick she is, clothes and all: her trunk's points about the line from hips to neck
+    q_ = torch.cat([o['p'][torch.tensor([bones[int(i)] in ('hips', 'spine', 'chest', 'upperChest') for i in o['own']])] for o in obs]); a_, b_ = H('hips'), H('neck'); t_ = ((q_ - a_) @ (b_ - a_) / ((b_ - a_) @ (b_ - a_))).clamp(0, 1); WAIST = torch.quantile((q_ - a_ - t_[:, None] * (b_ - a_)).norm(dim=1), .6) + .022 if len(q_) > 20 else torch.tensor(.0)
+    if PROP: print(f'her trunk is {float(WAIST) * 1000:.0f} thick, a hand laid on it included pts')
 run(380, 0., 1.)
 with torch.no_grad(): _, _, G = loss(1.)
 for o in obs: o['hands'] = hands_in(o, G)

@@ -175,3 +175,14 @@ def grasp(K):
         elif d.min() < -.007: out[n] = f"the {('thumb', 'index', 'middle', 'ring', 'little')[int(d.argmin())]} finger sinks into it"
     return out
 OWN = {}
+
+# ------------------------------------------------------------ out with the clip
+def stamp(path, clips):
+    """The named moments into a GLB: animations[i].extras.marks = [{name, frame, prop, at, normal}] (Blender's exporter drops them). `at` and `normal` as in anim.json: her space, z up, she faces -y; in the file's own axes that is (x, z, -y)."""
+    import json, struct
+    b = open(path, 'rb').read(); n = struct.unpack('<I', b[12:16])[0]; J = json.loads(b[20:20 + n]); hit = 0
+    for a in J.get('animations', []):
+        m = (clips.get(a['name']) or clips.get(a['name'].removesuffix('_lod')) or {}).get('marks')
+        if m: a.setdefault('extras', {})['marks'] = m; hit += 1
+    if not hit: return
+    j = json.dumps(J, separators=(',', ':')).encode(); j += b' ' * (-len(j) % 4); rest = b[20 + n:]; open(path, 'wb').write(struct.pack('<4sII', b'glTF', 2, 20 + len(j) + len(rest)) + struct.pack('<I4s', len(j), b'JSON') + j + rest)
