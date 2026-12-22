@@ -81,7 +81,7 @@ def loss(hard=0.):
             g = o['mine'][s]
             if g.numel() > 3: D = (G[:, ix[s + 'Hand']] @ iG0[ix[s + 'Hand']])[:, :3, :3]; n_ = torch.einsum('tij,nj->tni', D, o['nv'][g]) @ d; e = e + (torch.relu(.12 - n_) * torch.relu(o['c'][:, g] - .3)).mean(1).sum() * 90 / T
     for o in obs:
-        for s, (q, c) in o.get('hands', {}).items(): p = middle(G, s) - o['o']; d = torch.relu((torch.stack([o['wh'][0] / 2 + p @ o['r'] * o['px'], o['wh'][1] / 2 - p @ o['u'] * o['px']], -1) - q).norm(dim=-1) / o['px'] * 1000 - 10) / 8.; w_ = c * (1.15 - o['c'][:, o['mine'][s]].mean(1)) if len(o['mine'][s]) > 3 else c; w_ = w_ * (1 - .8 * o['prop']['sure']) if PROP == s else w_; e = e + (torch.where(d < 1, .5 * d * d, d - .5) * w_).sum() * 14 / T / len(obs)      # the middle of a patch of skin is not quite the middle of the hand; sure points know better
+        for s, (q, c) in o.get('hands', {}).items(): p = middle(G, s) - o['o']; d = torch.relu((torch.stack([o['wh'][0] / 2 + p @ o['r'] * o['px'], o['wh'][1] / 2 - p @ o['u'] * o['px']], -1) - q).norm(dim=-1) / o['px'] * 1000 - 10) / 8.; w_ = c * (1.15 - o['c'][:, o['mine'][s]].mean(1)) if len(o['mine'][s]) > 3 else c; w_ = w_ * (1 - o['prop']['sure'] * ((q - o['prop']['c']).norm(dim=1) / o['px'] > .19).float()) if PROP == s else w_; e = e + (torch.where(d < 1, .5 * d * d, d - .5) * w_).sum() * 14 / T / len(obs)      # the middle of a patch of skin is not quite the middle of the hand; sure points know better; and a patch further from the held thing's plate than its handle is long is not the hand that holds it
     if PROP: e = e + prop_loss(G)
     p = 0.
     for n, k, sg, ac in VAR:
