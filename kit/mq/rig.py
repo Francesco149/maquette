@@ -133,13 +133,32 @@ class Rig:
         E = np.array([e.vertices for e in o.data.edges]); L = np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1)
         G = sparse.coo_matrix((np.r_[L, L], (np.r_[E[:, 0], E[:, 1]], np.r_[E[:, 1], E[:, 0]])), shape=(len(V),) * 2).tocsr()
         seed = np.argsort(np.linalg.norm(V - np.array(wr), axis=1))[:8]; D = dijkstra(G, indices=seed, min_only=True)
-        size = D.max(); tips = []
+        size = D.max(); known = s.info.get('hands', {}).get(n)
+        if known: chain = {f: [np.array(p) for p in known[f]] for f in FING}; knuck = {f: c[0] for f, c in chain.items()}      # the kit's own hand (limbs.py) knows its knuckles
+        else:
+            found = s.find_fingers(n, V, E, G, D, size, wr)
+            if not found: return s.add(sd + 'Hand', wr, Vector(V.mean(0)) + (Vector(V.mean(0)) - wr) * .3, sd + 'LowerArm')
+            chain, knuck = found
+        thumb = chain['Thumb'][3]
+        mid = np.mean([knuck[f] for f in FING[1:]], 0)
+        back = np.cross(knuck['Index'] - knuck['Little'], mid - np.array(wr)); back /= np.linalg.norm(back)   # the palm's plane: wrist and knuckles
+        if np.dot(back, thumb - mid) > 0: back = -back                 # the thumb folds toward the palm, so the back faces away from it
+        s.add(sd + 'Hand', wr, Vector(mid), sd + 'LowerArm', back)
+        for f in FING:
+            pts = chain[f]; prev = sd + 'Hand'
+            for i, sg in enumerate(SEG[f]):
+                nm = sd + f + sg; s.add(nm, pts[i], pts[i + 1], prev, back); prev = nm
+        s.hand_info = getattr(s, 'hand_info', {}); s.hand_info[sx] = dict(size=float(size), back=back.tolist())
+
+    def find_fingers(s, n, V, E, G, D, size, wr):
+        """Anybody else's hand: fingertips are the far points of its surface from the wrist, knuckles where the cross-section widens."""
+        tips = []
         for _ in range(5):                                             # farthest-first, each far from the tips found
             ok = np.ones(len(V), bool)
             for t in tips: ok &= dijkstra(G, indices=t) > size * .32
             if not ok.any(): break
             tips.append(int(np.argmax(np.where(ok, D, -1))))
-        if len(tips) < 5: s.faults.append(f'{n}: found {len(tips)} fingertips, need 5'); return s.add(sd + 'Hand', wr, Vector(V.mean(0)) + (Vector(V.mean(0)) - wr) * .3, sd + 'LowerArm')
+        if len(tips) < 5: s.faults.append(f'{n}: found {len(tips)} fingertips, need 5'); return None
         a = V.mean(0) - np.array(wr); a /= np.linalg.norm(a)
         reach = [np.dot(V[t] - wr, a) for t in tips]; th = tips[int(np.argmin(reach))]; rest = [t for t in tips if t != th]
         sv = V[th] - V.mean(0); sv -= a * np.dot(sv, a); sv /= np.linalg.norm(sv)
@@ -165,15 +184,7 @@ class Rig:
             at = lambda f_: np.array([np.interp(f_ * cum[-1], cum, line[:, i]) for i in range(3)])
             fr = (0, .48, .76, 1) if f != 'Thumb' else (0, .4, .72, 1)
             chain[f] = [at(x) for x in fr]
-        mid = np.mean([knuck[f] for f in FING[1:]], 0)
-        back = np.cross(knuck['Index'] - knuck['Little'], mid - np.array(wr)); back /= np.linalg.norm(back)   # the palm's plane: wrist and knuckles
-        if np.dot(back, V[th] - mid) > 0: back = -back                 # the thumb folds toward the palm, so the back faces away from it
-        s.add(sd + 'Hand', wr, Vector(mid), sd + 'LowerArm', back)
-        for f in FING:
-            pts = chain[f]; prev = sd + 'Hand'
-            for i, sg in enumerate(SEG[f]):
-                nm = sd + f + sg; s.add(nm, pts[i], pts[i + 1], prev, back); prev = nm
-        s.hand_info = getattr(s, 'hand_info', {}); s.hand_info[sx] = dict(size=float(size), back=back.tolist())
+        return chain, knuck
 
     # ------------------------------------------------------------ chains (hair, sleeves, skirt)
     def chain(s, name, pts, parent, n_roll=(0, -1, 0)):
@@ -767,9 +778,10 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
         s.classify(); s.skeleton(); s.hair_chains(); s.sleeve_chains(); s.allowance(); s.trim_lining(); s.skirt_chains(); s.lift_inner(); s.helpers(); s.build_armature(); s.weights = {}
         s.skin_weights(); s.cloth_weights(); s.armholes(); s.tuck(); s.layers(); s.hair_weights(); s.helper_weights(); s.lining(); s.under(); s.ornaments(); s.sewn_on(); s.bind(); s.slim(); s.rehearse()
         hum = {b: b for b in s.bones if not any(b.startswith(c + '.') for c in s.chains) and not b.endswith(('Helper', 'Twist')) and not b.startswith('sleeve_')}
-        from mq import hands; hm = [o for n, o in s.ob.items() if n.startswith('hand') and s.V(n)[:, 0].mean() > 0]; shapes = hands.solve(s.arm.data.bones, hm[0] if hm else None) if 'leftThumbMetacarpal' in s.bones else {}
-        from mq import prop; held = prop.rig(s.arm, s.info.get('held') or {}, hm[0] if hm else None, shapes) if shapes else {}; s.cls.update({n: 'held' for h in held.values() for n in h['parts']})      # last: what she holds changes nothing about her
-        info = dict(shapes=shapes, held=held, bones=len(s.bones), humanoid=sorted(hum), helpers=[h[0] for h in s.helper_spec], chains=s.chains, classes=s.cls, faults=s.faults,
+        from mq import hands, prop; hm = [o for n, o in s.ob.items() if n.startswith('hand') and s.V(n)[:, 0].mean() > 0]; HI = s.info.get('held') or {}
+        shapes, holds = hands.solve(s.arm.data.bones, hm[0], {**prop.sizes(HI), **s.conf.get('holds', {})}) if hm and 'leftThumbMetacarpal' in s.bones else ({}, {})
+        held = prop.rig(s.arm, HI, hm[0], shapes, holds) if shapes else {}; s.cls.update({n: 'held' for h in held.values() for n in h['parts']})      # last: what she holds changes nothing about her
+        info = dict(shapes=shapes, holds=holds, held=held, bones=len(s.bones), humanoid=sorted(hum), helpers=[h[0] for h in s.helper_spec], chains=s.chains, classes=s.cls, faults=s.faults,
                     hands=getattr(s, 'hand_info', {}), skirt=getattr(s, 'skirt', {}), hair={g: dict(parts=h['parts']) for g, h in getattr(s, 'hair', {}).items()}, sheets=getattr(s, 'sheets', {}), cloth={k: v for k, v in s.conf.get('cloth', {}).items() if k != 'bones'})
         json.dump(info, open(s.ws + '/out/rig.json', 'w'), indent=1)
         bpy.ops.wm.save_as_mainfile(filepath=s.ws + '/out/rig.blend')

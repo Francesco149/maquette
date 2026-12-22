@@ -102,8 +102,20 @@ Split where things **move apart, swap or have another material**; keep whole wha
 - Chibi: 2.5-3 heads tall; the head with hair is about 0.35-0.4 of the height. Neck thin and short, shoulders narrower
   than the head, hands and feet small and simple. Full size anime: 6-7 heads, legs at least half the height.
 - Limbs are never straight pipes. In side view the thigh goes forwards, the shin goes back: a soft S. The calf is fullest at
-  its upper third; the forearm just below the elbow.
+  its upper third; the forearm a third below the elbow.
 - The trunk tilts: chest forwards, waist in, hips back. Trace it in the side picture.
+
+## Arm and hand
+
+Leave them to the kit unless the design says otherwise: `BODY = body(..., arm=None, joints=..., heads=2.7)`, `HAND = hand('hand.L', BODY)`, `HAND.mirror()`, `skin([BODY, 'hand.*'], SKIN, hand=HAND)`. What they do, and what any arm of your own must do (two sessions with films went into it):
+- **The forearm swells and tapers**: fullest a third below the elbow (a quarter thicker than the wrist on a chibi, half as thick again at full size), then one long taper. No waist at the elbow, no pipe.
+- **The wrist is round**, on a chibi as deep as it is wide (0.030 of her height), at full size 0.85. A ribbon looks right from the front and wrong in every film.
+- **The hand continues it**: the same ring of points and the same slope, a heel as deep as the wrist, the flare to the knuckles only after a third of the palm. A fist about twice as wide as the wrist, no more.
+- **Knuckles step down toward the little finger**, whose edge turns under; index and middle are high. That corner decides whether a fist looks soft or like a box.
+- The thumb grows out of a ball at the heel, below and in front of the palm. In a fist it lies across the first two fingers from outside.
+- Wrist to middle fingertip: 0.08 of her height at 2.7 heads, 0.10 at 6.5; there the palm is longer, all of it narrower and flatter, the fingers a third slimmer.
+- **Skin lines**: without a warm line where fingers and thumb touch, a fist is one pale lump. They belong on the sides of the fingers, so that they show when it closes; never dark. A wrist inside a wide sleeve blushes (`cuff=1`).
+`check` measures wrist and forearm (`arm` in the report). After the rig, `./mq.sh hands` shows every shape and says LOOK where light shines through a fist or the thumb sits in a finger, `./mq.sh hands arm` the bare arm.
 
 ## Let somebody else draw her
 

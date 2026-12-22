@@ -74,6 +74,17 @@ def lay(H, info, V, F):
     th = min((down(cost, s, [16, 12, 14, 12, 12], (-25, -45, -60, -12, -8), (110, 60, 60, 65, 80)) for s in ((40, 10, 0, 20, 20), (70, 0, 20, 30, 30), (30, 25, -20, 10, 30), (85, 10, 0, 10, 45), (10, 0, 0, 5, 5))), key=cost)
     tips = {f: min(min(gap(Q[f], H.r[f], k)) for k in (1, 2)) for f in FI} | {'Thumb': min(gap(H.thumb(th), rt, 2))}; return M, [round(float(v), 2) for f in FI for v in full(S[f])] + [round(float(v), 2) for v in th], {f: round(1000 * g, 1) for f, g in tips.items()}
 
+def sizes(HI):
+    """How big her own racket is, as hands.solve() wants it: handle (half width, half thickness, length) and blade (radius, half thickness), read off the parts in their own frame. One size a grip: the first thing held that way."""
+    import bpy
+    out = {}
+    for I in HI.values():
+        how = SAME.get(I.get('how')); X = [A(o.data.vertices[i].co) * (1 - t) + A(o.data.vertices[j].co) * t for o in (bpy.data.objects[n] for n in I['parts']) for i, j in (e.vertices for e in o.data.edges) for t in (0, .25, .5, .75)]; X = np.abs(np.array(X)) * [1, 1, 0] + np.array(X) * [0, 0, 1]
+        if not how or how in out: continue
+        if how == 'palm_ball': out[how] = dict(r=float(X[:, 2].max())); continue
+        h = -X[:, 2].min(); on = np.abs(X[:, 2]) < .6 * h; off = X[:, 2] > h * 1.4
+        if h > 0 and on.any() and off.any(): out[how] = dict(handle=(float(X[on, 0].max()), float(X[on, 1].max()), float(2 * h)), blade=(float(X[off, 0].max()), float(np.percentile(X[off, 1], 95))))
+    return out
 def rig(arm, HI, hand_mesh, shapes, holds=None):
     """The held things of build.json (HI) onto her rig: a bone prop_NAME under the hand, the parts laid into it, the hand's shape hold_NAME. Returns what clip, film and check need to know of them. holds: grips hands.py has solved itself, {name: at, along, face} at her left hand."""
     import bpy
@@ -90,12 +101,12 @@ def rig(arm, HI, hand_mesh, shapes, holds=None):
         S = np.diag([-1., 1, 1, 1]); M = M if g > 0 else S @ M @ S; shapes['hold_' + name] = shape; b = 'prop_' + name; pa = {'L': 'left', 'R': 'right'}[I['hand']] + 'Hand'
         bpy.context.view_layer.objects.active = arm; bpy.ops.object.mode_set(mode='EDIT'); e = arm.data.edit_bones.new(b); e.head = M[:3, 3]; L = float(np.vstack(W)[:, 2].max()) * .6; e.tail = M[:3, 3] + M[:3, 2] * L; e.align_roll(tuple(-M[:3, 1])); e.parent = arm.data.edit_bones[pa]; e.use_deform = True; bpy.ops.object.mode_set(mode='OBJECT')
         for o in obs: o.data.transform(Matrix(M.tolist())); o.vertex_groups.clear(); o.vertex_groups.new(name=b).add(range(len(o.data.vertices)), 1., 'REPLACE'); o.modifiers.new('rig', 'ARMATURE').object = arm; o.parent = arm; o.hide_render = False; o.hide_set(False)
-        J = dict(hand=I['hand'], bone=b, parts=I['parts'], plate=I['plate'], colors=I['colors'], M=M.round(5).tolist(), gaps=gaps)
+        J = dict(hand=I['hand'], how=I.get('how', ''), bone=b, parts=I['parts'], plate=I['plate'], colors=I['colors'], M=M.round(5).tolist(), gaps=gaps)
         if len(I['plate']) == 2:
             Q = [bpy.data.objects[n].data for n in I['plate']]; mm = []
             for q in Q: X = A([v.co for v in q.vertices], float); n_ = M[:3, 1]; fl = [list(p.vertices) for p in q.polygons if abs(A(p.normal) @ n_) > .8]; mm.append(moments(X, fl))
             J.update(mid=((mm[0][0] + mm[1][0]) / 2).round(5).tolist(), half=round(float(np.linalg.norm(mm[0][0] - mm[1][0]) / 2), 5), cov=((mm[0][1] + mm[1][1]) / 2).tolist(), area=round(float(mm[0][2]), 6), n=(-M[:3, 1]).round(5).tolist())      # at rest, in the room: middle, spread and the way its first plate looks
-        out[name] = J; print(f'HELD {name}: in her {I["hand"]} hand; each finger from it (thousandths of her height): ' + ', '.join(f'{f} {x:g}' for f, x in gaps.items()))
+        out[name] = J; print(f'HELD {name}: in her {I["hand"]} hand, ' + ('each finger from it (thousandths of her height): ' + ', '.join(f'{f} {x:g}' for f, x in gaps.items()) if gaps else f'the shape {SAME.get(I.get("how"), "soft")}'))
     return out
 
 # ------------------------------------------------------------ in a clip (clip.py)
@@ -162,7 +173,7 @@ def grasp(K):
     from mathutils.bvhtree import BVHTree
     out = {}
     for n, I in shown(K).items():
-        if not I['gaps']: continue                                       # it lies on the palm, or hands.py answers for the grip
+        if I.get('how') == 'palm': continue                                 # it lies on the palm
         o = next((o for o in K.meshes if o.name == 'hand.' + I['hand']), None)
         if o is None: continue
         if o.name not in OWN: gi = {g.index: g.name for g in o.vertex_groups}; OWN[o.name] = A([next((i for i, f in enumerate(('Thumb', 'Index', 'Middle', 'Ring', 'Little')) if f in gi[max(v.groups, key=lambda x: x.weight).group]), -1) if v.groups else -1 for v in o.data.vertices])
