@@ -61,7 +61,7 @@ if FILM:
         ok, f = cap.read()
         if not ok: break
         V.append(f)
-    CAM = {v['name']: P[v['name'] + '_cam'] for v in J['views']}; WHEN = []; when = lambda f: WHEN[min(max(f, 0), len(WHEN) - 1)] if WHEN else f; tm = lambda f: min(T - 1, len(V) - 1, round(when(f) / 30 * fps))      # when: a clip with a time of its own (moves.play time=), which frame of the film each of its frames is; B = lambda s, b, t: G[t, bones.index(SIDE[s] + b)][:3, 3]
+    CAM = {v['name']: P[v['name'] + '_cam'] for v in J['views']}; WHEN = []; when = lambda f: WHEN[min(max(f, 0), len(WHEN) - 1)] if WHEN else f; tm = lambda f: min(T - 1, len(V) - 1, round(when(f) / 30 * fps)); B = lambda s, b, t: G[t, bones.index(SIDE[s] + b)][:3, 3]      # when: a clip with a time of its own (moves.play time=), which frame of the film each of its frames is; B = lambda s, b, t: G[t, bones.index(SIDE[s] + b)][:3, 3]
     def see(v, p): c = CAM[v['name']]; q = np.asarray(p, float) - c[6:9]; return np.array([c[10] / 2 + q @ c[:3] * c[9], c[11] / 2 - q @ c[3:6] * c[9]])
     def film_arm(v, s, f):
         """Wrist and elbow of the film in this view: the solved skeleton, put right by the patch of skin where the hand was found."""
