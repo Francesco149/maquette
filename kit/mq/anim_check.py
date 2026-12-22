@@ -8,8 +8,8 @@ Writes out/anim/CLIP.md (each fault with frames and place; mq.sh joins them into
   out/look_time_<clip>.jpg  time as a picture: a strip of pixels through head, hands and feet, frame after frame (slice.py): what snaps is a step
   out/anim/<clip>/           every frame, 3/4, front and side, and close to from both sides, for the videos (mq.sh makes out/anim/<clip>.mp4 and <clip>_close.mp4)
 The checks:
-  seen      the legs a skirt hides at rest (2.5 cm in from its edges) must not come into sight: rays from it to eight cameras
-            round her in every frame, so a crossing nobody can see is no fault and one seen only from dead ahead is
+  seen      the legs a skirt hides at rest (2.5 cm in from its edges), and the tail of a robe tucked into it, must not come into sight: rays from
+            them to eight cameras round her in every frame, so a crossing nobody can see is no fault and one seen only from dead ahead is
   covered   the same judged on the surface (vertices and face points out through the garment over them): says where
   sleeve    the arm does not come through its sleeve (a lining faces the arm, so `covered` cannot tell); a wide sleeve may slide down a raised arm and bare it
   lining    nowhere round her does one look through a wide sleeve: where its back would show there is lining or the arm, not her clothes or the air; and no lining shows outside
@@ -148,20 +148,34 @@ def hidden_at_rest():
             hem = posed(g)[0][:, 2].min()
             if any(c[2] > hem + .03 and v for c, v in zip(C_, vis)) and g not in OPEN: OPEN.append(g)
         if len(hid): HIDDEN[o.name] = [(list(F[i])) for i in hid]
+    SK = [g for g in GARMENT if cls[g.name] == 'skirt']; TS = {g.name: tree(g) for g in SK}
+    for o in [o for o in CHECKED if SK and cls.get(o.name) == 'cloth']:     # a robe's tail tucked into a skirt: its hem is an open edge, which `covered` does not judge, and came out through the deepest pleat of a leaning skirt with every check green
+        V, _, F = posed(o); C_ = np.array([V[list(f)].mean(0) for f in F]); N_ = [Vector(np.cross(V[f[1]] - V[f[0]], V[f[2]] - V[f[0]])).normalized() for f in F]; vis = np.array([any(n.dot(d) > 0 and T.ray_cast(Vector(c) + d * .0006, d, 3.)[0] is None for d in D) for c, n in zip(C_, N_)])
+        gi = {g.index: g.name for g in o.vertex_groups}; leg = [bool(v.groups) and any(k in gi[max(v.groups, key=lambda x: x.weight).group] for k in ('Leg', 'Foot', 'Toe')) for v in o.data.vertices]      # not socks: a step shows them
+        under = lambda c, n: any(h[0] is not None and h[1].dot(n) > 0 for h in (t.ray_cast(Vector(c) + n * .0003, n, .03) for t in TS.values()))
+        hid = np.array([i for i, (c, n) in enumerate(zip(C_, N_)) if not vis[i] and not all(leg[j] for j in F[i]) and under(c, n)], int)
+        if vis.any() and len(hid): d = cKDTree(C_[vis]).query(C_[hid])[0]; hid = hid[d > .025 * BIG]
+        if len(hid): HIDDEN[o.name] = [list(F[i]) for i in hid]
+
+def spread(P_):
+    """Five points of a leg's face; nine of a quad of cloth: what shows of it in a pleat is a strip."""
+    c = P_.mean(0); return [c] + [(c + p) / 2 for p in P_]
+def spread9(P_):
+    return [(P_[0] * (1 - u) + P_[1] * u) * (1 - v) + (P_[3] * (1 - u) + P_[2] * u) * v for u in (.08, .5, .92) for v in (.08, .5, .92)] if len(P_) == 4 else spread(P_)
 
 def seen_now():
-    """{camera angle: visible area in mm2 on a 1 m figure, points} of what was hidden at rest: rays from five points a face to eight cameras."""
+    """{camera angle: visible area in mm2 on a 1 m figure, points} of what was hidden at rest: rays from points on each face to eight cameras."""
     if not HIDDEN: return {}
     T = scene_tree(); out = {}
     for n, faces in HIDDEN.items():
         V, _, _ = posed(bpy.data.objects[n])
         for f in faces:
-            P_ = V[f]; c = P_.mean(0); ar = .5 * np.linalg.norm(np.cross(P_[2 % len(f)] - P_[0], P_[-1] - P_[1 % len(f)])) * 1e6; pts = [c] + [(c + p) / 2 for p in P_]; nv = np.cross(P_[1] - P_[0], P_[2] - P_[0])
+            P_ = V[f]; ar = .5 * np.linalg.norm(np.cross(P_[2 % len(f)] - P_[0], P_[-1] - P_[1 % len(f)])) * 1e6; cloth = cls.get(n) != 'skin'; pts = spread9(P_) if cloth else spread(P_); nv = np.cross(P_[1] - P_[0], P_[2] - P_[0])
             for a, e in CAMS:
                 d = ray_dir(a, e)
-                if cls.get(n) == 'skin' and d.dot(Vector(nv)) <= 0: continue
+                if d.dot(Vector(nv)) <= 0: continue
                 hit = [p for p in pts if T.ray_cast(Vector(p) + d * .0006, d, 3.)[0] is None]
-                if hit and OPEN: hit = [p for p in hit if any(h[0] is not None and (Vector(p) - h[0]).dot(h[1]) > .0012 for h in (tree(g).find_nearest(Vector(p), .04) for g in OPEN))]      # through a slit one may look in: a fault is only the leg that has come out through the cloth
+                if hit and OPEN and not cloth: hit = [p for p in hit if any(h[0] is not None and (Vector(p) - h[0]).dot(h[1]) > .0012 for h in (tree(g).find_nearest(Vector(p), .04) for g in OPEN))]      # through a slit one may look in: a fault is only the leg that has come out through the cloth
                 if hit: r = out.setdefault((a, n), [0., []]); r[0] += ar * len(hit) / len(pts); r[1] += hit
     return {k: v for k, v in out.items() if v[0] >= 25. * BIG ** 2}
 
