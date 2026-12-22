@@ -98,9 +98,10 @@ def drape(src, name, levels, edge=None, seg=32, lined=True, thick=.003, wind=0.,
     if armhole:                                                            # faces inside the egg go; the points left on the cut's edge move onto it
         c, e = A(armhole[:2]), A(armhole[2:]); q = lambda P: np.linalg.norm((P[..., 1:] - c) / e, axis=-1); far = np.abs(X[:, 0]) > .3 * np.abs(X[:, 0]).max(); hole = {tuple(f) for f in F if far[f].all() and q(X[f].mean(0)) < 1}; cut = {i for f in hole for i in f}; F = [f for f in F if tuple(f) not in hole]
         for i in cut & {i for f in F for i in f}: d = X[i, 1:] - c; d = c + d / max(q(X[i]), 1e-6) - X[i, 1:]; X[i, 1:] += d; X[i + k, 1:] += d
-    ed = {(a, b) for f in F for a, b in zip(f, f[1:] + f[:1])}; rim = [(a, b) for a, b in ed if (b, a) not in ed]; F = ([[a + k, d + k, c + k, b + k] for a, b, c, d in F] if lined else []) + F + [[b, a, a + k, b + k] for a, b in sorted(rim)]      # the lining first: it shares the cloth's texture, and the cloth paints over it
+    ed = {(a, b) for f in F for a, b in zip(f, f[1:] + f[:1])}; rim = [(a, b) for a, b in ed if (b, a) not in ed]; nl = len(F) if lined else 0; F = ([[a + k, d + k, c + k, b + k] for a, b, c, d in F] if lined else []) + F + [[b, a, a + k, b + k] for a, b in sorted(rim)]      # the lining first: it shares the cloth's texture, and the cloth paints over it
     al = np.r_[0, np.cumsum(np.linalg.norm(np.diff(R, axis=0), axis=2).max(1))]; per = float(np.linalg.norm(np.diff(R, axis=1), axis=2).sum(1).max()); u = np.arange(n) / (n if not edge else n - 1) * per; uv = np.array([(u[j], al[i]) for i in range(m) for j in range(n)]); uv = np.vstack([uv, uv])
     p = Part(name, X, F, uv, mat, texel=texel); _consistent(p)
+    p.lined = nl                                                           # its first faces are lining: the checks look at the cloth alone
     if not edge: p.wrap = (n, per)
     e = p.v - [0, cy, 0]; f = p.f[0]; nv = np.cross(p.v[f[1]] - p.v[f[0]], p.v[f[2]] - p.v[f[0]])      # the first face looks at her if there is a lining, away from her if not
     if (nv[:2] * e[f].mean(0)[:2]).sum() * (-1 if lined else 1) < 0: p.flip()

@@ -2,6 +2,7 @@
 other kind of body: a face a seventh of her height, a bust with loops of its own, cloth that hangs on it, thighs that touch, a jacket worn open, a wrapped skirt with a slit. Not a quality sample."""
 SKIN, BLUSH, INK, HAIR, JACKET, TOP, SKIRT, SOCK, SHOE, TRIM = '#f8ddcd', '#eeb0a0', '#33222e', '#4b4f7d', '#b04a43', '#f3ece0', '#38445c', '#2b2a36', '#5a3630', '#e2c48a'
 def pair(p, color): fill(p, color); fill(p.mirror(), color); return p
+import math
 K = lambda *rows: [tuple(v / 1000 for v in r) for r in rows]                # thousandths of her height
 
 # ---- face: the same calls as a chibi's, a third as wide (.044 against .128), the full-size profile, narrower eyes set higher
@@ -41,7 +42,8 @@ fill(drape(BODY, 'top', [(.788, .003, 0), (.765, .004, 0), (.742, .004, 0), (.72
 front = lambda z: 23 + 16 * max(0., (z - .74) / .07) + 8 * max(0., (.70 - z) / .08)
 fill(drape(BODY, 'jacket', [(.815, .006, 0), (.800, .008, 0), (.780, .010, 0), (.757, .011, 0), (.735, .012, .2), (.712, .012, .5), (.688, .012, .8), (.664, .012, .8), (.644, .012, .8), (.636, .011, .8)],
            edge=lambda z: (front(z), 360 - front(z)), seg=40, armhole=HOLE), JACKET)
-pair(shell(BODY, 'sleeve.L', lambda x, y, z: x > .064 and (z > .728 or x > .100 and z > .70 or x > .125) and x < .285, .0085), JACKET)
+def on_arm(x, y, z): t = (x - .083) * .72 - (z - .768) * .69; return t > -.016 and x < .285 and math.hypot(x - .083 - .72 * t, z - .768 + .69 * t, y - .010) < .040      # along the arm, near its middle line
+pair(shell(BODY, 'sleeve.L', on_arm, .0085), JACKET)
 SLIT = 34
 fill(drape(BODY, 'skirt', [(.624, .009, 0), (.606, .008, 0), (.580, .007, .1), (.550, .007, .2), (.520, .007, .2), (.490, .007, .3), (.460, .008, .5), (.430, .009, .6), (.400, .011, .7), (.385, .012, .7)], seg=44, wind=.006,
            edge=lambda z: (SLIT + 4 - 26 * min(1, max(0, (z - .43) / .19)), SLIT + 360 - 14 * min(1, max(0, (.47 - z) / .10)))), SKIRT)

@@ -386,6 +386,7 @@ class Rig:
                 for sn in getattr(s, 'skirt', {}):
                     sk2 = s.skirt[sn]
                     if X[:, 2].min() < sk2['hem'] + (sk2['top'] - sk2['hem']) * .4: continue      # socks and shoes under the hem
+                    if s.on_trunk(X) and X[:, 2].min() > sk2['top'] - .01: continue      # a short jacket ends above the skirt and has nothing to do with it
                     Ws, ds = s.copy_part(X, sn); _, dk = s.skin['kd'].query(X)
                     m = ds < np.minimum(dk, .012)
                     if m.any():
@@ -441,7 +442,7 @@ class Rig:
     def armholes(s, own=.33, cap=.9, amount=.87):
         """A sleeve is sewn to its robe: both edges ride the collarbone together, the sleeve easing to the arm's own weights within `cap`
         or where it ends (a short sleeve must leave with the arm, and the skin under it follows the sleeve), the robe to the trunk's within `own` (arm lengths; swept on eight poses)."""
-        La = sum((s.bones[b][1] - s.bones[b][0]).length for b in ('leftUpperArm', 'leftLowerArm')); own, cap = own * La, cap * La
+        La = sum((s.bones[b][1] - s.bones[b][0]).length for b in ('leftUpperArm', 'leftLowerArm')); own, cap = own * min(La, 2.9 * s.J['shoulder.L'].x), cap * La      # long arms do not make a wider seam: at full size it would reach her breastbone
         from scipy.spatial import cKDTree
         trunk = [n for n, c in s.cls.items() if c == 'cloth' and s.on_trunk(s.V(n))]
         for n, c in list(s.cls.items()):
@@ -650,15 +651,15 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
             if 'Leg' in b or 'Foot' in b or 'Toes' in b: continue
             p, q = np.array(s.bones[b][0]), np.array(s.bones[b][1]); d = q - p; t = np.clip((x - p) @ d / (d @ d), 0, 1); u = x - p - t * d; ln = np.linalg.norm(u)
             if ln < 1e-5: continue
-            u = Vector(u / ln); best = None
-            if 'UpperArm' in b and (t < .22 or ln > s.R['elbow.L'] * 1.35): b = 'chest'                           # the armpit and the side below it belong to the trunk
+            u = Vector(u / ln); best = None; pit = 'UpperArm' in b and (t < .22 or ln > s.R['elbow.L'] * 1.35)
+            if pit: b = 'chest'                           # the armpit and the side below it belong to the trunk
             for n, T in G:
-                if (s.cls[n] == 'sleeve') == (b in HUM or 'Shoulder' in b) and any(s.cls[m] == 'sleeve' for m, _ in G): continue      # the trunk follows the jacket, the arm its sleeve
+                if not (pit and s.cls[n] == 'sleeve' and n not in s.sheets) and (s.cls[n] == 'sleeve') == (b in HUM or 'Shoulder' in b) and any(s.cls[m] == 'sleeve' for m, _ in G): continue      # the trunk follows the jacket, the arm its sleeve
                 h = T.ray_cast(Vector(x) + u * 1e-4, u, reach)
                 if h[0] is not None and (best is None or h[3] < best[1]): best = (n, h[3], h[0])
-            if best is None and (b in HUM or 'Shoulder' in b) and b != 'head':      # at an open armhole the line meets nothing: the nearest jacket
+            if best is None and (b in HUM or 'Shoulder' in b) and b not in ('head', 'neck'):      # at an open armhole the line meets nothing: the nearest jacket
                 for n, T in G:
-                    if s.cls[n] == 'sleeve' or s.small(n): continue
+                    if s.cls[n] == 'sleeve' and not (pit and n not in s.sheets) or s.small(n): continue      # at the shoulder a tight sleeve's own top counts as well: skin under it that kept to the jacket would stick out as she lifts the arm
                     q_ = T.find_nearest(Vector(x), reach * .6)
                     if q_[0] is not None and (best is None or q_[3] < best[1]): best = (n, q_[3], q_[0])
             if best is None: continue
