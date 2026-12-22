@@ -41,7 +41,15 @@ def thing(n):
     if 'r' in z: return add('ball', z['r'] * 3, (0, 0, 0), (1, .62, .2))
     (a, b, l), (r, t) = z['handle'], z['blade']; add('stick', (a, b, l / 2), (0, 0, 0), (.62, .42, .24)); c = l / 2 + r * .97
     for k, col in ((.5, (.80, .16, .18)), (-.5, (.16, .15, .18))): add('disc', (r, r, t / 2), (0, t * k, c), col)
+L0 = [tuple(v) for v in (pal, m_, a, w)]
+for k, n in [(k, n) for k, n in enumerate(names) if n.startswith('hold_')]:      # her own things (prop.py), in the hand that holds them
+    h = C.RIGI['held'][n[5:]]; sd = h['hand']; g = -1 if sd == 'R' else 1; pal_, up_, a_, w_ = (Vector((v[0] * g, v[1], v[2])) for v in L0); shown = {o.name: o.hide_render for o in bpy.data.objects if o.type == 'MESH'}
+    for o in shown: bpy.data.objects[o].hide_render = not (o.startswith('hand.' + sd) or o in h['parts'])
+    motion.reset(arm); hands.put(C, sd, lambda q, d=0.: 1. if q == f'shape{sd}.' + n else d, [8, 20, 20, 20, 20]); bpy.context.view_layer.update()
+    for j, (vn, d) in enumerate((('palm', pal_), ('thumb side', a_), ('back', -pal_), ('between', (pal_ + a_ * .8 + up_ * .4).normalized()))): shot(f'{k * 4 + j:02d}_{n} {vn}', w_ + up_ * H.L * .82, d, up_, H.L * 3)
+    for o, x in shown.items(): bpy.data.objects[o].hide_render = x
 for k, n in enumerate(names):
+    if n.startswith('hold_'): continue
     motion.reset(arm); hands.put(C, 'L', lambda q, d=0.: 1. if q == 'shapeL.' + n else d, [8, 20, 20, 20, 20]); bpy.context.view_layer.update(); thing(n); c = w + m_ * H.L * .82
     for j, (vn, d) in enumerate(VIEWS): shot(f'{k * 4 + j:02d}_{n} {vn}', c, d, m_, H.L * 2.15)
-print('HANDS', '\nHANDS '.join(hands.facts(B, next(o for o in bpy.data.objects if o.name == 'hand.L'), {n: T[n] for n in names + ['fat'] if n in T}, C.RIGI.get('holds')) if names else ['arm'])); sys.stdout.flush(); os._exit(0)
+print('HANDS', '\nHANDS '.join(hands.facts(B, next(o for o in bpy.data.objects if o.name == 'hand.L'), {n: T[n] for n in names + ['fat'] if n in T and not n.startswith('hold_')}, C.RIGI.get('holds')) if names else ['arm'])); sys.stdout.flush(); os._exit(0)

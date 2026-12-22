@@ -81,6 +81,20 @@ def facing(c, s, keys, ease=6):
         v /= np.linalg.norm(v); o /= max(np.linalg.norm(o), 1e-9); t = math.atan2(np.cross(o, v) @ d, o @ v) * w; h[i, 3:6] = o * math.cos(t) + np.cross(d, o) * math.sin(t)
     h[:, 3:6] = c.take.blur(h[:, 3:6], 1.2); h[:, 3:6] /= np.maximum(np.linalg.norm(h[:, 3:6], axis=1, keepdims=True), 1e-9); return c
 
+def through(c, s, frames):
+    """One arm of a played clip goes only through its poses at these frames, on a smooth line from each to the next: through(c, 'L', [0, 30, 40, 60]). For the arm that does not act: a film knows little of how far before her chest a free hand is, and
+    what it does between two good poses is often a guess. Pick the poses that read (./mq.sh beside), leave out the ones inside her."""
+    if c.take is None: raise TypeError('through() is for a clip that is played (moves.play)')
+    K = sorted(set(float(f) for f in frames)); r = c.take.rate; n = c.take.n; at = np.clip(np.array(K) * r, 0, n - 1); u = np.interp(np.arange(n), at, np.arange(len(K))); i = np.minimum(u.astype(int), len(K) - 2); w = u - i; w = w * w * (3 - 2 * w)
+    for k in ('arm', 'hand', 'clav', 'fing', 'touch'):
+        v = c.take.T.get(k + s)
+        if v is None: continue
+        P = np.stack([v[int(round(f))] for f in at]); x = P[i] + (P[i + 1] - P[i]) * w[:, None]
+        for a_, b_ in {4: ((0, 4),), 6: ((0, 3), (3, 6)), 7: ((0, 3), (3, 6))}.get(v.shape[1], ()): x[:, a_:b_] /= np.maximum(np.linalg.norm(x[:, a_:b_], axis=1, keepdims=True), 1e-9)
+        v[:] = c.take.blur(x, 1.5)
+    if 'pair' in c.take.T and c.take.T['pair'] is not None: c.take.T['pair'][:, 3] = 0
+    return c
+
 def cut(c, a, b, *what):
     """Takes the keys between frames a and b off the channels that begin with `what` ('handR', 'armR', 'face.'; none: all of them): for a stretch to key anew."""
     for k, K in c.keys.items():
@@ -88,11 +102,11 @@ def cut(c, a, b, *what):
             for f in [f for f in K if a < f < b]: del K[f]
     return c
 
-def play(name, clip=None, frames=None, speed=1., amount=1., stride=1., out=None, stance=1., carriage=None, mirror=False, start=0, end=None, blink=True, happy=.15, ws=None):
+def play(name, clip=None, frames=None, speed=1., amount=1., stride=1., out=None, stance=1., carriage=None, mirror=False, start=0, end=None, blink=True, happy=.15, ws=None, time=None):
     """Motion made by people, on her (mq/library.py; what there is: ./mq.sh library). play('talk', 'idle_talking'). speed or frames: its time; amount: larger or smaller about its mean pose; stride: of the steps; out: the arms further
-    from the body (deg; by itself 7 in wide sleeves); stance: how wide she stands; carriage: how far she holds herself as herself (1) or as the one who made it (0; by itself .85, and 0 for a clip kept from one of ours, whose stance is hers already); start, end: a part of a one-shot. Then make it hers: every channel keyed on it is an offset, hand_ik and the face as always."""
+    from the body (deg; by itself 7 in wide sleeves); stance: how wide she stands; carriage: how far she holds herself as herself (1) or as the one who made it (0; by itself .85, and 0 for a clip kept from one of ours, whose stance is hers already); start, end: a part of a one-shot; time=[(0, 0), (12, 40), (17, 52), (50, 154)]: frame here, frame there, a curve through them: a stroke filmed slowly, played at its real pace. Then make it hers: every channel keyed on it is an offset, hand_ik and the face as always."""
     from mq import library
-    K = library.Take(library.find(clip or name, ws or WS or '.'), frames, speed, amount, mirror, start, end); L = BODY['leg']; step = math.hypot(*K.go) * K.n / 2.
+    K = library.Take(library.find(clip or name, ws or WS or '.'), frames, speed, amount, mirror, start, end, time); L = BODY['leg']; step = math.hypot(*K.go) * K.n / 2.
     K.carry((0. if K.own else .85) if carriage is None else carriage); K.stride = stride * (min(1., .205 / L / max(step, 1e-6)) if BODY.get('hem', .3) < .1 and step > 0 else 1.); K.out, K.stance = (7. if BODY.get('wide') and not K.own else 0.) if out is None else out, stance      # a floor-length skirt has only so much cloth
     c = Clip(name, K.frames, loop=K.loop, travel=(K.go[0] * K.n * L * K.stride, K.go[1] * K.n * L * K.stride, 0) if K.loop else (0, 0, 0)); c.take = K; n = K.frames
     if K.face:                                                           # a clip of ours brings its face

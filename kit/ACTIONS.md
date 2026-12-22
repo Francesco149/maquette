@@ -61,6 +61,20 @@ Read the general part once and only your action's line. **Play a library clip be
 | Sit down, get up | sitting_enter, sitting_exit, sitting_idle | the trunk leans 140 forward before the hips go back and down (90 back, 125 down in 25 frames); up: lean first, then rise |
 | Lie, get up | laytoidle | 1.5 s: elbow, hip, knee, then up; never in one go |
 
+## Strokes (a racket in her hand; measured on films of a right-hander, frames at the real pace)
+
+| Action | What it is |
+|---|---|
+| Ready | knees soft, trunk 10 deg forward, racket before the belly; small even sinkings of 7, 16 frames each, weight from foot to foot; eyes never leave the other side. Films well at natural speed |
+| Forehand | hips and chest turn away 50 to 60 deg in 17, racket low beside the hip, held 5; stroke in 5 to 7, hips first, to above the other eye; the hit in the middle; the end held 7 to 10; home in 16 to 26. The free arm folds before the chest and is flung out at the hit |
+| Backhand | **does not film.** From before the other hip, the elbow stays, the forearm unfolds: back 10, stroke 4 to 5, home 15 (not measured) |
+| Smash | step back and crouch in 17 to 24, racket behind the head; off the ground 6 to 8 before the hit, hit at the top over the head; racket down in 10; lands 12 after the hit, deep knees 6, home in 15 to 20. A floor-length skirt stretches and flares |
+| Serve | ball on the open palm, a dip of 18, tossed in 8, eyes and chin follow it, hips turn away; brush of 4 to 5 before the belly, home in 15 |
+
+**The film's text.** Begin: "Extreme slow motion: she is a table tennis player and plays one [stroke], the single stroke lasts the whole shot." One stroke a film. Then the phases in order, with left and right and heights: which foot steps, which way hips and shoulders turn, where the racket goes back to, the swing from where to where, which leg has the weight at the end, "and slowly comes back to her ready stance". What the free arm does; for a smash "shouting with a wide open mouth". The kit adds the racket's own sentence. Not "no ball"; for a serve name the ball. What worked:
+- forehand: "... plays one strong forehand topspin drive, the single stroke lasts the whole shot. Slowly she turns her hips and shoulders to her right and takes the racket back low beside her right hip, stepping back with the right foot, her weight on the right leg; then hips and shoulders turn to the left and the racket sweeps forward and up in front of her to above her left eyebrow, her weight now on the left leg; she follows through and slowly comes back to her ready stance."
+- smash: "... plays one jumping smash, the single stroke lasts the whole shot. Slowly she steps back with her right foot, turns her right shoulder back and raises the racket high behind her head, her left arm pointing up in front of her, her knees deeply bent; she jumps off the ground, and high in the air she swings the racket from above her head forward and down in front of her, shouting with a wide open mouth; she lands on both feet with bent knees and slowly comes back to her ready stance."
+
 ## What her body and clothes allow
 
 **A chibi's** arm ends at her cheek: a hand over the eyes, on the crown or stretched above the head does not work (a film will show it all the same), one at the mouth, the ear or the cheek does. Arms crossed on the chest collide. **A full-size figure** can do all of these; what limits her is her clothes. The sizes above are of chibis: hers are larger in arms and legs, smaller in the head, and a third slower.

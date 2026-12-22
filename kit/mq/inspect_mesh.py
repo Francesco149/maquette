@@ -173,7 +173,7 @@ def bend():
         if w > 3.2: fault(n, f'bend test: worst 1% of edges stretch {w}x (limit 3.2)')
     shots.run(None, OUT + '/bend_clay', dict(mode='clay', res=700, views={'front': [0, 0], 'q': [40, 10], 'side': [90, 0]})); shots.run(None, OUT + '/bend_tex', dict(mode='tex', res=700, views={'q': [40, 10]}))
 
-mesh_faults(); symmetry(); loops(); arms(); folds(); face_numbers(); details()
+mesh_faults(); ob = [o for o in ob if not o.get('held')]; symmetry(); loops(); arms(); folds(); face_numbers(); details()
 V4 = {'front': [0, 0], 'side': [90, 0], 'back': [180, 0]}
 if 'q' in task['views']: V4['q'] = task['views']['q']
 fc = task['face_focus']
@@ -192,4 +192,5 @@ shots.mode('wire'); bpy.context.scene.display.shading.color_type = 'OBJECT'
 for n, v in (('front', [0, 0]), ('q', [40, 0])): shots.camera(v, 900, fc); bpy.context.scene.render.filepath = f'{OUT}/facewire_{n}.png'; bpy.ops.render.render(write_still=True)
 for o in list(bpy.data.objects):
     if o not in tmp or o.type != 'MESH': bpy.data.objects.remove(o) if o.type == 'MESH' else None
-ob = [o for o in bpy.data.objects if o.type == 'MESH']; bend(); json.dump(rep, open(OUT + '/mesh.json', 'w'), indent=1)
+ob = [o for o in bpy.data.objects if o.type == 'MESH' and not o.get('held')]; bend();      # what she holds bends with nobody
+json.dump(rep, open(OUT + '/mesh.json', 'w'), indent=1)

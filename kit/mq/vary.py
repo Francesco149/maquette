@@ -56,12 +56,12 @@ def plan_of(w):
 # ------------------------------------------------------------ the film
 views = []; T = 0; V = []
 if FILM:
-    J = json.load(open(f'{D}/cams.json')); Z = np.load(f'{D}/{film}.fit.npz'); P = np.load(f'{D}/pts.npz'); fps = float(Z['fps']); G = Z['G']; T = len(G); bones = [str(b) for b in Z['bones']]; N = round((T - 1) / fps * 30); views = [v for v in J['views'] if not v.get('face')]; cap = cv2.VideoCapture(f'{D}/{film}.mp4')
+    J = json.load(open(f'{D}/{film}.cams.json' if os.path.exists(f'{D}/{film}.cams.json') else f'{D}/cams.json')); Z = np.load(f'{D}/{film}.fit.npz'); P = np.load(f'{D}/pts.npz'); fps = float(Z['fps']); G = Z['G']; T = len(G); bones = [str(b) for b in Z['bones']]; N = round((T - 1) / fps * 30); views = [v for v in J['views'] if not v.get('face')]; cap = cv2.VideoCapture(f'{D}/{film}.mp4')
     while True:
         ok, f = cap.read()
         if not ok: break
         V.append(f)
-    CAM = {v['name']: P[v['name'] + '_cam'] for v in J['views']}; tm = lambda f: min(T - 1, len(V) - 1, round(f / 30 * fps)); B = lambda s, b, t: G[t, bones.index(SIDE[s] + b)][:3, 3]
+    CAM = {v['name']: P[v['name'] + '_cam'] for v in J['views']}; WHEN = []; when = lambda f: WHEN[min(max(f, 0), len(WHEN) - 1)] if WHEN else f; tm = lambda f: min(T - 1, len(V) - 1, round(when(f) / 30 * fps))      # when: a clip with a time of its own (moves.play time=), which frame of the film each of its frames is; B = lambda s, b, t: G[t, bones.index(SIDE[s] + b)][:3, 3]
     def see(v, p): c = CAM[v['name']]; q = np.asarray(p, float) - c[6:9]; return np.array([c[10] / 2 + q @ c[:3] * c[9], c[11] / 2 - q @ c[3:6] * c[9]])
     def film_arm(v, s, f):
         """Wrist and elbow of the film in this view: the solved skeleton, put right by the patch of skin where the hand was found."""
@@ -224,8 +224,8 @@ def touch(r0, s):
     if not os.path.exists(p): return None
     import gzip; W = np.array(json.load(gzip.open(p, 'rt'))['tracks'].get('touch' + s) or [], float); K = []
     for a, b in beats(HP[s])[0]:
-        f = (a + b) // 2
-        if f >= len(W) or np.nanmax(W[f][[4, 9]]) < .5: continue
+        f = (a + b) // 2; g = round(when(f)) if FILM else f
+        if g >= len(W) or np.nanmax(W[g][[4, 9]]) < .5: continue
         o = subprocess.run(['bash', WS + '/mq.sh', 'eyeat', r0['dir'], clip, str(f), 'hand' + s], capture_output=True, text=True).stdout; m = re.search(r'x=(-?[\d.]+), y=(-?[\d.]+), z=(-?[\d.]+)', o)
         if m and .004 < math.hypot(*map(float, m.groups())) < .025: d = dict(zip('xyz', map(float, m.groups()))); K += [(int(a), d), (int(b), d)]
     return K or None
@@ -314,7 +314,9 @@ if FILM and view not in [v['name'] for v in J['views']]: view = views[0]['name']
 print(f"{clip}: {'film ' + film if FILM else 'no film read (./mq.sh film): only faults are measured'}; {'drafts' if draft else 'with cloth'}", flush=True)
 r0 = bake({})
 if 'broken' in r0: sys.exit(f"the clip as it is does not bake: {r0['broken']}")
-if FILM: HP = {s: np.array([B(s, 'Hand', tm(f)) for f in range(N + 1)]) for s in 'LR'}
+if FILM:
+    WHEN[:] = json.load(open(f"{r0['dir']}/out/anim/{clip}.json"))[clip].get('when') or []; N = len(WHEN) - 1 if WHEN else N
+    HP = {s: np.array([B(s, 'Hand', tm(f)) for f in range(N + 1)]) for s in 'LR'}
 else: shoot(r0, dict(facts=True)); HP = {s: np.array([q['wrist'] for q in json.load(open(f"{r0['dir']}/shot/facts_{s}.json"))['frames']]) for s in 'LR'}
 BEAT = {s: beats(HP[s])[3] for s in 'LR'}
 for w in opt.get('at', []):

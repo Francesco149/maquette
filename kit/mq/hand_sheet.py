@@ -8,6 +8,7 @@ Printed: where the wrist is bent or twisted further than a wrist goes, where han
 import sys, os, json, math, subprocess, numpy as np, cv2
 from PIL import Image, ImageDraw, ImageFont
 mode, WS, clip, film, side, *A = sys.argv[1:]; D = f'{WS}/out/film'; O = f'{WS}/out/hand/{clip}_{side}'; J = json.load(open(f'{D}/cams.json')); Z = np.load(f'{D}/{film}.fit.npz'); P = np.load(f'{D}/pts.npz'); fps = float(Z['fps']); T = len(Z['G']); n = round((T - 1) / fps * 30); arm = 'arm' in A; vid = 'video' in A; spec = next((a for a in A if a[0].isdigit()), '8'); nm = 'left' if side == 'L' else 'right'
+AN = f'{WS}/out/anim/{clip}.json'; WHEN = json.load(open(AN))[clip].get('when') if os.path.exists(AN) else None; when = lambda f: WHEN[min(f, len(WHEN) - 1)] if WHEN else f; n = len(WHEN) - 1 if WHEN else n      # a clip with a time of its own: which frame of the film each of its frames is
 bones = [str(b) for b in Z['bones']]; G = Z['G'][:, :, :3, 3]; wide = .30 if arm else .17; size = 320; OWN = ['palm', 'back', 'thumb edge', 'fingertips']
 if vid: F = list(range(n))
 elif ',' in spec: F = [int(x) for x in spec.split(',')]
@@ -22,7 +23,7 @@ def spot(v, t):
 if mode == 'plan':
     os.makedirs(O, exist_ok=True); V = []
     for v in J['views']:
-        see = [f for f in F if (lambda p: -20 < p[0] < v['size'][0] + 20 and -20 < p[1] < v['size'][1] + 20)(spot(v, min(T - 1, round(f / 30 * fps))))]
+        see = [f for f in F if (lambda p: -20 < p[0] < v['size'][0] + 20 and -20 < p[1] < v['size'][1] + 20)(spot(v, min(T - 1, round(when(f) / 30 * fps))))]
         if not v.get('face') or len(see) > len(F) / 3: V.append(v)
     N = min(4, max(1, len(F) // 4)); V = [v for v in V if not (vid and v['name'] == 'side')]
     for i in range(N): json.dump(dict(clip=clip, side=side, arm=arm, frames=F, size=size, wide=wide, views=V, own=OWN[:2] if vid else OWN, out=O, part=[i, N]), open(f'{O}/spec{i}.json', 'w'))
@@ -34,7 +35,7 @@ while True:
     V.append(f[..., ::-1])
 def crop(v, t, c):
     x0, y0 = v['box'][:2]; im = V[min(t, len(V) - 1)][y0:y0 + v['size'][1], x0:x0 + v['size'][0]]; k = size / (wide * v['px']); return Image.fromarray(cv2.warpAffine(im, np.float32([[k, 0, size / 2 - c[0] * k], [0, k, size / 2 - c[1] * k]]), (size, size), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_CONSTANT, borderValue=(207, 214, 220)))
-facts = json.load(open(f'{O}/facts.json')); at = lambda f: facts[min(f, len(facts) - 1)]; tm = lambda f: min(T - 1, round(f / 30 * fps)); png = lambda a, f: Image.open(f'{O}/{a}_{f:04d}.png').convert('RGB')
+facts = json.load(open(f'{O}/facts.json')); at = lambda f: facts[min(f, len(facts) - 1)]; tm = lambda f: min(T - 1, round(when(f) / 30 * fps)); png = lambda a, f: Image.open(f'{O}/{a}_{f:04d}.png').convert('RGB')
 if vid:
     W = size * (2 * len(S['views']) + 2); q = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{size}', '-r', '30', '-i', '-', '-c:v', 'libx264', '-crf', '20', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', f'{WS}/out/hand_{clip}_{side}.mp4'], stdin=subprocess.PIPE)
     for f in F: q.stdin.write(np.hstack([np.array(x) for v in S['views'] for x in (crop(v, tm(f), spot(v, tm(f))), png(v['name'], f))] + [np.array(png(a, f)) for a in OWN[:2]]).tobytes())

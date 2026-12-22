@@ -22,6 +22,7 @@ The checks:
   pops      no bone turns much faster in one frame than its usual pace (20 deg; a leg 26 while its foot is off the ground), no sleeve's corner jerks; a loop's last
             frame meets its first
   flicker   nothing takes another shape, shows another side or flashes up for a frame or two (flicker.py; out/look_flicker_<clip>.jpg: five frames in a row round the worst moments)
+  held      what she holds goes through no body, face, hair or clothes, and at least three fingers lie on it without sinking in (prop.py)
   stretch   edges stretch at most 2.6x (worst 0.5%) in any frame; a hanging sleeve 3.1x (its bag gathers and opens at the elbow); a skirt 3.2x (its columns part over the legs;
             4.2x where it spreads on the floor)
 Notes (not gates, for judging life): head lag behind the hips, how much the body moves, still stretches."""
@@ -31,7 +32,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from bpy_extras.object_utils import world_to_camera_view
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
-from mq import shots, flicker
+from mq import shots, flicker, prop
 import mq.clip as C
 
 A = sys.argv[sys.argv.index('--') + 1:]; WS = os.path.abspath(A[0]); DRAW = [int(x) for x in A[A.index('--draw') + 1].split('/')] if '--draw' in A else None
@@ -401,6 +402,8 @@ def motion_checks(name, J):
         if any(k in b for k in ('Leg', 'Foot', 'Toes', 'Knee')) and D[0].get('down'):      # a leg may snap just as its foot leaves or meets the ground, and in the air
             for i in range(len(s)):
                 if not all(D[k % n]['down'][sd] for k in range(i - 2, i + 4)): lim[i] = 26.
+        for m in J.get('marks', []):                                      # 140 degrees in five frames, eased, is 52 in the fastest
+            if m['name'] == 'hit': i = np.arange(len(s)); lim[(i > m['frame'] - 15) & (i < m['frame'] + 8)] = 55. if any(k in b for k in ('Arm', 'Hand', 'Shoulder', 'Elbow')) else 30.
         for i in np.where((s > lim) & (s > 3.5 * med))[0]:
             faults.append(('pops', f'{name}: {b} jumps {s[i]:.0f} deg between frames {i + 1} and {(i + 1) % n + 1} (its usual pace {med:.1f})', [int(i) + 1])); break
     fixes = [max(d['fix'].values()) for d in D]
@@ -534,6 +537,9 @@ def run():
             for part, r in st.items():
                 sk_ = cls.get(part) == 'skirt'; lim = (3.1 if part in (info.get('sheets') or {}) else 2.6) if not sk_ else 4.2 if posed(bpy.data.objects[part])[0][:, 2].min() < .02 else 3.2      # a skirt parts over the legs, and spreads where it lies on the floor
                 if r > lim: per.setdefault(('stretch', part), []).append((f, r))   # a skirt on columns: 3.2
+            for h_, (cut, at_, bad) in prop.cuts(sys.modules['__main__']).items():
+                if cut > .018: per.setdefault(('held', h_, at_), []).append((f, cut)); pts += bad
+            for h_, m_ in prop.grasp(sys.modules['__main__']).items(): per.setdefault(('grasp', h_, m_), []).append(f)
             FL.look()
             tips.append([[list(Vector(posed(bpy.data.objects[n_])[0][i_]) - P['upperChest'].head) for i_ in sh['watch']] + [list(P[sh['side'] + 'LowerArm'].tail - P['upperChest'].head)] for n_, sh in (info.get('sheets') or {}).items()])
             worst.append((len(pts), f, pts))
@@ -544,7 +550,11 @@ def run():
                 over = np.where((ac[:, q_] > 22) & (ac[:, q_] > 2.2 * hand[:, q_]) & (ac[:, q_] > 5 * ty[q_]), ac[:, q_], 0); i, k = np.unravel_index(int(over.argmax()), over.shape)
                 if over[i, k] > 0: faults.append(('pops', f'{name}: {p_} jerks between frames {i + 1} and {(i + 2) % n + 1} ({over[i, k]:.0f} mm a frame faster; usually {ty[q_, k]:.0f})', [i + 1]))
             notes.append('sleeves change pace by at most ' + ', '.join(f'{ac[:, q_].max():.0f} mm a frame ({p_}; the hand {hand[:, q_].max():.0f})' for q_, p_ in enumerate(info['sheets'])))
-        ff, fn, moments = FL.judge(J['loop']); faults += [('flicker', f'{name}: {t}', fr) for t, fr in ff]; notes += fn
+        ff, fn, moments = FL.judge(J['loop'], [m['frame'] - 1 for m in J.get('marks', []) if m['name'] == 'hit']); faults += [('flicker', f'{name}: {t}', fr) for t, fr in ff]; notes += fn
+        for (k, h_, x_), fr in [(k, v) for k, v in per.items() if len(k) == 3]:
+            del per[(k, h_, x_)]
+            if k == 'grasp': faults.append(('held', f'{name}: {h_}: {x_}, frames {fr[0]}-{fr[-1]} ({len(fr)} frames)', fr))
+            else: faults.append(('held', f'{name}: {h_} cuts through {x_}, frames {fr[0][0]}-{fr[-1][0]} ({len(fr)} frames), worst at {max(fr, key=lambda x: x[1])[0]}: {max(x[1] for x in fr) * 1000:.0f} mm of it', [x for x, _ in fr]))
         for (k, part), fr in per.items():
             if k == 'covered': faults.append(('covered', f'{name}: {part} shows through what covers it at rest, frames {fr[0]}-{fr[-1]} ({len(fr)} frames)', fr))
             if k == 'seen': faults.append(('seen', f'{name}: {part} (0 front, 90 her left) shows though it is hidden at rest, frames {fr[0][0]}-{fr[-1][0]} ({len(fr)} frames), most at {max(fr, key=lambda x: x[1])[0]} ({max(p for _, p in fr):.0f} mm2)', [x for x, _ in fr]))
@@ -555,7 +565,7 @@ def run():
             if k == 'hang' and len(fr) > 10: faults.append(('hang', f'{name}: {part} does not hang, frames {fr[0][0]}-{fr[-1][0]} ({len(fr)} frames), up to {max(x[1] for x in fr):.0f} deg off straight down', [x[0] for x in fr]))
             if k == 'inside': faults.append(('inside', f'{name}: {part} goes into the body or head, frames {fr[0][0]}-{fr[-1][0]}, up to {max(p for _, p in fr) * 1000:.0f} mm', [x for x, _ in fr]))
             if k == 'stretch': faults.append(('stretch', f'{name}: {part} stretches {max(r for _, r in fr):.1f}x, frames {fr[0][0]}-{fr[-1][0]}', [x for x, _ in fr]))
-        gates[name] = {k: sum(1 for f in faults if f[0] == k) == 0 for k in ('seen', 'covered', 'sleeve', 'lining', 'through', 'hang', 'inside', 'feet', 'floor', 'pops', 'flicker', 'stretch')}
+        gates[name] = {k: sum(1 for f in faults if f[0] == k) == 0 for k in ('seen', 'covered', 'sleeve', 'lining', 'through', 'hang', 'inside', 'feet', 'floor', 'pops', 'flicker', 'stretch') + (('held',) if J.get('held') else ())}
         report += [f'## {name} ({J["frames"]} frames{", loop" if J["loop"] else ""})', ''] + [f'- FAIL {k}: {m}' for k, m, _ in faults] + [f'- note: {m}' for m in notes] + ['']
         worst.sort(key=lambda w: -w[0]); shots_w = []
         for k, (cnt, f, pts) in enumerate(worst[:3]):
