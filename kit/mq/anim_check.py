@@ -553,7 +553,7 @@ def run():
             for part, a_ in [q for q in hanging().items() if judged(q[0])]:
                 if a_ > max(105, rest_lean(part) + 60): per.setdefault(('hang', part), []).append((f, a_))
             for (a, part), (ar, bad) in half(f, seen_now).items(): per.setdefault(('seen', f'{part} from {a} deg'), []).append((f, ar)); pts += bad
-            for part, (bad, pen) in half(f, inside, base).items() if not ONLY else []:
+            for part, (bad, pen) in inside(base).items() if not ONLY else []:
                 per.setdefault(('inside', part), []).append((f, pen)); pts += list(bad)
             st = stretch()
             for part, r in st.items():
