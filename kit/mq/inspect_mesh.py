@@ -10,7 +10,7 @@ a = sys.argv[sys.argv.index('--') + 1:]; WS = os.path.abspath(a[0]); src = a[1] 
 OUT = WS + '/out/check'; os.makedirs(OUT, exist_ok=True); task = json.load(open(WS + '/ref/task.json'))
 info = json.load(open(WS + '/out/build.json')) if os.path.exists(WS + '/out/build.json') else {'joints': {}, 'face': None, 'parts': {}}
 shots.load(src); ob = [o for o in bpy.data.objects if o.type == 'MESH']; rep = {'parts': {}, 'faults': []}
-fault = lambda p, t, n=1: rep['faults'].append([p, t, n])
+FULL = task.get('kind') == 'full'; fault = lambda p, t, n=1: rep['faults'].append([p, t, n])
 
 def mesh_faults():
     tris = 0
@@ -99,7 +99,9 @@ def details():
         az = math.degrees(math.atan2(c.x, -c.y)) if math.hypot(c.x, c.y) > .02 else 0; az = math.copysign(35, c.x) if any(n.startswith('hand') for n in names) else az; f = [c.x, c.y, c.z, max(s * 1.35, .07)]
         for m in ('tex', 'clay'): shots.run(None, f'{OUT}/detail_{m}', dict(mode=m, res=420, focus=f, views={f'{i:02d}': [az, 8]}))
     rep['details'] = [g[2] for g in G[:14]]
-    h = [0, .02, task['face_focus'][2] - .02, .62]; shots.run(None, OUT + '/hair', dict(mode='clay', res=560, focus=h, views={f'{i}': [i * 45, 12] for i in range(8)}))
+    h = [0, .02, task['face_focus'][2] - .02, .62]
+    if FULL and any(o.name.startswith('hair') for o in ob): V = np.array([v.co for o in ob if o.name.startswith('hair') for v in o.data.vertices]); lo, hi = V.min(0), V.max(0); h = [0, .02, float(lo[2] + hi[2]) / 2, float(max(hi - lo)) * 1.12]      # her hair, not a chibi's head
+    shots.run(None, OUT + '/hair', dict(mode='clay', res=560, focus=h, views={f'{i}': [i * 45, 12] for i in range(8)}))
 
 def face_numbers():
     F = info.get('face'); rep['face'] = None
@@ -164,6 +166,7 @@ shots.run(None, OUT + '/clay', dict(mode='clay', res=700, views={'front': [0, 0]
 shots.run(None, OUT + '/faceclay', dict(mode='clay', res=700, focus=fc, views={'front': [0, 0], 'q': [40, 0], 'side': [90, 0], 'low': [25, -25]}))
 TURN = {f'{i:02d}': [i * 30, 0] for i in range(12)}; TURN.update({'hi': [35, 35], 'lo': [-35, -20]})
 shots.run(None, OUT + '/turn', dict(mode='tex', res=420, views=TURN))
+if FULL: shots.run(None, OUT + '/upper', dict(mode='tex', res=560, focus=[0, 0, .78, .50], views={f'{i}': [i * 45, 6] for i in range(8)}))
 for m in ('id', 'cull'):
     for k, o in enumerate(ob): k += 1; o.color = ((k % 11) / 11 * .9 + .1, (k // 11 % 11) / 11 * .9 + .1, (k * 7 % 13) / 13 * .9 + .1, 1)
     shots.run(None, OUT + '/' + m, dict(mode=m, res=700, views={'front': [0, 0], 'q': [40, 0], 'side': [90, 0], 'back': [180, 0], 'ql': [-40, 0]}))

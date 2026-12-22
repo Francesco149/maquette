@@ -5,7 +5,7 @@ picture lands exactly there on the model. Layers run in order: see paint.py."""
 import bpy, sys, os, json, math, time, traceback, glob, fnmatch
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
-from mq import geom, paint, expr
+from mq import geom, flesh, paint, expr
 WS = os.path.abspath(sys.argv[sys.argv.index('--') + 1])
 
 def islands(p):
@@ -49,8 +49,8 @@ def pack(group, size):
     return size / W                                                    # pixels per world unit at texel 1
 
 def main():
-    t0 = time.time(); bpy.ops.wm.read_factory_settings(use_empty=True); geom.PARTS.clear(); os.makedirs(WS + '/out', exist_ok=True)
-    env = {k: getattr(geom, k) for k in dir(geom) if not k.startswith('__')}; env.update({k: getattr(paint, k) for k in paint.API}); env.update({k: getattr(expr, k) for k in expr.API}); env['WS'] = WS
+    t0 = time.time(); bpy.ops.wm.read_factory_settings(use_empty=True); geom.PARTS.clear(); geom.SCALE['face'] = 1.; os.makedirs(WS + '/out', exist_ok=True)
+    env = {k: getattr(geom, k) for k in dir(geom) if not k.startswith('__')}; env.update({k: getattr(flesh, k) for k in flesh.API}); env.update({k: getattr(paint, k) for k in paint.API}); env.update({k: getattr(expr, k) for k in expr.API}); env['WS'] = WS
     paint.reset(WS); expr.reset()
     def start_from(name, drop=()):
         """Begin with a finished character: run base/NAME.py (her whole source) here, then take away the parts that will be new
@@ -97,7 +97,7 @@ def main():
         if ex and o['face_mode'] == 'swap': o.hide_render = True; o.hide_set(True)
         n = sum(len(q) - 2 for q in p.f); tris += n; info['parts'][p.name] = dict(tris=n, mat=p.mat, kind=p.kind, sym=p.sym)
         for j, (c, r) in p.joints.items(): info['joints'][j] = dict(part=p.name, at=[round(float(x), 4) for x in c], r=r)
-    info['expr'] = ex; info['tris'] = tris; info['face'] = env.get('FACE') and dict(part=env['FACE'].part.name, W=env['FACE'].W, chin=env['FACE'].chin, H=env['FACE'].H, ny=env['FACE'].ny)
+    info['soft'] = {k: v for p in parts for k, v in getattr(p, 'soft', {}).items()}; info['expr'] = ex; info['tris'] = tris; info['face'] = env.get('FACE') and dict(part=env['FACE'].part.name, W=env['FACE'].W, chin=env['FACE'].chin, H=env['FACE'].H, ny=env['FACE'].ny)
     json.dump(info, open(WS + '/out/build.json', 'w'), indent=1)
     bpy.ops.wm.save_as_mainfile(filepath=WS + '/out/model.blend')
     for o in bpy.data.objects:
