@@ -49,11 +49,13 @@ PRESETS = {
 def ss(t): t = np.clip(t, 0, 1); return t * t * (3 - 2 * t)
 def fall(d, band): return 1 - ss(np.abs(d) / band)
 
+def dense(V, T): Q = V[T]; return np.vstack([V, Q.mean(1), (Q + np.roll(Q, 1, 1)).reshape(-1, 3) / 2])      # a surface as points: its corners, its faces' and edges' middles
+
 def tris(f): return np.array([(q[0], q[i], q[i + 1]) for q in f for i in range(1, len(q) - 1)], int).reshape(-1, 3)
 
-def drop(pts, V, T, front=True):
+def drop(pts, V, T, front=True, which=False):
     """y of the surface (verts V, triangles T) under each front-picture point (x, z); nan where there is none."""
-    P = A(pts).reshape(-1, 2); a, b, c = V[T[:, 0]], V[T[:, 1]], V[T[:, 2]]; out = np.full(len(P), np.nan)
+    P = A(pts).reshape(-1, 2); a, b, c = V[T[:, 0]], V[T[:, 1]], V[T[:, 2]]; out = np.full(len(P), np.nan); tri = np.full(len(P), -1)      # which: the triangle too
     lo = np.minimum(np.minimum(a, b), c); hi = np.maximum(np.maximum(a, b), c)
     for k, (x, z) in enumerate(P):
         m = np.where((lo[:, 0] <= x + 1e-9) & (hi[:, 0] >= x - 1e-9) & (lo[:, 2] <= z + 1e-9) & (hi[:, 2] >= z - 1e-9))[0]
@@ -61,8 +63,8 @@ def drop(pts, V, T, front=True):
         p, d0, d1 = a[m], b[m] - a[m], c[m] - a[m]; D = d0[:, 0] * d1[:, 2] - d0[:, 2] * d1[:, 0]; ok = np.abs(D) > 1e-14; D = np.where(ok, D, 1)
         w1 = ((x - p[:, 0]) * d1[:, 2] - (z - p[:, 2]) * d1[:, 0]) / D; w2 = (d0[:, 0] * (z - p[:, 2]) - d0[:, 2] * (x - p[:, 0])) / D
         i = ok & (w1 >= -1e-7) & (w2 >= -1e-7) & (w1 + w2 <= 1 + 1e-7)
-        if i.any(): y = (p[:, 1] + w1 * d0[:, 1] + w2 * d1[:, 1])[i]; out[k] = y.min() if front else y.max()
-    return out
+        if i.any(): y = (p[:, 1] + w1 * d0[:, 1] + w2 * d1[:, 1])[i]; j = y.argmin() if front else y.argmax(); out[k] = y[j]; tri[k] = m[i][j]
+    return (out, tri) if which else out
 
 def front(pts, V, T, h):
     """The front-most surface depth round each point (x, z) within h: what a thin part laid over it must stay in front of."""
@@ -217,9 +219,14 @@ class Expr:
     def _cut(s):
         F = s.F; cz, w = s.mouth; cx = 0.; rx, rz = max(1.9 * w, .42 * s.U), max(1.45 * w, .25 * s.U); hh = .012 * w; V0 = F.v.copy(); T0 = tris(F.f)
         C = A([V0[q].mean(0) for q in F.f]); N = A([np.cross(V0[q[1]] - V0[q[0]], V0[q[-1]] - V0[q[0]]) for q in F.f])
-        block = s._block(cz, rx, rz)
-        for grow in ((0,) if block else ()) + (1, 1.15, 1.3, 1.5, 1.7, 2.0, 2.3):               # a face of another make: take a larger region until its edge is one ring
+        block = s._block(cz, rx, rz); best = None
+        lids = {i for q, h in zip(F.f, s._in()) if h for i in q}; free = (N[:, 1] * s.fs > 0) & ~A([any(i in lids for i in q) for q in F.f]).astype(bool)
+        for grow, fill in (((0, 0),) if block else ()) + tuple((g, f) for g in (1, 1.15, 1.3, 1.5, 1.7, 2.0, 2.3) for f in (1, 0)):               # a face of another make: a larger region until its edge is one ring, the steps in the edge filled
             rem = A([frozenset(q) in block for q in F.f]).astype(bool) if not grow else (((C[:, 0] - cx) / (rx * grow)) ** 2 + ((C[:, 2] - cz) / (rz * grow)) ** 2 < 1) & (N[:, 1] * s.fs > 0)
+            for _ in range(12 if fill else 0):
+                eg = {frozenset(e) for q, r in zip(F.f, rem) if r for e in zip(q, q[1:] + q[:1])}; more = ~rem & free & A([sum(frozenset(e) in eg for e in zip(q, q[1:] + q[:1])) > 1 for q in F.f]).astype(bool)
+                if not more.any(): break
+                rem = rem | more
             keep = [q for q, r in zip(F.f, rem) if not r]; gone = [q for q, r in zip(F.f, rem) if r]
             ek = {(a, b) for q in keep for a, b in zip(q, q[1:] + q[:1])}; nxt = {}; bad = False
             for q in gone:
@@ -228,10 +235,14 @@ class Expr:
             if not nxt or bad: continue
             loop = [min(nxt, key=lambda i: V0[i, 0] - 1e-6 * V0[i, 2])]
             while nxt.get(loop[-1]) is not None and nxt[loop[-1]] != loop[0] and len(loop) <= len(nxt): loop.append(nxt[loop[-1]])
-            if len(loop) == len(nxt) and len(loop) % 2 == 0 and len(loop) >= 8: break
+            if len(loop) != len(nxt) or len(loop) % 2 or len(loop) < 8: continue
+            p = V0[loop][:, [0, 2]]; e0, e1 = p - np.roll(p, 1, 0), np.roll(p, -1, 0) - p; turn = np.arctan2(e0[:, 0] * e1[:, 1] - e0[:, 1] * e1[:, 0], (e0 * e1).sum(1)); dents = int((turn * np.sign(turn.sum()) < -.35).sum())      # steps in its edge: there the skin folds when she speaks
+            if best is None or dents < best[0]: best = (dents, grow, loop, keep)
+            if not dents: break
+        if best: dents, grow, loop, keep = best
         else: raise ValueError(f'Expr: no clean ring of faces round the mouth at z {cz}: check mouth=(z, half width) and that the face is quads there')
         if grow > 1: print(f'NOTE Expr: the face is coarse at the mouth: cut a region {grow}x the default')
-        B = np.array(loop, int); k = len(B); P = V0[B]; rx, rz = (rx * grow, rz * grow) if grow else (np.ptp(P[:, 0]) / 2, np.ptp(P[:, 2]) / 2); th = np.arctan2((P[:, 2] - cz) / rz, (P[:, 0] - cx) / rx)
+        B = np.array(loop, int); k = len(B); P = V0[B]; rx, rz = (rx * grow, rz * grow) if grow and dents else (np.ptp(P[:, 0]) / 2, np.ptp(P[:, 2]) / 2); th = np.arctan2((P[:, 2] - cz) / rz, (P[:, 0] - cx) / rx)
         cont = np.stack([cx + w * np.cos(th), cz + hh * np.sin(th)], 1); V = list(V0); UV = list(F.uv); uvc = F.uv[B].mean(0); faces = list(keep)
         prev = list(B); rings = []
         while k < 40:                                                     # double the ring: k quads and k triangles, then 2k round the slit
@@ -261,7 +272,7 @@ class Expr:
         for (sc, d, bz, s0), f in zip(((1.03, .022, .02, .97), (1.0, .07, .05, .9), (.8, .15, .06, .72)), (.65, .78, .9)):      # behind the lips a little wider than the opening: from ahead nothing of the wall shows
             o = len(V); q_ = loop_ + np.c_[0 * s.sa, np.where(s.up, 1, -1) * bz * U_ * np.sin(math.pi * s.sa)]; V += list(np.c_[q_[:, 0] * s0, lip[:, 1] + d * U_, q_[:, 1]]); UV += list(uvb + (uvc - uvb) * f); cur = list(range(o, o + k))
             faces += [[prev[j], prev[(j + 1) % k], cur[(j + 1) % k], cur[j]] for j in range(k)]; bag.append((cur, d, sc)); prev = cur
-        faces += [[prev[j], prev[j + 1], prev[k - j - 2], prev[k - j - 1]] for j in range(k // 2 - 1)]
+        c = [prev[(jr + g_ * i) % k] for i in range(k)]; faces += [[c[j], c[j + 1], c[k - j - 2], c[k - j - 1]] for j in range(k // 2 - 1)]      # the back wall is sewn from corner to corner, wherever the ring began: else its quads run the pocket's whole length
         V = A(V); n0 = len(V0); N_ = V[n0:]                              # the new rings are mirror twins: the face under them may be a hair lopsided
         if len(N_):
             j = np.linalg.norm(N_[:, None, [0, 2]] - (N_[:, [0, 2]] * [-1, 1])[None], axis=2).argmin(1); V[n0:, 1] = (N_[:, 1] + N_[j, 1]) / 2
@@ -339,6 +350,16 @@ class Expr:
             c = (up + lo) / 2; r = lambda a, b, k=3: tuple(z(c, (a + (b - a) * j / (k - 1)) * U) for j in range(k)); return dict(teeth=(r(.05, .012), .035), teeth_low=(r(-.012, -.05), .042), tongue=(r(.02, -.045), .052), ink_a=(r(.012, .004, 2), .034), ink_b=(r(-.004, -.012, 2), .041), ink_c=(r(.034, .02, 2), .051))
         return dict(teeth=((up2, (up2 + e1) / 2, e1), .035), teeth_low=((e2, (lo2 + e2) / 2, lo2), .042), tongue=((tg, tg * .5 + lo2 * .5, lo2), .052), ink_a=((e1, z(e1, -i * on)), .034), ink_b=((z(e2, i * on2), e2), .041), ink_c=((tg + nm * i * has, tg), .051))
 
+    def _ahead(s, V, d, T, Q, moved=False):
+        """The move d of a surface (V, T) with its corners brought forward wherever one of the points Q would come through a face of it: in front at its own points is not in front between them. moved: only the faces that move."""
+        d = d.copy()
+        for _ in range(4):
+            y, t = drop(Q[:, [0, 2]], V + d, T, which=True); gap = np.where(t < 0, 0, np.nan_to_num(y) - Q[:, 1] + s.clear); k = gap > 1e-6
+            if moved: k[k] &= np.hypot(*d[T[t[k]]][:, :, [0, 2]].transpose(2, 0, 1)).max(1) > 1e-6
+            if not k.any(): break
+            push = np.zeros(len(V)); np.maximum.at(push, T[t[k]].ravel(), np.repeat(gap[k], 3)); d[:, 1] -= push
+        return d
+
     # ------------------------------------------------------------- everything after model.py
     def finish(s):
         for n in s.dropn:
@@ -349,7 +370,7 @@ class Expr:
         if s.mouth: s.front0 = (F.v.copy(), tris(F.f)); s.shapes = s._shapes(); s.low = {}; s._cut(); s._relax(); s._inner()
         s.face0 = (s.F.v.copy(), tris(s.F.f)); s._keys(); s._decals(); s._paint()
         if s.mouth: s._split()
-        s._socket()
+        s.hole = s._in(); s.v1 = F.v.copy()                              # the walls leave the shell last of all (_socket): a finish() of the model's own still finds the whole face
         return dict(mouth=list(s.mouth) if s.mouth else None, unit=round(s.U, 5), sunk=s.sunk, keys=sorted({k for p in geom.PARTS.values() for k in getattr(p, 'keys', {})}), presets=s.all,
                     morph=sorted(p.name for p in s.lids), swap=sorted(p.name for p in s.decals),
                     cells=dict(eyecell=[c[0] for c in EYE_CELLS], mouthcell=[c[0] for c in MOUTH_CELLS] if s.mouth else []), grid=GRID)
@@ -375,7 +396,7 @@ class Expr:
     def _socket(s):
         """The socket belongs to the eye, not to the skin: parts of their own, socket.L and .R, the lash's ink under the upper lid, the shaded white of the eye below. And the skin right behind a lash line is
         inked too: seen from below or from the side no skin stands between lash and eye. Paint 'socket.*' yourself for another colour."""
-        F = s.F; hole = s._in(); s.sockets = []; x = A([F.v[q][:, 0].mean() for q in F.f])
+        F = s.F; same = F.v.shape == s.v1.shape and len(s.hole) == len(F.f); off = (F.v - s.v1).mean(0) if same else np.zeros(3); hole = s.hole if same else s._in(); s.sockets = []; x = A([F.v[q][:, 0].mean() for q in F.f]) - off[0]      # off: where the model has put the head since
         for n, sd in (('socket.L', 1), ('socket.R', -1)):
             idx = [q for q, h, a in zip(F.f, hole, x) if h and a * sd > 0]
             if not idx: continue
@@ -383,12 +404,13 @@ class Expr:
         F.f = [q for q, h in zip(F.f, hole) if not h]; used = sorted({i for q in F.f for i in q}); mp = {a: i for i, a in enumerate(used)}; F.f = [[mp[i] for i in q] for q in F.f]; F.v, F.uv = F.v[used], F.uv[used]; F.keys = {k: d[used] for k, d in F.keys.items()}
         if hasattr(F, 'mouthd'): F.mouthd = {k: d[used] for k, d in F.mouthd.items()}
         lash = _parts(s.pat['upper']); ink = next((c for p in lash if (c := s._colour(p)) is not None), paint._c(s.col['line'])); pl = [p for p in geom.PARTS.values() if p.mat == 'eye' and p not in _parts(s.pat['irises'])]; white = next((c for p in pl if (c := s._colour(p)) is not None), paint._c('#ffffff')); shade = white * [.90, .86, .92]
-        def wall(P, N, C): du, _, dl, _ = s._near(np.abs(P[:, [0, 2]]) * [1, 1]); C[:, :3] = np.where((du < dl)[:, None], ink, shade)
+        home = lambda P: np.c_[np.abs(P[:, 0] - off[0]), P[:, 2] - off[2]]
+        def wall(P, N, C): du, _, dl, _ = s._near(home(P)); C[:, :3] = np.where((du < dl)[:, None], ink, shade)
         if not any(str(w).startswith('socket') for who, _ in paint.LAYERS for w in (who if isinstance(who, (list, tuple)) else [who])): paint._add([p.name for p in s.sockets], wall)
         def under(P, N, C):
-            e0, e1 = s.E.min(0), s.E.max(0); r = .12 * s.hm + .012 * s.U; I = np.where((np.abs(P[:, 0]) > e0[0] - r) & (np.abs(P[:, 0]) < e1[0] + r) & (P[:, 2] > e0[1]) & (P[:, 2] < e1[1] + r))[0]
+            e0, e1 = s.E.min(0), s.E.max(0); r = .12 * s.hm + .012 * s.U; I = np.where(((H := home(P))[:, 0] > e0[0] - r) & (H[:, 0] < e1[0] + r) & (H[:, 1] > e0[1]) & (H[:, 1] < e1[1] + r))[0]
             for i in range(0, len(I), 20000):
-                J = I[i:i + 20000]; du, ju, dl, _ = s._near(np.c_[np.abs(P[J, 0]), P[J, 2]]); J = J[(du < r * np.clip(np.minimum(s.ta[ju], 1 - s.ta[ju]) / .15, .1, 1)) & (du < dl)]; mid = np.full(len(J), -9.)
+                J = I[i:i + 20000]; du, ju, dl, _ = s._near(H[J]); J = J[(du < r * np.clip(np.minimum(s.ta[ju], 1 - s.ta[ju]) / .15, .1, 1)) & (du < dl)]; mid = np.full(len(J), -9.)
                 for p in lash:                                          # from the lid's edge up to the middle of the lash in front of it: turned, it never looks out on the other side
                     hi, lo = np.full(len(J), -9.), np.full(len(J), 9.)
                     for t in p.v[tris(p.f)][:, :, [0, 2]]:
@@ -426,12 +448,13 @@ class Expr:
                     k = np.sign(X[:, 0]) == sd; d[k] = fn(X[k], sd)
                 return d
             if 'eye' in R:
-                kind = R['eye']; m = mfront.copy()
+                kind = R['eye']; m = mfront.copy(); Tk0 = tris(F.f)
                 d = np.zeros_like(V); D2 = s._skin(kind, V, m, sides); d[:, 0], d[:, 2] = D2[:, 0], D2[:, 1]
                 if kind in ('close', 'joy', 'relax', 'angry', 'sad') and s.eyes:   # skin drawn over the opening passes in front of the eye
                     mv = m & (np.hypot(d[:, 0], d[:, 2]) > 1e-6); P2 = (V + d)[mv][:, [0, 2]]
                     ye = front(P2, s.eyeV, s.eyeT, .14 * s.hm); ok = ~np.isnan(ye); idx = np.where(mv)[0][ok]
                     d[idx, 1] = np.minimum(V[idx, 1], ye[ok] - 2 * s.clear) - V[idx, 1]
+                    d = s._ahead(V, d, Tk0[m[Tk0].all(1)], dense(s.eyeV, s.eyeT), moved=True)
                 F.keys[name] = d; Tk = tris(F.f); Vk = V + d; NK = np.zeros_like(Vk)
                 for q in F.f: NK[q] += np.cross(Vk[q[1]] - Vk[q[0]], Vk[q[-1]] - Vk[q[0]])
                 NK /= np.linalg.norm(NK, axis=1)[:, None] + 1e-12; s.NVk = NK * (-1 if np.median(NK[s.mfront][:, 1]) > 0 else 1)   # pointing out of the face
@@ -454,6 +477,7 @@ class Expr:
                     e[push] += (s.clear - sd[push])[:, None] * Sn[push]           # out along the skin's normal, wherever the skin faces
                     yp = drop((p.v + e)[:, [0, 2]], Vk, Tk); fix = mine & ~np.isnan(yp) & ((p.v + e)[:, 1] > yp - s.clear)
                     e[fix, 1] = yp[fix] - s.clear - p.v[fix, 1]                 # never inside its own skin, cap or not
+                    if mine.any() and np.abs(e).max() > 1e-7: e = s._ahead(p.v, e, tris(p.f), dense(Vk, Tk[s.mfront[Tk].all(1)]))
                     p.keys[name] = e; Y = (p.v + e)[:, 1]; sk = ~np.isnan(yp) & (Y > yp + 5e-5)
                     if sk.any():
                         s.sunk[name] = s.sunk.get(name, 0) + int(sk.sum())
@@ -494,7 +518,7 @@ class Expr:
             used = sorted({v for i in idx for v in FF[i]}); mp = np.full(len(V), -1); mp[used] = np.arange(len(used))
             f = [[int(mp[v]) for v in FF[i]] for i in idx]; keys = {k: d[used] for k, d in K.items()}; md = {k: d[used] for k, d in MD.items()}
             if name is None: F.v, F.uv, F.f, F.keys, F.mouthd = V[used], UV[used], f, keys, md; continue
-            p = geom.Part(name, V[used], f, UV[used], 'mouth', sym=name, texel=1.0)
+            p = geom.Part(name, V[used], f, UV[used], 'mouth', sym=name, texel=1.0, kind='pocket' if name == 'mouth_in' else 'solid')      # a pocket lies folded shut at rest: that is no crumpled mesh
             p.keys = {k: d for k, d in keys.items() if np.abs(d).max() > 1e-7}; p.mouthd = md
             if name == 'mouth_lips': p.paint_as = F.name
         s.mouthp = [geom.PARTS[q] for q in ('mouth_lips', 'mouth_ink', 'mouth_in')] + list(s.strip.values())
@@ -595,7 +619,10 @@ def _raster(parts, box, W, H, tex, ss_=1):
 
 def finish():
     s = STATE.get('expr')
-    return s.finish() if s else None
+    if not s: return None
+    n = lambda P: sum(len(q) - 2 for p in P if p.mat not in ('eyecell', 'mouthcell') for q in p.f)
+    n0 = n(geom.PARTS.values()); r = s.finish(); n1 = n(geom.PARTS.values()); s._socket(); own = n(s.sockets)
+    return dict(r, tris=own + max(n1 - n0, n(p for p in geom.PARTS.values() if p.mat == 'mouth')))      # tris: the kit's own mouth and sockets: what it added, or its parts where the model had cut rings for them already
 
 def bake(tex):
     s = STATE.get('expr')
