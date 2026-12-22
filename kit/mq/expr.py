@@ -49,6 +49,8 @@ PRESETS = {
 def ss(t): t = np.clip(t, 0, 1); return t * t * (3 - 2 * t)
 def fall(d, band): return 1 - ss(np.abs(d) / band)
 
+def dense(V, T): Q = V[T]; return np.vstack([V, Q.mean(1), (Q + np.roll(Q, 1, 1)).reshape(-1, 3) / 2])      # a surface as points: its corners, its faces' and edges' middles
+
 def tris(f): return np.array([(q[0], q[i], q[i + 1]) for q in f for i in range(1, len(q) - 1)], int).reshape(-1, 3)
 
 def drop(pts, V, T, front=True, which=False):
@@ -348,12 +350,12 @@ class Expr:
             c = (up + lo) / 2; r = lambda a, b, k=3: tuple(z(c, (a + (b - a) * j / (k - 1)) * U) for j in range(k)); return dict(teeth=(r(.05, .012), .035), teeth_low=(r(-.012, -.05), .042), tongue=(r(.02, -.045), .052), ink_a=(r(.012, .004, 2), .034), ink_b=(r(-.004, -.012, 2), .041), ink_c=(r(.034, .02, 2), .051))
         return dict(teeth=((up2, (up2 + e1) / 2, e1), .035), teeth_low=((e2, (lo2 + e2) / 2, lo2), .042), tongue=((tg, tg * .5 + lo2 * .5, lo2), .052), ink_a=((e1, z(e1, -i * on)), .034), ink_b=((z(e2, i * on2), e2), .041), ink_c=((tg + nm * i * has, tg), .051))
 
-    def _cover(s, d, m):
-        """Lids that come down stay in front of the eye between their points too: where white or iris would come through a face of the lid, its corners come forward."""
-        F = s.F; T = tris(F.f); T = T[m[T].all(1)]; Q = s.eyeV[s.eyeT]; Q = np.vstack([s.eyeV, Q.mean(1), (Q + np.roll(Q, 1, 1)).reshape(-1, 3) / 2]); lo, hi = s.E.min(0), s.E.max(0)
+    def _ahead(s, V, d, T, Q, moved=False):
+        """The move d of a surface (V, T) with its corners brought forward wherever one of the points Q would come through a face of it: in front at its own points is not in front between them. moved: only the faces that move."""
+        d = d.copy()
         for _ in range(4):
-            V = F.v + d; y, t = drop(Q[:, [0, 2]], V, T, which=True); gap = np.where(np.isnan(y), 0, y - Q[:, 1] + s.clear); k = gap > 1e-6
-            k &= t >= 0; k[k] &= np.hypot(*(d[T[t[k]]][:, :, [0, 2]]).transpose(2, 0, 1)).max(1) > 1e-6      # only skin that moves
+            y, t = drop(Q[:, [0, 2]], V + d, T, which=True); gap = np.where(t < 0, 0, np.nan_to_num(y) - Q[:, 1] + s.clear); k = gap > 1e-6
+            if moved: k[k] &= np.hypot(*d[T[t[k]]][:, :, [0, 2]].transpose(2, 0, 1)).max(1) > 1e-6
             if not k.any(): break
             push = np.zeros(len(V)); np.maximum.at(push, T[t[k]].ravel(), np.repeat(gap[k], 3)); d[:, 1] -= push
         return d
@@ -446,13 +448,13 @@ class Expr:
                     k = np.sign(X[:, 0]) == sd; d[k] = fn(X[k], sd)
                 return d
             if 'eye' in R:
-                kind = R['eye']; m = mfront.copy()
+                kind = R['eye']; m = mfront.copy(); Tk0 = tris(F.f)
                 d = np.zeros_like(V); D2 = s._skin(kind, V, m, sides); d[:, 0], d[:, 2] = D2[:, 0], D2[:, 1]
                 if kind in ('close', 'joy', 'relax', 'angry', 'sad') and s.eyes:   # skin drawn over the opening passes in front of the eye
                     mv = m & (np.hypot(d[:, 0], d[:, 2]) > 1e-6); P2 = (V + d)[mv][:, [0, 2]]
                     ye = front(P2, s.eyeV, s.eyeT, .14 * s.hm); ok = ~np.isnan(ye); idx = np.where(mv)[0][ok]
                     d[idx, 1] = np.minimum(V[idx, 1], ye[ok] - 2 * s.clear) - V[idx, 1]
-                    d = s._cover(d, m)
+                    d = s._ahead(V, d, Tk0[m[Tk0].all(1)], dense(s.eyeV, s.eyeT), moved=True)
                 F.keys[name] = d; Tk = tris(F.f); Vk = V + d; NK = np.zeros_like(Vk)
                 for q in F.f: NK[q] += np.cross(Vk[q[1]] - Vk[q[0]], Vk[q[-1]] - Vk[q[0]])
                 NK /= np.linalg.norm(NK, axis=1)[:, None] + 1e-12; s.NVk = NK * (-1 if np.median(NK[s.mfront][:, 1]) > 0 else 1)   # pointing out of the face
@@ -475,6 +477,7 @@ class Expr:
                     e[push] += (s.clear - sd[push])[:, None] * Sn[push]           # out along the skin's normal, wherever the skin faces
                     yp = drop((p.v + e)[:, [0, 2]], Vk, Tk); fix = mine & ~np.isnan(yp) & ((p.v + e)[:, 1] > yp - s.clear)
                     e[fix, 1] = yp[fix] - s.clear - p.v[fix, 1]                 # never inside its own skin, cap or not
+                    if mine.any() and np.abs(e).max() > 1e-7: e = s._ahead(p.v, e, tris(p.f), dense(Vk, Tk[s.mfront[Tk].all(1)]))
                     p.keys[name] = e; Y = (p.v + e)[:, 1]; sk = ~np.isnan(yp) & (Y > yp + 5e-5)
                     if sk.any():
                         s.sunk[name] = s.sunk.get(name, 0) + int(sk.sum())
@@ -618,7 +621,7 @@ def finish():
     s = STATE.get('expr')
     if not s: return None
     n = lambda: sum(len(q) - 2 for p in geom.PARTS.values() if p.mat not in ('eyecell', 'mouthcell') for q in p.f)
-    n0 = n(); r = s.finish(); s._socket(); return dict(r, tris=n() - n0)      # tris: what the kit's own mouth adds to the model
+    n0 = n(); r = s.finish(); s._socket(); return dict(r, tris=n() - n0 + sum(len(q) - 2 for p in s.sockets for q in p.f))      # tris: the kit's own mouth and sockets
 
 def bake(tex):
     s = STATE.get('expr')
