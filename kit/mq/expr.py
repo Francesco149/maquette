@@ -206,11 +206,20 @@ class Expr:
         return {'up': .3 * hm + 0 * t, 'joy': .12 * hm + 0 * t, 'angry': (-.34 + .4 * t) * hm, 'sad': (.42 - .46 * t) * hm, 'flat': (.26 - .32 * t) * hm, 'raise': (.5 + .1 * np.sin(math.pi * t)) * hm, 'lower': (-.42 + .12 * t) * hm, 'knit': (-.62 + .74 * t) * hm, 'plead': (.6 - .7 * t) * hm}[kind]
 
     # ------------------------------------------------------------- the mouth: a slit with loops and a pocket
+    def _block(s, cz, rx, rz):
+        """A clean rectangle of the Face grid's own cells round the mouth: no steps in its edge, clear of the eyes, a row away from the jaw line. Nothing if the shell is no longer that grid."""
+        G = getattr(s.F, 'grid', None)
+        if not G: return None
+        V = s.F.v; have = {frozenset(q) for q in s.F.f}; J = len(G[0]) // 2; Z = [V[r[J]][2] if r[J] is not None else np.nan for r in G]; cell = lambda i, j: frozenset((G[i][j], G[i][j + 1], G[i + 1][j + 1], G[i + 1][j]))
+        lo = max([i for i, z in enumerate(Z) if z <= cz - rz and i >= 1], default=1); hi = min([i for i, z in enumerate(Z) if z >= cz + rz], default=0); im = int(np.nanargmin(np.abs(np.array(Z) - cz))); w = next((j for j in range(2, J) if G[im][J + j] is not None and V[G[im][J + j]][0] >= rx), 0)
+        while hi > 1 and Z[hi - 1] > cz + .15 * rz and any(cell(i, j) not in have for i in range(lo, hi) for j in range(J - w, J + w)): hi -= 1
+        out = {cell(i, j) for i in range(lo, hi) for j in range(J - w, J + w)}; return out if w and hi - lo >= 2 and Z[lo] < cz - .3 * rz and Z[hi] > cz + .3 * rz and out <= have else None
     def _cut(s):
         F = s.F; cz, w = s.mouth; cx = 0.; rx, rz = max(1.9 * w, .42 * s.U), max(1.45 * w, .25 * s.U); hh = .012 * w; V0 = F.v.copy(); T0 = tris(F.f)
         C = A([V0[q].mean(0) for q in F.f]); N = A([np.cross(V0[q[1]] - V0[q[0]], V0[q[-1]] - V0[q[0]]) for q in F.f])
-        for grow in (1, 1.15, 1.3, 1.5, 1.7, 2.0, 2.3):               # a coarse face: take a larger region until its edge is one ring
-            rem = (((C[:, 0] - cx) / (rx * grow)) ** 2 + ((C[:, 2] - cz) / (rz * grow)) ** 2 < 1) & (N[:, 1] * s.fs > 0)
+        block = s._block(cz, rx, rz)
+        for grow in ((0,) if block else ()) + (1, 1.15, 1.3, 1.5, 1.7, 2.0, 2.3):               # a face of another make: take a larger region until its edge is one ring
+            rem = A([frozenset(q) in block for q in F.f]).astype(bool) if not grow else (((C[:, 0] - cx) / (rx * grow)) ** 2 + ((C[:, 2] - cz) / (rz * grow)) ** 2 < 1) & (N[:, 1] * s.fs > 0)
             keep = [q for q, r in zip(F.f, rem) if not r]; gone = [q for q, r in zip(F.f, rem) if r]
             ek = {(a, b) for q in keep for a, b in zip(q, q[1:] + q[:1])}; nxt = {}; bad = False
             for q in gone:
@@ -222,7 +231,7 @@ class Expr:
             if len(loop) == len(nxt) and len(loop) % 2 == 0 and len(loop) >= 8: break
         else: raise ValueError(f'Expr: no clean ring of faces round the mouth at z {cz}: check mouth=(z, half width) and that the face is quads there')
         if grow > 1: print(f'NOTE Expr: the face is coarse at the mouth: cut a region {grow}x the default')
-        rx, rz = rx * grow, rz * grow; B = np.array(loop, int); k = len(B); P = V0[B]; th = np.arctan2((P[:, 2] - cz) / rz, (P[:, 0] - cx) / rx)
+        B = np.array(loop, int); k = len(B); P = V0[B]; rx, rz = (rx * grow, rz * grow) if grow else (np.ptp(P[:, 0]) / 2, np.ptp(P[:, 2]) / 2); th = np.arctan2((P[:, 2] - cz) / rz, (P[:, 0] - cx) / rx)
         cont = np.stack([cx + w * np.cos(th), cz + hh * np.sin(th)], 1); V = list(V0); UV = list(F.uv); uvc = F.uv[B].mean(0); faces = list(keep)
         prev = list(B); rings = []
         while k < 40:                                                     # double the ring: k quads and k triangles, then 2k round the slit
@@ -259,7 +268,7 @@ class Expr:
         s.nkeep = len(keep); ref = list(keep[0]); F.v, F.uv, F.f = V, A(UV), [list(map(int, f)) for f in faces]; _wind(F)
         if F.f[0] != ref: F.f = [q[::-1] for q in F.f]
         used = sorted({i for q in F.f for i in q}); mp = np.full(len(F.v), -1); mp[used] = np.arange(len(used))
-        F.v, F.uv, F.f = F.v[used], F.uv[used], [[int(mp[i]) for i in q] for q in F.f]; R = lambda L: [int(mp[i]) for i in L]
+        F.v, F.uv, F.f = F.v[used], F.uv[used], [[int(mp[i]) for i in q] for q in F.f]; R = lambda L: [int(mp[i]) for i in L]; s.back = {int(mp[i]) for i in s.back if mp[i] >= 0}
         s.m = dict(new=[int(mp[i]) for i in range(n0, len(mp)) if mp[i] >= 0], cz=cz, w=w, hh=hh, rings=[(R(r), t) for r, t in rings], bag=[(R(r), d, sc) for r, d, sc in bag], lipy=lip[:, 1], th=th, k=k, inner=set(range(nbag, len(F.f))), ink=set(range(s.nink, nbag)))
 
     def _ink(s, sa, w, rest=False):
@@ -334,17 +343,61 @@ class Expr:
     def finish(s):
         for n in s.dropn:
             if n in geom.PARTS: print(f'NOTE Expr: part {n} removed: the mouth is the slit now'); del geom.PARTS[n]
-        s._opening(); F = s.F
+        s._opening(); F = s.F; s._seat()
         N = A([np.cross(F.v[q[1]] - F.v[q[0]], F.v[q[-1]] - F.v[q[0]]) for q in F.f])
         s.fs = -1. if N[A([F.v[q][:, 1].mean() for q in F.f]).argsort()[:max(1, len(F.f) // 4)], 1].mean() < 0 else 1.
         if s.mouth: s.front0 = (F.v.copy(), tris(F.f)); s.shapes = s._shapes(); s.low = {}; s._cut(); s._relax(); s._inner()
         s.face0 = (s.F.v.copy(), tris(s.F.f)); s._keys(); s._decals(); s._paint()
         if s.mouth: s._split()
-        C = A([F.v[q].mean(0) for q in F.f]); s.hole = _inpoly(np.abs(C[:, 0]), C[:, 2], s.E) & (np.abs(C[:, 0]) > 0)
-        inner = s.hole.copy()
-        return dict(mouth=list(s.mouth) if s.mouth else None, unit=round(s.U, 5), sunk=s.sunk, hole=[int(i) for i in np.where(inner)[0]], keys=sorted({k for p in geom.PARTS.values() for k in getattr(p, 'keys', {})}), presets=s.all,
+        s._socket()
+        return dict(mouth=list(s.mouth) if s.mouth else None, unit=round(s.U, 5), sunk=s.sunk, keys=sorted({k for p in geom.PARTS.values() for k in getattr(p, 'keys', {})}), presets=s.all,
                     morph=sorted(p.name for p in s.lids), swap=sorted(p.name for p in s.decals),
                     cells=dict(eyecell=[c[0] for c in EYE_CELLS], mouthcell=[c[0] for c in MOUTH_CELLS] if s.mouth else []), grid=GRID)
+
+    def _in(s): C = A([s.F.v[q].mean(0) for q in s.F.f]); return _inpoly(np.abs(C[:, 0]), C[:, 2], s.E)      # the faces of the shell inside an eye's opening: the socket's wall
+    def _seat(s):
+        """The socket's wall goes back exactly to her eye plate, wherever the model put or bent it: no gap to look through, no more wall than the plate's depth asks for."""
+        F = s.F; hole = s._in(); s.back = set(); W = [q for q, h in zip(F.f, hole) if h]; seen = {i for q, h in zip(F.f, hole) if not h for i in q}; step = {i: 0 for q in W for i in q if i in seen}; up = {i: i for i in step}; n = 0
+        while (new := {i: (step[j] + 1, up[j]) for q in W for i, j in [*zip(q, q[1:] + q[:1]), *zip(q[1:] + q[:1], q)] if j in step and i not in step}): n += 1; step.update({i: a for i, (a, _) in new.items()}); up.update({i: b for i, (_, b) in new.items()})
+        for sd in (1, -1):
+            pl = [p for p in geom.PARTS.values() if p.mat == 'eye' and not any(fnmatch.fnmatch(p.name, q) for q in s.pat['irises']) and np.sign(p.v[:, 0].mean()) == sd]; I = np.array([i for i, a in step.items() if a and np.sign(F.v[i, 0]) == sd], int)
+            if not pl or not len(I): continue
+            s.back |= {i for i in I if step[i] == n}; V = np.vstack([p.v for p in pl]); y = np.fmin.reduce([drop(F.v[I][:, [0, 2]], p.v, tris(p.f)) for p in pl]); j = np.linalg.norm(V[None, :, [0, 2]] - F.v[I][:, None, [0, 2]], axis=2).argmin(1); y0 = A([F.v[up[i], 1] for i in I]); k = geom.SCALE['face']
+            y = np.maximum(np.where(np.isnan(y), V[j, 1], y) + .0004 * k, y0 + .0015 * k); F.v[I, 1] = y0 + (y - y0) * A([step[i] / n for i in I])
+    def _colour(s, p, at=slice(None)):
+        """What the model paints on a part, at its points."""
+        N = np.zeros_like(p.v); C = np.ones((len(p.v), 4)); mine = False
+        for q in p.f: N[q] += np.cross(p.v[q[1]] - p.v[q[0]], p.v[q[-1]] - p.v[q[0]])
+        N /= np.linalg.norm(N, axis=1)[:, None] + 1e-12
+        for who, fn in paint.LAYERS:
+            if callable(fn) and any(fnmatch.fnmatch(p.name, getattr(w, 'name', w)) for w in (who if isinstance(who, (list, tuple)) else [who])): fn(p.v, N, C); mine = True
+        return np.median(C[at, :3], 0) if mine else None
+    def _socket(s):
+        """The socket belongs to the eye, not to the skin: parts of their own, socket.L and .R, the lash's ink under the upper lid, the shaded white of the eye below. And the skin right behind a lash line is
+        inked too: seen from below or from the side no skin stands between lash and eye. Paint 'socket.*' yourself for another colour."""
+        F = s.F; hole = s._in(); s.sockets = []; x = A([F.v[q][:, 0].mean() for q in F.f])
+        for n, sd in (('socket.L', 1), ('socket.R', -1)):
+            idx = [q for q, h, a in zip(F.f, hole, x) if h and a * sd > 0]
+            if not idx: continue
+            used = sorted({i for q in idx for i in q}); mp = {a: i for i, a in enumerate(used)}; p = geom.Part(n, F.v[used], [[mp[i] for i in q] for q in idx], F.uv[used], F.mat, texel=F.texel, kind='decal'); p.keys = {k: d[used] for k, d in F.keys.items() if np.abs(d[used]).max() > 1e-7}; s.sockets.append(p)
+        F.f = [q for q, h in zip(F.f, hole) if not h]; used = sorted({i for q in F.f for i in q}); mp = {a: i for i, a in enumerate(used)}; F.f = [[mp[i] for i in q] for q in F.f]; F.v, F.uv = F.v[used], F.uv[used]; F.keys = {k: d[used] for k, d in F.keys.items()}
+        if hasattr(F, 'mouthd'): F.mouthd = {k: d[used] for k, d in F.mouthd.items()}
+        lash = _parts(s.pat['upper']); ink = next((c for p in lash if (c := s._colour(p)) is not None), paint._c(s.col['line'])); pl = [p for p in geom.PARTS.values() if p.mat == 'eye' and p not in _parts(s.pat['irises'])]; white = next((c for p in pl if (c := s._colour(p)) is not None), paint._c('#ffffff')); shade = white * [.90, .86, .92]
+        def wall(P, N, C): du, _, dl, _ = s._near(np.abs(P[:, [0, 2]]) * [1, 1]); C[:, :3] = np.where((du < dl)[:, None], ink, shade)
+        if not any(str(w).startswith('socket') for who, _ in paint.LAYERS for w in (who if isinstance(who, (list, tuple)) else [who])): paint._add([p.name for p in s.sockets], wall)
+        def under(P, N, C):
+            e0, e1 = s.E.min(0), s.E.max(0); r = .12 * s.hm + .012 * s.U; I = np.where((np.abs(P[:, 0]) > e0[0] - r) & (np.abs(P[:, 0]) < e1[0] + r) & (P[:, 2] > e0[1]) & (P[:, 2] < e1[1] + r))[0]
+            for i in range(0, len(I), 20000):
+                J = I[i:i + 20000]; du, ju, dl, _ = s._near(np.c_[np.abs(P[J, 0]), P[J, 2]]); J = J[(du < r * np.clip(np.minimum(s.ta[ju], 1 - s.ta[ju]) / .15, .1, 1)) & (du < dl)]; mid = np.full(len(J), -9.)
+                for p in lash:                                          # from the lid's edge up to the middle of the lash in front of it: turned, it never looks out on the other side
+                    hi, lo = np.full(len(J), -9.), np.full(len(J), 9.)
+                    for t in p.v[tris(p.f)][:, :, [0, 2]]:
+                        for a, b in ((0, 1), (1, 2), (2, 0)):
+                            q = (P[J, 0] - t[a, 0]) / (t[b, 0] - t[a, 0] + 1e-15); k = (q >= 0) & (q <= 1); z = t[a, 1] + q * (t[b, 1] - t[a, 1]); hi, lo = np.where(k, np.maximum(hi, z), hi), np.where(k, np.minimum(lo, z), lo)
+                    mid = np.maximum(mid, np.where(hi > lo, (hi + lo) / 2, -9))
+                C[J[P[J, 2] < mid], :3] = ink
+        if lash: paint._add(F.name, under)
+        s.hole = np.zeros(len(F.f), bool)                                # none of the shell's own faces lies in an eye any more
 
     def _keys(s):
         F = s.F; V = F.v; NV = np.zeros_like(V)
@@ -425,6 +478,8 @@ class Expr:
                     r = (np.ptp(p.v[:, 0]) / 2, np.ptp(p.v[:, 2]) / 2); X = p.v.copy(); X[:, 0] += R['look'][0] * .32 * r[0]; X[:, 2] += R['look'][1] * .22 * r[1]
                     y = front(X[:, [0, 2]], pl.v, tris(pl.f), getattr(p, 'h', .002)); y = np.where(np.isnan(y), p.v[:, 1] + getattr(p, 'lift', .001), y)
                     X[:, 1] = y - getattr(p, 'lift', .001); p.keys[name] = X - p.v
+        for k, R in ALL.items():                                           # lids that open wider: the wall's far end stays on the plate, or one looks past it into her head
+            if R.get('eye') in ('wide', 'shock'): F.keys[k][sorted(s.back)] = 0
         so = F.keys.get('surprised', 0 * V) - s.mouthd.get('surprised', 0 * V); F.keys['swapOpen'] = so * 1.06
         for p in geom.PARTS.values():
             p.keys = {k: d for k, d in p.keys.items() if np.abs(d).max() > 1e-7}
@@ -487,7 +542,7 @@ class Expr:
             if d.name.endswith('.R'): continue
             cells = EYE_CELLS if d.mat == 'eyecell' else MOUTH_CELLS; x0, z0, x1, z1 = d.box; px = px0
             W = max(32, int((x1 - x0) * px)); H = max(32, int((z1 - z0) * px))
-            src = [s.F] + (s.lids if d.mat == 'eyecell' else s.mouthp)
+            src = [s.F] + (s.sockets + s.lids if d.mat == 'eyecell' else s.mouthp)
             img = np.zeros((H * GRID[1], W * GRID[0], 4))
             for i, (nm, pre, amt) in enumerate(cells):
                 kd = lambda p: (p.mouthd.get(pre, 0 * p.v) if hasattr(p, 'mouthd') else p.keys.get(pre, 0 * p.v)) if d.mat == 'mouthcell' else p.keys.get(pre, 0 * p.v)
@@ -495,7 +550,7 @@ class Expr:
                 col, dep, who, fid = _raster(parts, d.box, W, H, tex, ss_=2)
                 a = (who >= 0).astype(float)
                 if d.mat == 'eyecell':                                 # the socket: the plate and iris show through
-                    hol = (who == 0) & s.hole[np.maximum(fid, 0)]; a[hol] = 0; op = a > 0
+                    hol = (who >= 1) & (who <= len(s.sockets)); a[hol] = 0; op = a > 0
                     for _ in range(round(4 * px * geom.SCALE['face'] / 4200)):              # but the lid skin reaches 2 px (at 4200 a unit) into it: seen at an angle, the real
                         g = op.copy()                                  # lid rim behind the cell would show as a sliver at the edge
                         for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)): g |= np.roll(op, (dy, dx), (0, 1))

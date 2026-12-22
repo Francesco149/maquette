@@ -5,7 +5,7 @@ import numpy as np
 from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
-import shots
+import shots, faceform
 a = sys.argv[sys.argv.index('--') + 1:]; WS = os.path.abspath(a[0]); src = a[1] if len(a) > 1 else WS + '/out/model.blend'
 OUT = WS + '/out/check'; os.makedirs(OUT, exist_ok=True); task = json.load(open(WS + '/ref/task.json'))
 info = json.load(open(WS + '/out/build.json')) if os.path.exists(WS + '/out/build.json') else {'joints': {}, 'face': None, 'parts': {}}
@@ -119,20 +119,40 @@ def details():
     if FULL and any(o.name.startswith('hair') for o in ob): V = np.array([v.co for o in ob if o.name.startswith('hair') for v in o.data.vertices]); lo, hi = V.min(0), V.max(0); h = [0, .02, float(lo[2] + hi[2]) / 2, float(max(hi - lo)) * 1.12]      # her hair, not a chibi's head
     shots.run(None, OUT + '/hair', dict(mode='clay', res=560, focus=h, views={f'{i}': [i * 45, 12] for i in range(8)}))
 
+def tris_(o): o.data.calc_loop_triangles(); return o.data.loop_triangles
+def eye_numbers():
+    """What is seen of the far eye at three quarters, and how much of it is skin (faceform.eyes)."""
+    P = [o for o in ob if o.get('mat') in ('face', 'eye', 'mouth') and o.get('face_mode') != 'swap' and not o.name.startswith(('ear', 'hair', 'brow'))]; plate = [o for o in P if o['mat'] == 'eye' and not o.name.startswith('iris')]; F = bpy.data.objects[info['face']['part']]; T, K, eye = [], [], {}
+    pts = lambda o: np.array([v.co for v in o.data.vertices]); cx = np.mean([pts(F)[:, 0].min(), pts(F)[:, 0].max()])
+    for o in plate: V = pts(o); eye[1 if V[:, 0].mean() > cx else -1] = ((V.min(0) + V.max(0)) / 2, float(np.ptp(V, 0).max()), V)
+    if len(eye) < 2 or len(P) < 5: return {}
+    def paint(o):                                                      # the painted colour of every face
+        im = next(n.image for n in o.data.materials[0].node_tree.nodes if n.type == 'TEX_IMAGE'); w, h = im.size; a = np.zeros(w * h * 4, np.float32); im.pixels.foreach_get(a); uv = np.array([np.mean([o.data.uv_layers[0].data[l].uv for l in p.loop_indices], 0) for p in o.data.polygons]); return a.reshape(h, w, 4)[(uv[:, 1] * h).astype(int).clip(0, h - 1), (uv[:, 0] * w).astype(int).clip(0, w - 1), :3]
+    skin = np.median(paint(F), 0)
+    for o in P:
+        t = tris_(o); V = pts(o); k = np.zeros(len(o.data.polygons), int)
+        if o in plate: k[:] = 1
+        elif o['mat'] == 'eye': k[:] = 2
+        elif o.name.startswith('socket'): k = np.where(np.abs(paint(o) - skin).max(1) < .08, 3, 4)
+        elif o == F: k[sorted(set().union(*(faceform.wall(V, [list(p.vertices) for p in o.data.polygons], e[2]) for e in eye.values())))] = 3
+        T.append(np.array([V[list(x.vertices)] for x in t])); K.append(k[[x.polygon_index for x in t]])
+    return {k: round(v, 3) for k, v in faceform.eyes(np.concatenate(T), np.concatenate(K), eye).items()}
+
 def face_numbers():
     F = info.get('face'); rep['face'] = None
     if not F or F['part'] not in bpy.data.objects: return
     Ts = []                                                            # the face and the mouth's own parts (expr.py cuts them out of it)
     for n in (F['part'], 'mouth_lips', 'mouth_in'):
         if n in bpy.data.objects: bm = bmesh.new(); bm.from_mesh(bpy.data.objects[n].data); Ts.append(BVHTree.FromBMesh(bm))
-    W, H = F['W'], F['H']
+    W, H = F['W'], F['H']; X = [v.co.x for v in bpy.data.objects[F['part']].data.vertices]; cx = (min(X) + max(X)) / 2      # her own middle: a drawn head may stand beside the world's
     def hit(x, z):
-        ys = [h[0].y for h in (T.ray_cast(Vector((x * W + 1e-5, -3, F['chin'] + z * H)), Vector((0, 1, 0))) for T in Ts) if h[0] is not None]; return min(ys) if ys else None
+        ys = [h[0].y for h in (T.ray_cast(Vector((cx + x * W + 1e-5, -3, F['chin'] + z * H)), Vector((0, 1, 0))) for T in Ts) if h[0] is not None]; return min(ys) if ys else None
     mid = {round(z * .1, 1): hit(0, z * .1 + .002) for z in range(1, 23)}; ok = {z: y for z, y in mid.items() if y is not None and z <= .9}
     if not ok: return
     nz = min(ok, key=ok.get); n0 = min(hit(0, nz + d) or 9 for d in (-.08, -.05, -.02, 0, .02, .05, .08)); g = lambda x, z: (lambda y: None if y is None else round((y - n0) / W, 3))(hit(x, z))
-    rep['face'] = dict(nose_z=nz, H_over_W=round(H / W, 3), profile={str(z): g(0, z) for z in (.1, .2, .3, .4, .7, .8, 1.0, 1.2, 1.4, 1.6, 1.8)},
-                       across={str(x): (lambda a, b: None if a is None or b is None else round(a - b, 3))(g(x, 1.45), g(0, 1.45)) for x in (.2, .4, .6, .8, .9)}, cheek={str(x): (lambda a, b: None if a is None or b is None else round(a - b, 3))(g(x, .3), g(0, .3)) for x in (.2, .4)})
+    form = faceform.shape(np.concatenate([np.array([[bpy.data.objects[n].data.vertices[i].co for i in t.vertices] for t in tris_(bpy.data.objects[n])]) for n in (F['part'], 'mouth_lips', 'mouth_in') if n in bpy.data.objects]), W, F['chin'], H, cx)
+    rep['face'] = dict(cx=float(cx), nose_z=nz, H_over_W=round(H / W, 3), profile={str(z): g(0, z) for z in (.1, .2, .3, .4, .7, .8, 1.0, 1.2, 1.4, 1.6, 1.8)},
+                       across={str(k): round(v, 3) for k, v in form['brow'].items() if v == v}, form={k: round(float(form[k]), 3) for k in ('room', 'bump', 'corner', 'mouth') if form[k] == form[k]}, line=form['line'], cheek={str(x): (lambda a, b: None if a is None or b is None else round(a - b, 3))(g(x, .3), g(0, .3)) for x in (.2, .4)})
 
 def bend():
     """A throwaway skeleton from the marked joints, smoothed distance weights, four poses. Nothing here ships."""
@@ -173,13 +193,17 @@ def bend():
         if w > 3.2: fault(n, f'bend test: worst 1% of edges stretch {w}x (limit 3.2)')
     shots.run(None, OUT + '/bend_clay', dict(mode='clay', res=700, views={'front': [0, 0], 'q': [40, 10], 'side': [90, 0]})); shots.run(None, OUT + '/bend_tex', dict(mode='tex', res=700, views={'q': [40, 10]}))
 
-mesh_faults(); ob = [o for o in ob if not o.get('held')]; symmetry(); loops(); arms(); folds(); face_numbers(); details()
+mesh_faults(); ob = [o for o in ob if not o.get('held')]; symmetry(); loops(); arms(); folds(); face_numbers(); rep['face'] and rep['face']['form'].update(eye_numbers()); details()
 V4 = {'front': [0, 0], 'side': [90, 0], 'back': [180, 0]}
 if 'q' in task['views']: V4['q'] = task['views']['q']
 fc = task['face_focus']
 shots.run(None, OUT + '/tex', dict(mode='tex', res=1024, views=V4)); shots.run(None, OUT + '/face', dict(mode='tex', res=768, focus=fc, views={'front': [0, 0], 'q': [40, 0], 'side': [90, 0]}))
 shots.run(None, OUT + '/clay', dict(mode='clay', res=700, views={'front': [0, 0], 'q': [40, 0], 'side': [90, 0], 'backq': [215, 10]}))
-shots.run(None, OUT + '/faceclay', dict(mode='clay', res=700, focus=fc, views={'front': [0, 0], 'q': [40, 0], 'side': [90, 0], 'low': [25, -25]}))
+hidden = [o for o in ob if not o.hide_render and not (o.get('mat') in ('face', 'eye', 'mouth') and not o.name.startswith('hair'))]      # the bare head: what hair and collar hide is what turns wrong
+for o in hidden: o.hide_render = True
+bf = [*fc[:3], fc[3] * .8] if not rep['face'] else [rep['face']['cx'], info['face']['ny'] + .5 * info['face']['W'], info['face']['chin'] + .8 * info['face']['H'], info['face']['W'] * 2.9]
+shots.run(None, OUT + '/faceclay', dict(mode='clay', res=700, focus=bf, views={'front': [0, 0], 'q': [40, 0], 'side': [90, 0], 'low': [25, -25]})); shots.run(None, OUT + '/bare', dict(mode='tex', res=768, focus=bf, views={'q': [40, 0], 'far': [55, 0], 'low': [-25, -25]})); rep['bare'] = bf
+for o in hidden: o.hide_render = False
 TURN = {f'{i:02d}': [i * 30, 0] for i in range(12)}; TURN.update({'hi': [35, 35], 'lo': [-35, -20]})
 shots.run(None, OUT + '/turn', dict(mode='tex', res=420, views=TURN))
 if FULL: shots.run(None, OUT + '/upper', dict(mode='tex', res=560, focus=[0, 0, .78, .50], views={f'{i}': [i * 45, 6] for i in range(8)}))

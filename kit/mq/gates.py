@@ -63,10 +63,9 @@ def main(ws):
     for v in ('front', 'q', 'side'):
         f = f'{ws}/ref/face_{v}.png'
         if not os.path.exists(f): continue
-        R, M = rgba(f, 768), rgba(f'{C}face_{v}.png'); F, a, b = lines(R, M, G['line_tol'] / px); soft = T.get('soft_views', {}).get('face_' + v, 1.0)
+        R, M = rgba(f, 768), rgba(f'{C}face_{v}.png'); F, a, b = lines(R, M, G['line_tol'] / px); soft = T.get('soft_views', {}).get('face_' + v, 1.0); soft = max(soft, 2.) if v == 'side' and T.get('generated') else soft      # a drawn side view puts the eye further back than the front one allows: the skull is not bent for it
         gate('face', f'face {v}: lines and borders match', F, f">= {1 - (1 - G['lines']) * soft:.2f}", F >= 1 - (1 - G['lines']) * soft)
         O = np.zeros((768, 768, 3)) + 25; O[a] = (255, 80, 80); O[b] = (80, 160, 255); O[a & b] = (255, 255, 255); rows.append([tag(on(R), f'face {v}: reference'), tag(on(M), 'model'), tag(O, 'red = reference lines, blue = model')])
-    if rows: sheet(rows, ws + '/out/look_face.jpg', 1700)
     K = G['face'][T.get('kind', 'chibi')]; f = me.get('face')
     if f is None: gate('face', 'face shell found', 'no', 'FACE = Face(...)', False, 'set FACE in model.py to the Face object')
     else:
@@ -75,6 +74,19 @@ def main(ws):
             for k, (lo, hi) in K[key].items():
                 v = f[key].get(k)
                 if v is not None and not lo <= v <= hi: gate('face', f'{lab_} {k}', v, f'{lo}..{hi}', False, 'half face widths behind the nose tip' if key == 'profile' else 'half face widths behind the middle')
+        X = f.get('form', {}); lim = G['form']; bad = lambda k: X.get(k) is not None and (X[k] < lim[k] if k in ('room', 'iris') else X[k] > lim[k])
+        for k, name, hint in (('room', 'far cheek at 40 degrees: from the middle line to the outline at the mouth', 'the far side of the face falls away and the mouth runs into its edge: the cheeks lie too far back. Leave them to Face (no depth, no y() of your own), or bring them forward with cheek=. Never bend the skull to reach the eye of the side picture: plate and lash go there'),
+                              ('mouth', 'beside the mouth the face turns back by', 'a muzzle or a wedge: the profile belongs to the middle only (muzzle=), the cheek beside it is one upright plane'),
+                              ('bump', 'far cheek standing out below the eye at 40 degrees', 'the outline swells at the cheek and falls back into the eye: a flatter cheek below the eye, or less of a hollow at the eye (out/look_face.jpg, last row)'),
+                              ('corner', 'sharpest corner of the far jaw at 40 degrees', 'a box: let the jaw line turn over a longer stretch, in the outline and in depth'),
+                              ('iris', 'far iris in sight at 40 degrees, against the near one', 'the far eye is a sliver: the face turns away too fast where it sits, or the plate lies too deep'),
+                              ('skin', 'skin where one looks into the far eye', "the socket's wall shows as skin between lash and eye: leave it to Expr (socket.L), or paint it in the lash's ink and the white's shade; a shallower plate")):
+            if X.get(k) is not None: gate('face', name, X[k], f"{'>=' if k in ('room', 'iris') else '<='} {lim[k]}", not bad(k), hint)
+        if f.get('line'):                                               # the bare head turned, with the far outline and the middle line on it
+            q, far, low = (on(rgba(f'{C}bare_{v}.png')) for v in ('q', 'far', 'low')); x, y, z, w = me['bare']; c, s_ = np.cos(np.radians(40)), np.sin(np.radians(40)); im = Image.fromarray(q.clip(0, 255).astype('uint8')); d = ImageDraw.Draw(im); px = lambda X_, Z: (((X_ - x * c - y * s_) / w + .5) * 768, (.5 - (Z - z) / w) * 768)
+            d.line([px(a, h) for a, _, h in f['line'] if a == a], fill=(255, 40, 40) if any(bad(k) for k in ('room', 'bump', 'corner', 'mouth')) else (0, 150, 130), width=5); d.line([px(b, h) for _, b, h in f['line']], fill=(120, 90, 200), width=2)
+            rows.append([tag(np.asarray(im, float), 'bare, 40 degrees: is this still her? (red outline = fails)'), tag(far, '55 degrees'), tag(low, 'from below')])
+    if rows: sheet(rows, ws + '/out/look_face.jpg', 1700)
     if me['faults']:
         for p, t, n in me['faults']: gate('mesh', f'{p}: {t}', n, '0', False)
     else: gate('mesh', 'mesh hygiene, joints, bend test', 'clean', 'clean', True)

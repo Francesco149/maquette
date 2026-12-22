@@ -13,7 +13,7 @@ class Part:
     """v: verts (n,3); f: faces (lists, quads); uv: per vertex (n,2) in world-size units; mat: texture group."""
     def __init__(s, name, v, f, uv, mat='body', sym=None, texel=1.0, kind='solid', add=True):
         s.name, s.v, s.f, s.uv, s.mat, s.texel, s.kind = name, A(v).reshape(-1, 3), [list(map(int, q)) for q in f], A(uv).reshape(-1, 2), mat, texel, kind
-        s.sym = sym; s.joints = {}
+        s.sym = sym; s.joints = {}; s.grid = None
         used = sorted({i for q in s.f for i in q})
         if len(used) < len(s.v) and len(s.uv) == len(s.v):             # nothing loose is ever kept
             m = {a: i for i, a in enumerate(used)}; s.v, s.uv, s.f, s.kept = s.v[used], s.uv[used], [[m[i] for i in q] for q in s.f], m
@@ -182,33 +182,60 @@ PROFILE = {k: [(z, y * 1.15) for z, y in v] for k, v in PROFILE.items()}     # m
 OUTLINE = {'chibi': [(0, .12), (.1, .36), (.2, .54), (.3, .65), (.4, .73), (.5, .79), (.6, .84), (.8, .91), (1.0, .96), (1.2, .99), (1.5, 1.0), (1.8, .98), (2.1, .95), (2.7, .8)],
            'full':  [(0, .12), (.1, .34), (.2, .50), (.3, .60), (.4, .69), (.5, .77), (.6, .83), (.8, .91), (1.0, .96), (1.2, 1.0), (1.5, 1.0), (1.8, .92), (2.1, .75), (2.3, .5)]}
 CROSS = table([(-.1, .01), (0, 0), (.1, .01), (.25, .042), (.4, .085), (.55, .135), (.7, .20), (.82, .275), (.92, .37), (1, .52)])
+# The face beside its middle line: depth behind the nose tip at 0, .2, .4 ... 1 half widths from the middle, for heights from under the chin to the hairline. The same four models and one more, cut
+# in slices: from the cheekbone to the mouth the cheek is nearly one upright plane, and neither the nose nor the dip at the eyes reaches it. That is what a face at three quarters lives on
+CHEEK = {'chibi': [(0, .27, .33, .41, .51, .62, .75), (.1, .22, .285, .365, .46, .57, .70), (.2, .175, .235, .31, .405, .52, .65), (.3, .14, .19, .26, .355, .47, .60), (.45, .105, .15, .22, .31, .43, .57), (.6, .09, .135, .20, .29, .415, .555),
+                   (.8, .095, .135, .20, .285, .405, .545), (1., .115, .15, .205, .285, .40, .53), (1.2, .11, .14, .19, .265, .37, .49), (1.4, .085, .115, .165, .235, .33, .45), (1.6, .055, .085, .13, .195, .285, .41), (1.8, .045, .075, .12, .185, .285, .41), (2.1, .06, .09, .14, .21, .32, .45), (2.7, .30, .33, .38, .45, .56, .70)]}
+CHEEK['full'] = [(0, .38, *[v + .10 for v in CHEEK['chibi'][0][2:]])] + [(z, *[v + d for v in r]) for (z, *r), d in zip(CHEEK['chibi'][1:], (.09, .075, .06, .04, .035, .035, .035, .035, .06, .14, .28, .58, .8))]
 
 class Face:
     """The face mask: chin to hairline, ear to ear, open behind (hair and neck hide it). All quads, loops round the eyes.
       W half width at the eye line without ears, chin / eye: their heights z, nose_y: the nose tip's y (side picture)
       eye: HER LEFT eye opening as front-picture points [(x, z), ...] going round it, a star shape seen from its middle
-      profile [(z, y)], outline [(z, x)]: traced world coordinates replacing the preset where the reference shows them
-      nose: how far the small nose bump stands out, in W; hair: z of the hairline edge (hidden under the hair)"""
-    def __init__(s, W, chin, eye_z, nose_y, eye, kind='chibi', profile=None, outline=None, nose=.05, nose_z=None, hair=None, depth=1.0, cols=13, socket=.10, name='face', mat='face', texel=2.0):
+      profile [(z, y)], outline [(z, x)]: traced world coordinates replacing the preset where the reference shows them. The profile shapes the middle only: nose, bridge and mouth fade out beside it,
+        the cheeks are planes of their own (CHEEK) that hold at three quarters whatever the side picture draws
+      nose: how far the small nose bump stands out, in W; muzzle: how far to the side it (or an animal's muzzle) reaches, in W; hair: z of the hairline edge (hidden under the hair)
+      cheek: fuller (+) or hollower (-) cheeks, in W: one number or [(z, number), ...], up to .06; tuck: how far the shell slips in under the hair behind the temples, in W
+      depth: how fast the face turns to the side, 1 as measured on good models, .85 to 1.15"""
+    def __init__(s, W, chin, eye_z, nose_y, eye, kind='chibi', profile=None, outline=None, nose=.05, nose_z=None, hair=None, depth=1.0, cols=13, socket=.10, name='face', mat='face', texel=2.0, cheek=0., muzzle=.13, tuck=.05):
         s.W, s.chin, s.H, s.ny = W, chin, eye_z - chin, nose_y; SCALE['face'] = min(1., W / .115)
-        s.prof = table([((z - chin) / s.H, (y - nose_y) / W) for z, y in profile] if profile else PROFILE[kind])
+        s.prof = table([((z - chin) / s.H, (y - nose_y) / W) for z, y in profile] if profile else [(z, y) for z, y in zip(np.interp([z for z, _ in PROFILE[kind]], [0, .5, .95, 9], [0, (nose_z - chin) / s.H if nose_z else .5, .95, 9]), [y for _, y in PROFILE[kind]])])      # the average profile, its nose at hers
         s.out = table([((z - chin) / s.H, x / W) for z, x in outline] if outline else OUTLINE[kind])
-        s.nose = nose; s.nz = (nose_z - chin) / s.H if nose_z else .56; s.depth = depth; s.top = ((hair - chin) / s.H) if hair else 2.3
+        s.nose = nose; s.nz = (nose_z - chin) / s.H if nose_z else .56; s.top = ((hair - chin) / s.H) if hair else 2.3; s.muzzle = muzzle; s.tuck = tuck
+        s.depth = min(max(depth, .85), 1.15)
+        if s.depth != depth: print(f'NOTE Face: depth {depth} held at {s.depth}: a face that turns away faster loses its far eye and cheek at three quarters. Where the side picture draws the eye further back, let the plate and the lash go there')
+        ck = np.broadcast_to(cheek, ()) if np.isscalar(cheek) else None; s.full = (lambda h: float(np.clip(ck, -.06, .06)) + 0 * h) if ck is not None else (lambda f: lambda h: np.clip(f(h), -.06, .06))(table([((z - chin) / s.H, v) for z, v in cheek]))
+        s.rails = [table([(r[0], r[1 + j]) for r in CHEEK[kind]]) for j in range(6)]
+        h = np.linspace(1.3, min(1.9, s.top), 9); k = np.linspace(.12, .4, 9); up, lo = (float(np.median(s.prof(q) - s.rails[0](q))) for q in (h, k)); s.off = np.clip([lo, up], -.06, .08)      # a head set further back behind a long nose, or a chin that recedes: the cheeks follow, so far
+        if max(up, lo) > .13: print(f'NOTE Face: the profile lies {max(up, lo):.2f} W deeper than on good models ({"forehead" if up > lo else "chin"}); the cheeks follow by {max(s.off):.2f}: at three quarters they would fall away')
+        q = np.linspace(0, .62, 60); J = np.r_[np.c_[np.linspace(0, s.out(0.), 8)[:-1], np.zeros(7)], np.c_[s.out(q), q]]      # the jaw line from the chin's middle up to below the ear, by its length, the corners at the chin rounded
+        for _ in range(3):
+            J = curve(J, 60); K_ = np.vstack([J[1] * [-1, 1], J, 2 * J[-1:] - J[-2:-1]])
+            for _ in range(4): K_[1:-1] = (K_[:-2] + 2 * K_[1:-1] + K_[2:]) / 4; K_[0] = K_[2] * [-1, 1]; K_[-1] = 2 * K_[-2] - K_[-3]
+            J = K_[1:-1] - [0, K_[1, 1]]
+        s.jaw = [table(list(zip(np.linspace(0, 1, 60), J[:, i]))) for i in (0, 1)]
         s.eye = A(eye); s._build(cols, socket, name, mat, texel)
+    turn = 1.                                                          # less while a strip is laid: without all of the last turn into the side a lash's wing stands off and shows past the far cheek, as it is drawn
     def y(s, x, z):
         """The skin's depth under a front-picture point (world units): put brows, lashes and the mouth on it."""
-        ze = (A(z) - s.chin) / s.H; o = np.maximum(s.out(ze), .05); t = np.clip(abs(A(x)) / s.W / o, 0, 1)
-        flat = np.clip(ze / .5, .45, 1)
-        b = s.nose * np.exp(-(A(x) / s.W / .075) ** 2 - ((ze - s.nz) / .10) ** 2)
-        return s.ny + s.W * (s.prof(ze) + CROSS(t) * flat * s.depth - b)
+        x, z = np.broadcast_arrays(A(x), A(z)); h = (z - s.chin) / s.H; a = abs(x) / s.W; o = np.maximum(s.out(h), .05); a = np.minimum(a, o); k = np.clip((h - .3) / .9, 0, 1); off = s.off[0] + (s.off[1] - s.off[0]) * k * k * (3 - 2 * k)
+        R = np.stack(np.broadcast_arrays(*[f(h) for f in s.rails])); R = np.concatenate([R[1:2], R, 2 * R[-1:] - R[-2:-1]]); u = np.broadcast_to(a / .2, R.shape[1:]); i = np.clip(u.astype(int), 0, 4); t = u - i; p, q, r, e = (np.take_along_axis(R, (i + j)[None], 0)[0] for j in range(4))
+        c = .5 * (2 * q + (r - p) * t + (2 * p - 5 * q + 4 * r - e) * t ** 2 + (3 * q - p - 3 * r + e) * t ** 3); m = s.rails[0](h)      # the cheek planes, and their own middle
+        k = np.clip((h - 1.5) / .4, 0, 1); off = off + np.maximum(s.prof(h) - m - off, 0) * k * k * (3 - 2 * k)      # the crown falls back as a whole
+        k = np.clip(1 - h / .25, 0, 1); off = off + np.clip(s.prof(h) - m - off, -.12, .12) * k * k * (3 - 2 * k)      # and the chin stands where hers does, without a nub in its middle
+        d = s.prof(h) - m - off; band = np.exp(-((h - s.nz) / .17) ** 2); w = s.muzzle * band + .32 * (1 - band)      # what the profile has beyond them: the nose narrow, brow and chin broad
+        g = np.clip((a / o - .72) / .28, 0, 1); edge = .20 * (1 - np.sqrt(np.maximum(1 - g * g, 0))) * np.clip(h / .35, 0, 1)                                # round into the side
+        b = s.nose * np.exp(-(a / .075) ** 2 - ((h - s.nz) / .10) ** 2)
+        return s.ny + s.W * (m + off + (c - m) * s.depth + d * np.exp(-(a / w) ** 2) + edge * s.depth * s.turn - b - s.full(h) * np.clip(a / .4, 0, 1) ** 2)
     def _S(s, u, v):
         """Grid coordinates to the surface. u: 0 middle, .8 the front outline, 1 the ear line; v: 0 jaw line, 1 hairline."""
         u, v = A(u), A(v); f = np.minimum(u / .8, 1); w = np.clip((u - .8) / .2, 0, 1)
-        jaw = .62 * f ** 1.9; zj = np.where(w > 0, .62 + .12 * w, jaw); ze = zj + (s.top - zj) * v
+        jaw = s.jaw[1](f); zj = np.where(w > 0, jaw + .12 * w, jaw); ze = zj + (s.top - zj) * v
         fx = np.sin(f * math.pi / 2) ** .92 * (1 - v * 0) ; o = s.out(ze)
-        xj = np.where(f < 1, s.out(jaw) * np.where(jaw < .02, f / .16 + 0, 1), o); k = np.clip(v / .22, 0, 1); k = k * k * (3 - 2 * k)
-        x = (xj * (1 - k) + o * fx * k) * s.W; x = np.minimum(x, o * s.W); x = np.where(f <= 0, 0, x)
-        z = s.chin + ze * s.H; y = s.y(x, z); y = y + w * s.W * (.55 - .1 * v) * s.depth; x = x * (1 - .05 * w * w)
+        xj = np.where(f < .999, s.jaw[0](f), o); k = np.clip(v / .22, 0, 1); k = k * k * (3 - 2 * k)
+        m = np.clip((f - .45) / .45, 0, 1); m = m * m * (3 - 2 * m); x = (xj * (1 - k) + o * fx * k) * (1 - m) + o * ((1 - k) + fx * k) * m; x = x * s.W;      # near the ears a column keeps its place on the outline, or the jaw's corner gets a ledge
+        x = np.minimum(x, o * s.W); x = np.where(f <= 0, 0, x)
+        z = s.chin + ze * s.H; b = np.clip(1 - v / .05, 0, 1) * np.clip(f / .3, 0, 1); y = s.y(x + (o * s.W - x) * b, z); y = y + w * s.W * (.55 - .1 * v); x = x * (1 - s.tuck * w * w)
         return np.stack([x, y, z], -1)
     def _build(s, cols, socket, name, mat, texel):
         G = 121; gu, gv = np.meshgrid(np.linspace(0, .8, G), np.linspace(.0, 1, G)); D = s._S(gu, gv)
@@ -225,7 +252,7 @@ class Face:
         ul, uh, vl, vh = lo[0] - pad[0], min(hi[0] + pad[0], .80), lo[1] - pad[1], hi[1] + pad[1]
         ul = max(ul, .05); na, nb = 5, 5                                # cells across and up the eye block
         nu = max(2, round((ul) / .085)); U = list(np.linspace(0, ul, nu + 1)) + list(np.linspace(ul, uh, na + 1)[1:])
-        U += list(np.linspace(uh, 1, max(3, round((1 - uh) / .1)) + 1)[1:]); nlo = max(4, round(vl / .05)); hiN = max(3, round((1 - vh) / .11))
+        U += list(np.linspace(uh, 1, max(3, round((1 - uh) / .1)) + 1)[1:]); nlo = max(4, round(vl / .04)); hiN = max(3, round((1 - vh) / .11))
         Vv = list(np.linspace(0, vl, nlo + 1)) + list(np.linspace(vl, vh, nb + 1)[1:]) + list(np.linspace(vh, 1, hiN + 1)[1:])
         i0, j0 = nlo, nu; pu, pv, f, fl = [], [], [], []; idx = [[0] * len(U) for _ in Vv]
         for i, v in enumerate(Vv):
@@ -251,14 +278,14 @@ class Face:
             f += [[prev[j], prev[(j + 1) % k], cur[(j + 1) % k], cur[j]] for j in range(k)]; prev = cur
         P = s._S(A(pu), A(pv)); s.rim = P[prev].copy(); s.rim_y = s.rim[:, 1].max()
         uv = np.stack([A(pu) * s.W * 1.75, A(pv) * s.top * s.H], 1); cen = uv[prev].mean(0)
-        for sh, d in ((.985, .45), (.97, 1.0)):                        # the socket wall, to behind the eye plate
+        for sh, d in ((.994, .45), (.988, 1.0)):                       # the socket's wall; Expr carries it back to the eye plate, wherever that lies, and makes it a part of the eye
             o = len(P); b = s.rim.mean(0); q = b + (s.rim - b) * [sh, 1, sh]; q[:, 1] = s.rim[:, 1] + socket * s.W * d
             P = np.vstack([P, q]); uv = np.vstack([uv, cen + (uv[prev] - cen) * (1 - .04 * d)]) if d < 1 else np.vstack([uv, cen + (uv[o - k:o] - cen) * .95]); cur = list(range(o, o + k))
             f += [[prev[j], prev[(j + 1) % k], cur[(j + 1) % k], cur[j]] for j in range(k)]; prev = cur
-        jr = idx[0]; J = P[jr]; prev = jr                                # under the jaw, back to the neck
-        for t, dz in ((.35, .015), (.75, .05), (1, .10)):
-            o = len(P); tgt = np.stack([J[:, 0] * .55, np.full(len(J), s.ny + s.W * 1.02), np.full(len(J), s.chin + .12 * s.H)], 1)
-            q = J * (1 - t) + tgt * t; q[:, 2] = np.maximum(J[:, 2], J[:, 2] * (1 - t) + (s.chin + .75 * s.H) * t * np.clip(J[:, 0] / s.W, 0, 1)) + dz * s.H; P = np.vstack([P, q]); uv = np.vstack([uv, uv[jr] - [0, t * s.W * .6]]); cur = list(range(o, o + len(jr)))
+        jr = idx[0]; J = P[jr]; prev = jr                                # under the jaw, back to the neck: a small roll first, then one plane that rises to the ears, no keel under the chin
+        tgt = np.stack([J[:, 0] * .6, np.maximum(J[:, 1], s.ny + s.W * 1.02), np.maximum(J[:, 2] + .03 * s.H, s.chin + (.25 + .5 * J[:, 0] / s.W) * s.H)], 1)
+        for t in (.12, .5, 1):
+            o = len(P); q = J + (tgt - J) * np.stack([t ** 1.6 + 0 * J[:, 0], t + 0 * J[:, 0], t ** 1.5 + 0 * J[:, 0]], 1); P = np.vstack([P, q]); uv = np.vstack([uv, uv[jr] - [0, t * s.W * .6]]); cur = list(range(o, o + len(jr)))
             f += [[cur[j], cur[j + 1], prev[j + 1], prev[j]] for j in range(len(jr) - 1)]; prev = cur
         n = len(P); on = abs(P[:, 0]) < 1e-9; mp = np.zeros(n, int); V = list(P); UV = list(uv * [1, 1])
         for i in range(n):
@@ -266,6 +293,7 @@ class Face:
             else: mp[i] = len(V); V.append(P[i] * [-1, 1, 1]); UV.append(uv[i] * [-1, 1])
         F = f + [[mp[i] for i in q[::-1]] for q in f]; F = [[int(x) for x in q] for q in F]
         s.part = Part(name, V, F, UV, mat, texel=texel, kind='face'); p = s.part; p.sym = name
+        kp = getattr(p, 'kept', None) or {i: i for i in range(n)}; p.grid = [[kp.get(mp[i]) for i in r[:0:-1]] + [kp.get(i) for i in r] for r in idx]      # rows from the jaw up, columns from her right to her left: where Expr cuts the mouth
         c = p.v.mean(0); q = p.f[len(p.f) // 4]; nrm = np.cross(p.v[q[1]] - p.v[q[0]], p.v[q[2]] - p.v[q[0]])
         _consistent(p); m = min(range(len(p.f)), key=lambda i: p.v[p.f[i]][:, 1].mean()); q = p.f[m]; nrm = np.cross(p.v[q[1]] - p.v[q[0]], p.v[q[2]] - p.v[q[0]])
         if nrm[1] > 0: p.flip()
@@ -278,7 +306,8 @@ class Face:
         for a in g:
             for b in g:
                 x, z = b * math.sqrt(1 - a * a / 2) * h[0], a * math.sqrt(1 - b * b / 2) * h[1]; r2 = (x / h[0]) ** 2 + (z / h[1]) ** 2
-                V.append((c[0] + x, ym + back * s.W + slope * x * .85 + sz * z * .85 - dish * s.W * (r2 - .5), c[1] + z)); UV.append((x + h[0], z + h[1]))
+                y = max(ym + back * s.W + slope * x * .85 + sz * z * .85 - dish * s.W * (r2 - .5), float(s.y(c[0] + x, c[1] + z)) + .5 * back * s.W)      # behind the skin everywhere: at the outer corner the face turns away faster than a flat plate
+                V.append((c[0] + x, y, c[1] + z)); UV.append((x + h[0], z + h[1]))
         for i in range(n - 1):
             for j in range(n - 1): k = i * n + j; F.append([k, k + 1, k + n + 1, k + n])
         p = Part(name, V, F, UV, mat, texel=texel, kind='decal'); return p
@@ -286,10 +315,11 @@ class Face:
         """A thin ribbon on the skin along front-picture points: upper lash, crease, brow. width: one number or one per
         point; lift: how far it floats off the skin, in W (brows 0.02-0.04: they must show through the bangs' gap)."""
         L = A(line); w = np.broadcast_to(A(width), (len(L),)); n = n or max(6, 2 * len(L)); Q = curve(np.c_[L, w], n); T = np.gradient(Q[:, :2], axis=0); T /= np.linalg.norm(T, axis=1)[:, None]; N = np.stack([-T[:, 1], T[:, 0]], 1)
-        t = np.linspace(0, 1, n); tp = np.minimum(1, np.minimum(taper[0] + t / .25, taper[1] + (1 - t) / .25)); V, F, UV = [], [], []; ln = np.r_[0, np.cumsum(np.linalg.norm(np.diff(Q[:, :2], axis=0), axis=1))]
+        t = np.linspace(0, 1, n); tp = np.minimum(1, np.minimum(taper[0] + t / .25, taper[1] + (1 - t) / .25)); V, F, UV = [], [], []; ln = np.r_[0, np.cumsum(np.linalg.norm(np.diff(Q[:, :2], axis=0), axis=1))]; s.turn = .35
         for i in range(n):
             for k in (-.5, 0, .5):
                 x, z = Q[i, :2] + N[i] * k * Q[i, 2] * tp[i]; V.append((x, s.y(x, z) - (lift + (.006 if k == 0 else 0)) * s.W, z)); UV.append((ln[i], (k + .5) * Q[:, 2].max()))
+        s.turn = 1.
         for i in range(n - 1):
             for k in range(2): a = i * 3 + k; F.append([a, a + 1, a + 4, a + 3])
         p = Part(name, V, F, UV, mat, texel=texel, kind='decal'); return _front(p)

@@ -24,16 +24,18 @@ half the face's width at the eye line; heights run from 0 at the chin to 1 at th
 
 - **The profile is a wedge, not an egg.** From the nose a nearly straight line falls back to the chin; above it the face
   dips at the eyes, then the forehead swells out again almost as far as the nose. No lips, no muzzle, no nostrils.
-- **Across, the front is nearly flat**, then turns: 0.04 back at a quarter of the width, 0.09 at 0.4, 0.2 at 0.7, then quickly
-  round to the ear, about 1.0 back. A ball-shaped face is the usual beginner's fault; a flat plate is the other one.
+- **The profile is the middle line only.** Beside it the cheek is one nearly upright plane from cheekbone to mouth: 0.13 back at 0.2 of the width, 0.2 at 0.4, 0.3 at 0.6, then
+  quickly round to the ear, about 1.0 back. A ball and a flat plate are the beginner's faults; a profile swept across the whole face is a wedge with a sliver for its far eye.
+- **Three quarters wins over side.** A drawn side view puts the eye further back than a good skull allows. Never bend the skull to reach it (no `depth`, no `y()` of your own):
+  move the plate and the lash a little, leave the rest; the gate allows for it.
 - The cheek is widest just below the eyes; from there one clean curve runs to a small chin.
 - The nose is one small point, visible in profile and at three-quarter, invisible from the front. Paint at most a dot.
-- `Face()` starts from these averages. Trace `profile` from the side picture where it shows skin and `outline` from the
-  front one; leave the rest to the averages instead of inventing it.
+- `Face()` does all this. Trace `profile` from the side picture where it shows skin and `outline` from the front one; leave the rest to it. What is hers goes into `cheek` (fuller, hollower),
+  `muzzle` (how wide nose or snout reach), `tuck` (slips in under the hair).
 
 ## Eyes: holes with flat plates behind them
 
-- The opening is a real hole with two or three edge loops round it and a wall going in. The eye is a **nearly flat plate**
+- The opening is a real hole with two or three edge loops round it. The wall behind it belongs to the eye, not to the skin: `Expr` makes it (`socket.L`, lid to plate, ink above, shaded white below). The eye is a **nearly flat plate**
   about 0.05 behind it: white and iris painted on. Never a ball: a ball turns the iris sideways at three-quarter.
 - The iris is taller than wide, cut off by the upper lid, close to the lower one. Dark rim, dark top, light bottom, one
   large highlight and one small one on the opposite side.
