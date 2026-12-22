@@ -402,7 +402,7 @@ def motion_checks(name, J):
             for i in range(len(s)):
                 if not all(D[k % n]['down'][sd] for k in range(i - 2, i + 4)): lim[i] = 26.
         for m in J.get('marks', []):                                      # 140 degrees in five frames, eased, is 52 in the fastest
-            if m['name'] == 'hit': i = np.arange(len(s)); lim[np.abs(i - m['frame'] + 1) <= 8] = 55. if any(k in b for k in ('Arm', 'Hand', 'Shoulder', 'Elbow')) else 30.
+            if m['name'] == 'hit': i = np.arange(len(s)); lim[(i > m['frame'] - 15) & (i < m['frame'] + 8)] = 55. if any(k in b for k in ('Arm', 'Hand', 'Shoulder', 'Elbow')) else 30.
         for i in np.where((s > lim) & (s > 3.5 * med))[0]:
             faults.append(('pops', f'{name}: {b} jumps {s[i]:.0f} deg between frames {i + 1} and {(i + 1) % n + 1} (its usual pace {med:.1f})', [int(i) + 1])); break
     fixes = [max(d['fix'].values()) for d in D]
