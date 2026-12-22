@@ -402,6 +402,7 @@ class Rig:
         for n, k in s.kind.items():
             if k == 'suit': names, W = s.weights[n]; s.weights[n] = (names, s.ease(n, W / (W.sum(1, keepdims=True) + 1e-12)))
         s.tuck(('suit',))
+        for n in [n for n in s.conf.get('smooth', {}) if s.kind.get(n) == 'suit']: names, W = s.weights[n]; s.weights[n] = (names, s.smooth(n, W, int(s.conf['smooth'][n])))      # here, before the skin under it learns from it
         for r in [r for r, k in s.kind.items() if k[3:] in s.bones and s.sorted.why[r].startswith('a ring')]:      # and what a collar's or a cuff's ring lies on is held by it
             for n in [n for n, k in s.kind.items() if k == 'suit']:
                 b = s.kind[r][3:]; f = np.clip((2 if b in HUM else 1.4) - s.sorted.near(s.V(n), [r]) / .02, 0, 1); names, W = s.weights[n]; names = list(names)
@@ -839,7 +840,7 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
             X = s.V(part); a = np.clip(1 - np.linalg.norm(X - np.array(c), axis=1) / r, 0, 1) * amt; a = a * a * (3 - 2 * a)
             W = W / (W.sum(1, keepdims=True) + 1e-12) * (1 - a)[:, None]; W[:, names.index(bone)] += a; s.weights[part] = (names, W)
         for part, it in s.conf.get('smooth', {}).items():
-            if part in s.weights: names, W = s.weights[part]; s.weights[part] = (names, s.smooth(part, W, int(it)))
+            if part in s.weights and s.kind.get(part) != 'suit': names, W = s.weights[part]; s.weights[part] = (names, s.smooth(part, W, int(it)))
 
     def helpers(s):
         """Helper bones against skinning collapse (motion.helpers drives them): at the elbow and knee a bone that turns half as
@@ -898,7 +899,7 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
         s.overrides(); s.seam()
         for n, (names, W) in s.weights.items():
             if len(names) != W.shape[1]: raise RuntimeError(f'{n}: {len(names)} bone names for {W.shape[1]} weight columns')
-            o = s.ob[n]; W = np.where(W > 0, W, 0); U = np.maximum(W - np.sort(W, 1)[:, -5:-4], 0) if W.shape[1] > 4 else W; W = np.where(U.sum(1, keepdims=True) > 1e-3, U, W)      # four bones a point: the fifth's share is taken from all, so that from one point to the next no bone drops out at a stroke (a thin hem tore at that)
+            o = s.ob[n]; W = np.where(W > 0, W, 0); U = np.maximum(W - np.sort(W, 1)[:, -5:-4], 0) if W.shape[1] > 4 and s.kind.get(n) != 'skirt' else W; W = np.where(U.sum(1, keepdims=True) > 1e-3, U, W)      # four bones a point: the fifth's share is taken from all, so that from one point to the next no bone drops out at a stroke (a thin hem tore at that)
             top = np.argsort(-W, axis=1)[:, :4]; Wk = np.take_along_axis(W, top, 1)
             Wk[Wk < .01] = 0; sm = Wk.sum(1)
             if (sm < 1e-6).any(): s.faults.append(f'{n}: {(sm < 1e-6).sum()} vertices without a bone'); Wk[sm < 1e-6, 0] = 1; sm = Wk.sum(1)

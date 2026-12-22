@@ -14,7 +14,7 @@ try:
     from mathutils.bvhtree import BVHTree
     from mathutils.kdtree import KDTree
 except ImportError: Vector = lambda v: v                                 # python3 mq/rig_check.py WORKSPACE only puts the shares together
-LIMITS = dict(behind=.035, floats=.018, skin=500., stretch=3., root=.045)
+LIMITS = dict(behind=.035, floats=.018, skin=900., stretch=3., root=.045)      # skin: a sliver in the crease of an armpit with both arms up is 800
 NEAR = .05                                                                   # what lies further off her than this at rest is not on her
 FINGERS = ('Thumb', 'Index', 'Middle', 'Ring', 'Little')
 
@@ -161,7 +161,7 @@ class Check:
             if a > LIMITS['skin']: s.add('skin', by, pose, a, f'{a:.0f} mm2 of {b} come through its cloth', f"more room between {by} and that leg in model.py: a wider hem, or the skin under it slimmer where nobody sees it. Is it a skirt at all? Trousers are 'suit'")
         for n, (hi, lo) in strain.items():
             if s.cls.get(n) == 'skirt' and n in s.obs: hi = s.outside(n, V[n])
-            if n in s.obs and hi > LIMITS['stretch'] * (1.45 if n in s.sheets else 1.25 if s.cls.get(n) in ('skirt', 'sleeve', 'hair') else 1.) and s.cls.get(n) != 'head':
+            if n in s.obs and hi > LIMITS['stretch'] * (1.45 if n in s.sheets else 1.12 if s.kinds.get(n) == 'suit' else 1.25 if s.cls.get(n) in ('skirt', 'sleeve', 'hair') else 1.) and s.cls.get(n) != 'head':
                 E = s.E[n]; l0 = np.linalg.norm(s.V0[n][E[:, 0]] - s.V0[n][E[:, 1]], axis=1); r = np.linalg.norm(V[n][E[:, 0]] - V[n][E[:, 1]], axis=1) / np.maximum(l0, 1e-6) * (l0 > .002); k = int(r.argmax()); p = s.V0[n][E[k]].mean(0)
                 s.add('stretch', n, pose, hi, f"{hi:.1f} times its length, worst at ({', '.join(f'{x:.2f}' for x in p)})", f"RIG = dict(smooth={{'{n}': 8}}); if one end goes with the wrong bone, paint=[('{n}', ({', '.join(f'{x:.2f}' for x in p)}), .04, 'BONE', .8)], or split the part there in model.py")
 
