@@ -68,9 +68,15 @@ def aims(C, S, K=None):
         for sd in R:
             if sd in K.home: near = max(0., min(1., 1.12 - (here[sd] - K.home[sd]).length / (2.3 * hand))); near = near * near * (3 - 2 * near); K.near[sd] = near; R[sd] = (max(R[sd][0], near), R[sd][1] + e @ K.restfix[sd] * near)
     return R
+def warp(K):
+    """A time curve through (frame here, frame there): never backwards, no corner where the pace changes (Fritsch and Carlson)."""
+    x, y = (np.array(q, float) for q in zip(*sorted(K))); h = np.diff(x); d = np.diff(y) / h
+    if (d < 0).any() or len(x) < 2: raise TypeError('time=: at least two pairs (frame here, frame there), both rising')
+    m = np.r_[d[0], [0. if a * b <= 0 else (2 * h1 + h0 + h1 + 2 * h0) / ((2 * h1 + h0) / a + (h1 + 2 * h0) / b) for a, b, h0, h1 in zip(d, d[1:], h, h[1:])], d[-1]]; t = np.arange(int(round(x[0])), int(round(x[-1])) + 1); i = np.clip(np.searchsorted(x, t, 'right') - 1, 0, len(h) - 1); u = (t - x[i]) / h[i]
+    return (1 + 2 * u) * (1 - u) ** 2 * y[i] + u * (1 - u) ** 2 * h[i] * m[i] + u * u * (3 - 2 * u) * y[i + 1] + u * u * (u - 1) * h[i] * m[i + 1]
 class Take:
     """A library clip on a time of its own: at(t) is its pose at frame t of the clip it plays in."""
-    def __init__(s, path, frames=None, speed=1., amount=1., mirror=False, start=0., end=None):
+    def __init__(s, path, frames=None, speed=1., amount=1., mirror=False, start=0., end=None, time=None):
         J = json.load(gzip.open(path, 'rt')); s.name, s.loop, s.src = J['name'], J['loop'], path; s.own = bool(J.get('own')); s.face = {k: np.array(v, float) for k, v in J.get('face', {}).items()}; T = {k: np.array([r if r is not None else 0. for r in v], float) if v[0] is not None and not isinstance(v[0], list) else np.array([r for r in v], float) if v[0] is not None else None for k, v in J['tracks'].items()}; n0 = J['frames']; s.ankle = J['ankle']; s.arm = J['arm']; s.a = int(start); s.mirror = bool(mirror); s.cloth = {k: np.array(v, float) for k, v in J.get('cloth', {}).items()}; s.sure = {k: np.array(v, float) for k, v in J.get('sure', {}).items()}
         for x, y in [J['at']] if 'at' in J else []:                          # a film of her begins where she stood, not at the middle of the floor
             for k in ('p', 'footL', 'footR'): T[k] = T[k].copy(); T[k][:, :2] += (x, y)
@@ -85,6 +91,11 @@ class Take:
                     if v[i] @ v[i - 1] < 0: v[i] *= -1
         if s.face: s.face = {k: v[:-1] if s.loop else v[a:b] for k, v in s.face.items()}
         s.cloth, s.sure = ({k: v[:-1] if s.loop else v[a:b] for k, v in q.items()} for q in (s.cloth, s.sure))
+        s.tm = None
+        if time:                                                         # its own time laid out anew: [(frame here, frame there), ...]
+            if s.loop: raise TypeError('time= is for a one-shot')
+            s.tm = warp(time); f = np.clip(s.tm - a, 0, s.n - 1.); at = lambda v: np.stack([np.interp(f, np.arange(len(v)), x) for x in v.reshape(len(v), -1).T], 1).reshape(len(f), *v.shape[1:])
+            T = {k: None if v is None else at(v) for k, v in T.items()}; s.down = {k: at(v.astype(float)) > .5 for k, v in s.down.items()}; s.face = {k: at(v) for k, v in s.face.items()}; s.cloth = {k: at(v) for k, v in s.cloth.items()}; s.sure = {k: at(v) for k, v in s.sure.items()}; s.n = len(f)
         s.T = T                                                          # corners rounded, as our own keys are: a hand made clip shuts a fist in one frame
         for k, v in T.items():
             if v is None or v.ndim < 2: continue
@@ -95,6 +106,7 @@ class Take:
         if mirror: T = s.mirrored(T); s.down = {sd: s.down[MIRROR[sd]] for sd in 'LR'}; s.ankle = {sd: None if s.ankle[MIRROR[sd]] is None else -s.ankle[MIRROR[sd]] for sd in 'LR'}
         s.T = T; s.ground = None; s.frames = int(round(frames or (s.n if s.loop else s.n - 1) / speed)); s.rate = (s.n if s.loop else s.n - 1) / s.frames; s.walk()
         if amount != 1.: s.more(amount)
+    def when(s, t): return float(np.interp(t * s.rate, np.arange(s.n), s.tm)) if s.tm is not None else t * s.rate + s.a      # frame t of the clip: which frame of the file it is
     @staticmethod
     def mirrored(T):
         def flip(k, v):

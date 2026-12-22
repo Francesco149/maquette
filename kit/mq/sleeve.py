@@ -247,7 +247,7 @@ class Guide:
         D = np.load(f); D = {k: D[k] for k in D.files}; mine = {L['part']: len(L['V']) for L in S.sl}
         return Guide(D, take, S) if all((D[v + '_v'][D[v + '_part'] == n] < m).all() for v in ('front', 'side') for n, m in mine.items()) else None
     def __init__(s, D, take, S):
-        s.D, s.S, s.fps = D, S, float(D['fps']); s.rate, s.a, s.n = take.rate, take.a, len(D['G']); b = [str(x) for x in D['bones']]; s.M = np.einsum('tbij,bjk->tbik', D['G'].astype(float), np.linalg.inv(D['rest'].astype(float)))[:, :, :3]; s.col = {S.bi[n]: i for i, n in enumerate(b) if n in S.bi}; s.V = {}; s.off = 0.
+        s.D, s.S, s.fps = D, S, float(D['fps']); s.when, s.n = take.when, len(D['G']); b = [str(x) for x in D['bones']]; s.M = np.einsum('tbij,bjk->tbik', D['G'].astype(float), np.linalg.inv(D['rest'].astype(float)))[:, :, :3]; s.col = {S.bi[n]: i for i, n in enumerate(b) if n in S.bi}; s.V = {}; s.off = 0.
         for v in ('front', 'side'): c = D[v + '_cam']; s.V[v] = dict(r=c[:3], u=c[3:6], o=c[6:9], px=c[9], wh=c[10:12], q=D[v + '_q'], c=D[v + '_c'], part=D[v + '_part'], vi=D[v + '_v'], b=D[v + '_b'], near=D[v + '_near'], white=D[v + '_white'])
         s.hip = S.spine[0]
     def at(s, trust):
@@ -257,7 +257,7 @@ class Guide:
     def film(s, b, x): i = min(int(x), s.n - 2); return s.M[i, s.col[b]] * (1 - x + i) + s.M[i + 1, s.col[b]] * (x - i)
     def begin(s, L, f, M, pts):
         """Frame f of the clip, her bones M, points of her robe and skirt."""
-        x = min(max((max(f, 0) * s.rate + s.a) / 30 * s.fps, 0.), s.n - 1.001); i = int(x); w1 = x - i; t = i + (w1 > .5); V = L['V']; s.now = []; caps = L['caps'][:2]; d = []; at = []
+        x = min(max(s.when(max(f, 0)) / 30 * s.fps, 0.), s.n - 1.001); i = int(x); w1 = x - i; t = i + (w1 > .5); V = L['V']; s.now = []; caps = L['caps'][:2]; d = []; at = []
         for b, p, _, q, _, _ in caps: u = np.clip((V - p) @ (q - p) / ((q - p) @ (q - p)), 0, 1); c = p + u[:, None] * (q - p); d.append(np.linalg.norm(V - c, axis=1)); at.append(c)
         own = d[1] < d[0]; F = {b: s.film(b, x) for b in (L['up'], L['fo'], s.hip)}; ap = lambda A, X: X @ A[:, :3].T + A[:, 3]; mine = np.where(own[:, None], ap(M[L['fo']], at[1]), ap(M[L['up']], at[0])); his = np.where(own[:, None], ap(F[L['fo']], at[1]), ap(F[L['up']], at[0])); hp = s.S.rest[s.hip][:3, 3]
         arms = {}

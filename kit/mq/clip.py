@@ -15,7 +15,7 @@ import bpy, sys, os, json, math
 import numpy as np
 from mathutils import Vector, Quaternion, Matrix
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
-from mq import motion, sleeve, steady, library, hands
+from mq import motion, sleeve, steady, library, hands, prop
 from mq.motion import set_world, rest_dir, reset, rot
 
 arm = bpy.data.objects['rig']; P = arm.pose.bones; B = arm.data.bones; RIGI = None
@@ -35,7 +35,7 @@ CLIPS = {}
 class Clip:
     def __init__(s, name, frames, loop=False, travel=(0, 0, 0), fps=30):
         s.name, s.frames, s.loop, s.travel, s.fps = name, int(frames), loop, Vector(travel), fps
-        s.keys = {}; s.drag = {}; s.ik = {}; s.contacts = {'L': [], 'R': []}; s.springs = {}; s.plants = {'L': [], 'R': []}; s.airs = []; s.layers = []; s.take = None; CLIPS[name] = s
+        s.keys = {}; s.drag = {}; s.ik = {}; s.contacts = {'L': [], 'R': []}; s.springs = {}; s.plants = {'L': [], 'R': []}; s.airs = []; s.layers = []; s.take = None; s.held = {}; s.marks = []; CLIPS[name] = s
     def key(s, frame, ch=None, ease='auto', root=None, **kw):
         ch = dict(ch or {}); ch.update({k.replace('__', '.'): v for k, v in kw.items()})
         if root is not None:
@@ -43,6 +43,16 @@ class Clip:
         for k, v in ch.items(): s.keys.setdefault(k, {})[float(frame)] = (float(v), ease)
         s.soft = {}; return s
     def hand_ik(s, side, ref='chest'): s.ik[side] = ref; return s
+    def hold(s, name, start=None, end=None, ease=6):
+        """She holds that thing (model.py, prop.py), her fingers closed on it, from frame start to end (default: all through); in a clip that does not say so it is not there."""
+        h = (RIGI.get('held') or {}).get(name)
+        if not h: raise TypeError(f'nothing called {name} is on her rig (hold() in model.py, then ./mq.sh rig); there is: {sorted(RIGI.get("held") or {})}')
+        a, b = -1e6 if start is None else start, 1e6 if end is None else end; s.held.setdefault(name, []).append((a, b)); k = f"shape{h['hand']}.hold_{name}"
+        for f, w in ((max(a - ease, -1), 0. if start is not None else 1.), (max(a, 0), 1.), (min(b, s.frames), 1.), (min(b + ease, s.frames + 1), 0. if end is not None else 1.)): s.key(f, {k: w})
+        return s
+    def mark(s, name, frame, prop=None):
+        """A moment with a name ('hit', 'toss', 'step'): goes out with the clip (anim.json `marks`, the GLB's animation extras), with where the held thing's middle is then and which way it looks."""
+        s.marks.append((name, float(frame), prop)); return s
     def contact(s, side, start, end): s.contacts[side].append((int(start), int(end))); return s
     def spring(s, kind, **kw): s.springs[kind] = kw; return s
     def plant(s, side, start, end, at=(0, 0), yaw=0., strike=0., off=0., roll=(3, 4), lift=.03, out=0., drop=8.):
@@ -134,7 +144,7 @@ def build_colliders():
     for o in bpy.data.objects:
         if o.type != 'MESH' or o.get('face_mode') == 'swap': continue
         c = cls.get(o.name, 'cloth')
-        if c in ('sleeve',) or (c == 'hair'): continue
+        if c in ('sleeve', 'held') or (c == 'hair'): continue
         bb = [v[0] for v in o.bound_box]
         if c == 'cloth' and not (min(bb) < -.02 and max(bb) > .02): continue   # a ribbon's tail or a flower at the side gives way to an arm
         gi = {g.index: g.name for g in o.vertex_groups}; own = {}
@@ -427,7 +437,7 @@ def front_at(x, z, only=None):
     from mathutils.bvhtree import BVHTree
     best = None
     for o in bpy.data.objects:
-        if o.type != 'MESH' or o.get('face_mode') == 'swap' or o.get('mat') in ('hair', 'face', 'eye', 'mouth') or o.name.startswith('sleeve') or only and RIGI['classes'].get(o.name) != only: continue
+        if o.type != 'MESH' or o.get('face_mode') == 'swap' or o.get('mat') in ('hair', 'face', 'eye', 'mouth') or o.name.startswith('sleeve') or RIGI['classes'].get(o.name) == 'held' or only and RIGI['classes'].get(o.name) != only: continue
         T = BVHTree.FromPolygons([v.co for v in o.data.vertices], [tuple(p.vertices) for p in o.data.polygons]); h = T.ray_cast(Vector((x, -1, z)), Vector((0, 1, 0)), 1.)
         if h[0] is not None and (best is None or h[0].y < best): best = h[0].y
     return best
@@ -619,7 +629,7 @@ def contact_locks(c, f):
             out[sd] = (T, max(0., min(1., (ff - a + 1) / 2, (b - ff) / 2)))
     return out
 
-LOCKS = {}; REC = []; SIZE = []; prevq = {}; CYCLE = [0]; SLV_OUT = {}
+MARKS = {}; LOCKS = {}; REC = []; SIZE = []; prevq = {}; CYCLE = [0]; SLV_OUT = {}
 def solve_pass(c, conf):
     """Where the arms and hands need help, worked out over the whole clip: every frame says what it lacks, the slowest curve that gives it is laid over them, and they are asked again."""
     CURVE.clear(); LOCKS.clear(); c.soft = {}; d = solve_hips(c); n = c.frames + (0 if c.loop else 1); pad = conf.get('arm_pad', .004)
@@ -653,7 +663,7 @@ def bake(c, conf, springs=True, data=None):
     for i in range(-pre, n):
         f = i % c.frames if c.loop else max(i, 0); CYCLE[0] = i // c.frames if c.loop else 0
         for k in range(sub if springs else 1):
-            t = f + k / sub; cl = contact_locks(c, f); info = pose_frame(c, t, contact_lock=cl, pad=conf.get('arm_pad', .004)); motion.follow(arm)
+            t = f + k / sub; cl = contact_locks(c, f); info = pose_frame(c, t, contact_lock=cl, pad=conf.get('arm_pad', .004)); motion.follow(arm); prop.show(NS, c, t)
             if springs: sp.step(1 / c.fps / sub, max(t, 0.))
             else: motion.hang(arm, .85)
         if i >= 0: hq = {'skirt': delta('hips').inverted(), 'hair': Quaternion()}; HIPS.append({b: hq[b[:5] if b[0] == 's' else 'hair'] @ motion.world_dir(arm, b) for b in SK}); UPS.append({b: hq[b[:5] if b[0] == 's' else 'hair'] @ delta(P[b].parent.name) for b in SK})
@@ -662,7 +672,7 @@ def bake(c, conf, springs=True, data=None):
         back = B['hips'].matrix_local.to_3x3().inverted() @ (c.travel * CYCLE[0])
         REC.append({pb.name: (pb.rotation_quaternion.copy(), pb.location - back if pb.name == 'hips' else pb.location.copy()) for pb in P}); SIZE.append({pb.name: tuple(pb.scale) for pb in P if max(abs(x - 1) for x in pb.scale) > 1e-4})
         if data is not None:
-            data.append(dict(frame=i + 1, fix=info['fix'], contact={sd: bool(info['plant'][sd]) if sd in info.get('plant', {}) else bool(cl.get(sd) and cl[sd][1] >= .99) for sd in SIDES},
+            upd() if c.marks else None; data.append(dict(frame=i + 1, marks=prop.marks(NS, c, i), fix=info['fix'], contact={sd: bool(info['plant'][sd]) if sd in info.get('plant', {}) else bool(cl.get(sd) and cl[sd][1] >= .99) for sd in SIDES},
                              down=info.get('down'), ankle={sd: list(wpos(SIDES[sd][0] + 'LowerLeg', 'tail')) for sd in SIDES}, toe={sd: list(wpos(SIDES[sd][0] + 'Toes', 'tail')) for sd in SIDES},
                              root=list(wpos('hips')), rot={pb.name: list(pb.rotation_quaternion) for pb in P if not pb.name.startswith(('hair', 'skirt', 'sleeve'))}))
     if c.loop and springs:                                             # the springs' last frames ease into the first: a seamless loop
@@ -686,6 +696,8 @@ def bake(c, conf, springs=True, data=None):
             if b == 'hips' or b.startswith('sleeve_'): pb.location = l; pb.keyframe_insert('location', frame=i + 1)
     for b in {b for r in SIZE for b in r}:                                 # joints and fingers that swell as they fold
         for i, r in enumerate(SIZE): P[b].scale = r.get(b, (1., 1., 1.)); P[b].keyframe_insert('scale', frame=i + 1)
+    if data is not None and c.marks: MARKS[c.name] = [m for d in data for m in d['marks']]
+    if c.name in MARKS: act['marks'] = json.dumps(MARKS[c.name])
     REC.clear(); SIZE.clear(); prevq.clear()
     for o in faces:                                                    # the face's keys, one action per clip
         if not any(k.startswith('face.') for k in c.keys): break
@@ -787,6 +799,6 @@ if __name__ == '__main__':
     for name, c in CLIPS.items():
         if want and name not in want: continue
         meshes_out(True); solve_pass(c, conf); data = []; bake(c, conf, True, data); None if DRAFT else bake(c, conf, False); meshes_out(False)
-        json.dump({name: dict(frames=c.frames, loop=c.loop, fps=c.fps, travel=list(c.travel), contacts=c.contacts, data=data)}, open(f'{WS}/out/anim/{name}.json', 'w'))
+        json.dump({name: dict(frames=c.frames, loop=c.loop, fps=c.fps, travel=list(c.travel), contacts=c.contacts, marks=[m for d in data for m in d.pop('marks')], held=list(c.held), data=data)}, open(f'{WS}/out/anim/{name}.json', 'w'))
         deform(True); bpy.ops.wm.save_as_mainfile(filepath=f'{WS}/out/anim/{name}.blend', copy=True); deform(False)
         print(f'BAKED {name}: {c.frames} frames, arm fixes up to {max([max(d["fix"].values()) for d in data] + [0]):.0f} deg')

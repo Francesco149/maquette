@@ -85,11 +85,11 @@ def cut(c, a, b, *what):
             for f in [f for f in K if a < f < b]: del K[f]
     return c
 
-def play(name, clip=None, frames=None, speed=1., amount=1., stride=1., out=None, stance=1., carriage=None, mirror=False, start=0, end=None, blink=True, happy=.15, ws=None):
+def play(name, clip=None, frames=None, speed=1., amount=1., stride=1., out=None, stance=1., carriage=None, mirror=False, start=0, end=None, blink=True, happy=.15, ws=None, time=None):
     """Motion made by people, on her (mq/library.py; what there is: ./mq.sh library). play('talk', 'idle_talking'). speed or frames: its time; amount: larger or smaller about its mean pose; stride: of the steps; out: the arms further
-    from the body (deg; by itself 7 in wide sleeves); stance: how wide she stands; carriage: how far she holds herself as herself (1) or as the one who made it (0; by itself .85, and 0 for a clip kept from one of ours, whose stance is hers already); start, end: a part of a one-shot. Then make it hers: every channel keyed on it is an offset, hand_ik and the face as always."""
+    from the body (deg; by itself 7 in wide sleeves); stance: how wide she stands; carriage: how far she holds herself as herself (1) or as the one who made it (0; by itself .85, and 0 for a clip kept from one of ours, whose stance is hers already); start, end: a part of a one-shot; time=[(0, 0), (12, 40), (17, 52), (50, 154)]: frame here, frame there, a curve through them: a stroke filmed slowly, played at its real pace. Then make it hers: every channel keyed on it is an offset, hand_ik and the face as always."""
     from mq import library
-    K = library.Take(library.find(clip or name, ws or WS or '.'), frames, speed, amount, mirror, start, end); L = BODY['leg']; step = math.hypot(*K.go) * K.n / 2.
+    K = library.Take(library.find(clip or name, ws or WS or '.'), frames, speed, amount, mirror, start, end, time); L = BODY['leg']; step = math.hypot(*K.go) * K.n / 2.
     K.carry((0. if K.own else .85) if carriage is None else carriage); K.stride = stride * (min(1., .205 / L / max(step, 1e-6)) if BODY.get('hem', .3) < .1 and step > 0 else 1.); K.out, K.stance = (7. if BODY.get('wide') and not K.own else 0.) if out is None else out, stance      # a floor-length skirt has only so much cloth
     c = Clip(name, K.frames, loop=K.loop, travel=(K.go[0] * K.n * L * K.stride, K.go[1] * K.n * L * K.stride, 0) if K.loop else (0, 0, 0)); c.take = K; n = K.frames
     if K.face:                                                           # a clip of ours brings its face

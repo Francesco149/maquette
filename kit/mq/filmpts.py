@@ -69,4 +69,7 @@ for b in MAIN:
     q = B[b].parent
     while q and q.name not in ix: q = q.parent
     par.append(ix[q.name] if q else -1)
+I = (json.load(open(RIG)).get('held') or {}).get(J.get('prop', {}).get('name')) if os.path.exists(RIG) else None
+if I:                                                                    # what she holds: its middle, spread and look in the first frame, on the bone of its hand
+    q = np.array(arm.matrix_world @ P[I['bone']].matrix @ B[I['bone']].matrix_local.inverted()); R_ = q[:3, :3]; D['prop_mid'] = R_ @ I['mid'] + q[:3, 3]; D['prop_cov'] = R_ @ np.array(I['cov']) @ R_.T; D['prop_n'] = R_ @ I['n']; D['prop_half'] = I['half']; D['prop_area'] = I['area']; D['prop_hand'] = np.array({'L': 'left', 'R': 'right'}[I['hand']]); D['prop_rgb'] = np.array(J['prop']['rgb']); D['prop_parts'] = np.array(I['parts']); D['prop_name'] = np.array(J['prop']['name'])
 D['parent'] = np.array(par); D['objects'] = np.array(names); np.savez_compressed(out, **D); print('POINTS', {V['name']: len(D[V['name'] + '_p']) for V in J['views']}); sys.stdout.flush(); os._exit(0)
