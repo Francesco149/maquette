@@ -86,6 +86,12 @@ def trunk(G):
     for s, L_ in reach_in(G).items():
         for d in L_: e = e + ((torch.relu(torch.minimum(d[0].detach(), WAIST) - d) * 1000 / 5) ** 2).sum() / T * .6
     return e
+def snap(G):
+    """No arm and no hand turns by more than about 40 degrees from one frame of a film to the next, even in a stroke: what does has found another answer to the same picture (a round blade says nothing about its own spin)."""
+    e = 0.
+    for s in ('left', 'right'):
+        for b, lim in (('UpperArm', .85), ('LowerArm', .95), ('Hand', .95)): R_ = G[:, ix[s + b], :3, :3]; d = ((R_[1:] - R_[:-1]) ** 2).sum((1, 2)).clamp_min(1e-9).sqrt(); x = torch.relu(d - lim) / .12; e = e + torch.where(x < 4, x * x, 8 * x - 16).sum() / T * 3.
+    return e
 def told(G):
     e = 0.
     for b_, (d, w) in TURN.items(): D = G[:, ix[b_], :3, :3] @ torch.tensor(np.linalg.inv(P['rest'][ix[b_]][:3, :3]), dtype=torch.float32); e = e + (((torch.rad2deg(torch.atan2(D[:, 1, 0], D[:, 0, 0])) - d) / 6) ** 2 * w).sum() * 6 / T
@@ -109,7 +115,7 @@ def loss(hard=0.):
     for s in ('left', 'right'): p = p + .02 * (G[:, ix[s + 'LowerArm'], 2, 3] * 1000).sum() / T      # an elbow hidden in a sleeve hangs: of all the ways a hand can be where it is seen, the lowest elbow
     for s in ('left', 'right'):                                              # no leg is longer than it is, no foot goes through the floor: in a jump a skirt hides both feet, and what the hips do says where they are
         f_, h_ = G[:, ix[s + 'Foot'], :3, 3], G[:, ix[s + 'UpperLeg'], :3, 3]; p = p + ((torch.relu((f_ - h_).norm(dim=1) - LEG[s]) * 1000 / 4) ** 2).sum() / T * .5 + ((torch.relu(float(G0[ix[s + 'Foot']][2, 3]) - .004 - f_[:, 2]) * 1000 / 5) ** 2).sum() / T * .5
-    if PROP: p = p + trunk(G)
+    if PROP: p = p + trunk(G) + snap(G)
     for s in ('left', 'right') if PROP else (): p = p + ((torch.relu(X[s + 'Hand'].norm(dim=1) - 62) / 8) ** 2).sum() / T * .5 + ((torch.relu(X[s + 'Twist'][:, 0].abs() - 85) / 8) ** 2).sum() / T * .5      # a wrist has an end
     for s in ('left', 'right'): f = flex0[s] + X[s + 'Elbow'][:, 0]; p = p + (torch.relu(6 - f) ** 2 + torch.relu(f - 148) ** 2).sum() / T * .02
     return e + p, e, G
