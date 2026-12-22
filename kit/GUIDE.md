@@ -25,7 +25,7 @@ World frame: height 1, feet at z = 0, she faces -Y, +X is her left (the right si
 The pictures and the world share one frame: what you read is what you type.
 **Eyes, lashes, brows and mouth are traced in `face_front` and `face_side`** (`zoom face_front ...`, `probe face_front Z`; same coordinates, many times the pixels), never in the whole-body picture; `stamp(part, 'face_front')` takes an iris from there.
 
-The building blocks are in `mq/geom.py` (read its docstrings) and the paint in `mq/paint.py`: `Face body tube hand lock
+The building blocks are in `mq/geom.py` (read its docstrings), for a full-size body also `mq/flesh.py` (`bust swell mark drape`), and the paint in `mq/paint.py`: `Face body tube hand lock
 Skull shell sleeve curve Part`, `fill poly line ellipse grad stamp cell`. They give you quads with the loops in the right places;
 the shape is yours. Anything they cannot do, make yourself: `Part(name, verts, quads, uvs, mat)`, `.bend(fn)`,
 `.nudge(at, move, radius)`. Do not edit `mq/`: the score runs on an untouched copy.
@@ -55,7 +55,7 @@ Earlier runs passed every gate after a third of their time and spent the rest po
 2. **Bald head.** Only `FACE = Face(...)`, eyes with their iris discs, lashes, brows, ears and `EXPR = Expr(FACE, mouth=...)`
    (CRAFT.md "Expressions"). Judge it in clay from the front, three-quarter
    and side before any hair exists. The `face` gates must be clean except the line match, which needs the hair.
-3. **Body** with `joints` marked, bare, hands included. Look at `look_bend.jpg`: knees, elbows and hips must fold like a
+3. **Body** with `joints` marked, bare, hands included; at full size by CRAFT.md "A full-size body". Look at `look_bend.jpg`: knees, elbows and hips must fold like a
    body. Model the body under the clothes too, simple; arms and legs at their full width: a sleeve slides back, a skirt swings open.
 4. **Clothes**, one part per garment, inside to outside. Check after each.
 5. **Hair**: cap, back mass, then bangs, side locks, loose strands: big, medium, small.

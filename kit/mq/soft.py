@@ -9,13 +9,18 @@ import numpy as np
 SUF = 'Soft'
 #            carried by                         swings a second (a part .05 large), how soon it dies down, furthest swing in its own radius
 KIND = dict(bust=(('chest', 'upperChest'), 3.1, .17, .34), seat=(('hips',), 4.4, .26, .15), thigh=(('UpperLeg',), 5.4, .30, .11), belly=(('spine', 'hips'), 4.6, .30, .12))
-GIVES = dict(bust=('spine', 'chest', 'upperChest'), seat=('hips',), thigh=('UpperLeg',), belly=('hips', 'spine', 'chest'))      # whose weight it takes
+GIVES = dict(bust=('spine', 'chest', 'upperChest', 'Shoulder'), seat=('hips',), thigh=('UpperLeg',), belly=('hips', 'spine', 'chest'))      # whose weight it takes
 G = 5.9                                                                   # gravity in body heights a second squared, for somebody 1.65 m tall
 
 def name(mark): k, _, s = mark.partition('.'); return {'L': 'left', 'R': 'right', '': ''}[s] + (k.capitalize() if s else k) + SUF
 def carrier(b, parent):
     """The bone a soft bone belongs to (its parent), any other bone itself."""
     return parent[b] if b.endswith(SUF) else b
+
+def ss(x): return np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1))
+def reach(X, d):
+    """How much each point belongs to a marked part (0..1): round the line from its root to its tip, and from the root outwards; what lies over it belongs to it like the skin."""
+    p, q = np.array(d['root']), np.array(d['tip']); L = np.linalg.norm(q - p); ax = (q - p) / L; t = (X - p) @ ax / L; return ss((1 - np.linalg.norm(X - p - (t * L)[:, None] * ax, axis=1) / d['r']) * 1.35) * ss((t + .05) / .75)
 
 def bones(rig):
     """rig.py: a bone for every mark that is to move."""
@@ -32,14 +37,13 @@ def bones(rig):
 
 def weigh(rig):
     """rig.py: its share of the weights, by place alone, the same for skin and for whatever lies over it. A skirt's columns, a head and a hand give nothing."""
-    ss = lambda x: np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1))
     for n, (names, W) in list(rig.weights.items()):
         if rig.cls[n] in ('head', 'hair', 'shoe') or n.startswith('hand'): continue
         X = rig.V(n); W0 = W / (W.sum(1, keepdims=True) + 1e-12); names = list(names); W = W0.copy(); used = np.zeros(len(X)); add = []
         for b, d in rig.soft.items():
-            p, q = (np.array(v) for v in rig.bones[b][:2]); ax = (q - p) / np.linalg.norm(q - p); L = np.linalg.norm(q - p); sd = 'left' if b.startswith('left') else 'right'; cols = [names.index(c) for g in GIVES[d['kind']] for c in (g, sd + g) if c in names]
+            p, q = rig.bones[b][:2]; sd = 'left' if b.startswith('left') else 'right'; cols = [names.index(c) for g in GIVES[d['kind']] for c in (g, sd + g) if c in names]
             if not cols: continue
-            t = (X - p) @ ax / L; far = np.linalg.norm(X - p - (t * L)[:, None] * ax, axis=1) / d['r']; f = ss((1 - far) * 1.35) * ss((t + .05) / .75)
+            f = reach(X, dict(root=p, tip=q, r=d['r']))
             if b.startswith('left'): f = f * ss(X[:, 0] / .012 + .5)                      # the middle belongs to both sides, half each
             if b.startswith('right'): f = f * ss(-X[:, 0] / .012 + .5)
             take = W0[:, cols] * (f * (1 - used))[:, None]; used = np.minimum(1, used + f * (1 - used))

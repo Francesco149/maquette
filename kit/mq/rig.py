@@ -300,6 +300,9 @@ class Rig:
         for k, b in enumerate(bones):                                  # a limb never reaches across the middle
             if b.startswith('left'): allow[V[:, 0] < -.003, k] = False
             if b.startswith('right'): allow[V[:, 0] > .003, k] = False
+            if 'Shoulder' in b or 'UpperArm' in b:                         # a large bust is nearer to the collarbone than to the spine, and belongs to the chest all the same
+                for m, d in s.info.get('soft', {}).items():
+                    if m.startswith('bust'): allow[soft.reach(V, d) > .1, k] = False
         for i in range(n):
             for k in nb[i]:
                 if not allow[i, k]: continue

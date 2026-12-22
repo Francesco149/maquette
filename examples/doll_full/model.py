@@ -41,7 +41,7 @@ fill(drape(BODY, 'top', [(.788, .003, 0), (.765, .004, 0), (.742, .004, 0), (.72
 front = lambda z: 23 + 16 * max(0., (z - .74) / .07) + 8 * max(0., (.70 - z) / .08)
 fill(drape(BODY, 'jacket', [(.815, .006, 0), (.800, .008, 0), (.780, .010, 0), (.757, .011, 0), (.735, .012, .2), (.712, .012, .5), (.688, .012, .8), (.664, .012, .8), (.644, .012, .8), (.636, .011, .8)],
            edge=lambda z: (front(z), 360 - front(z)), seg=40, armhole=HOLE), JACKET)
-pair(shell(BODY, 'sleeve.L', lambda x, y, z: x > .064 and (z > .70 or x > .125) and x < .285, .0085), JACKET)
+pair(shell(BODY, 'sleeve.L', lambda x, y, z: x > .064 and (z > .728 or x > .100 and z > .70 or x > .125) and x < .285, .0085), JACKET)
 SLIT = 34
 fill(drape(BODY, 'skirt', [(.624, .009, 0), (.606, .008, 0), (.580, .007, .1), (.550, .007, .2), (.520, .007, .2), (.490, .007, .3), (.460, .008, .5), (.430, .009, .6), (.400, .011, .7), (.385, .012, .7)], seg=44, wind=.006,
            edge=lambda z: (SLIT + 4 - 26 * min(1, max(0, (z - .43) / .19)), SLIT + 360 - 14 * min(1, max(0, (.47 - z) / .10)))), SKIRT)

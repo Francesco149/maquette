@@ -7,7 +7,7 @@ pictures. The person who asked may know nothing about 3D or about models. You ru
 
 ## 1. See what is there
 
-`./maquette doctor` says what is installed, set and missing. `./maquette selftest` then proves the whole chain on a test doll in a few
+`./maquette doctor` says what is installed, set and missing. `./maquette selftest` then proves the whole chain on two test dolls (a chibi, a full-size woman) in a few
 minutes, without any AI. Offer to install what is missing (Blender 5.3 or newer, [uv](https://docs.astral.sh/uv/), ffmpeg); do not install
 system software without a yes. In Codex, its sandbox blocks the graphics card and `uv`: `./maquette` and `./mq.sh` must run outside it. macOS and Linux are tested; on Windows use WSL2 (not tested yet, say so).
 
@@ -92,7 +92,7 @@ What is known to be weak and what would help: [docs/animation.md](docs/animation
 | `kit/` | what every workspace gets a copy of: `GUIDE.md` and `CRAFT.md` (modelling), `ANIM.md` and `ACTIONS.md` (animation; what each action looks like, measured), `library/` (motion made by people, for any body), `mq.sh`, `mq/` (the code) |
 | `kit/mq/` | `geom` building blocks, `paint` textures, `expr` expressions, `build`, `gates` + `inspect_mesh` the checks, `rig`, `sleeve` cloth, `steady` (a whole clip at once) and `takes`, `library` plays a library clip on her, `study` shows one, `still` `filmpts` `track` `filmfit` `filmclip` `filmcloth` (her first frame for a video model from three cameras, its film read back onto her bones, hair, skirt and sleeves), `film_look` (a film of the model before it has a rig), `facemap` `facedict` `faceread` (and onto her face), `mouthtrace` (mouth shapes from a film), `hand`, `beside` and `eye` (looking close), `hands` (a hand's shapes, solved for that hand), `moves` ready moves, `clip` the solver, `anim_check`, `flicker` and `slice` (what lasts one frame), `dress` mix finished characters |
 | `tools/` | pictures into tasks, reference motion, films from your own ComfyUI (`comfy_film.py`), background runs |
-| `examples/doll/` | the test doll: the building blocks in 80 lines |
+| `examples/doll/`, `examples/doll_full/` | the test dolls, chibi and full size: the building blocks in 80 lines each |
 | `docs/` | [models](docs/models.md), [animation](docs/animation.md), [how it works](docs/how-it-works.md) |
 | `site/` | the project page |
 

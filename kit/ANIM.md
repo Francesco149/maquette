@@ -124,6 +124,8 @@ share the world frame) toward one bone; `smooth` blurs a part's weights. Run `./
 5. **Review** once, fix what is serious, stop.
 
 ## Craft: what reads as alive (chibi, 30 fps)
+**At full size** (6 to 7 heads): the ready moves and library clips already step, jump and sink in her leg lengths. What changes is taste: turns of head and chest at two thirds of what is said here, hips and shoulders against each other a little more, weight arrives later (one or two frames), a wave of 2.5 to 4 s
+in an idle; hands reach the crown and cross on the chest, and go round the bust, not through it (`eye` says). `twitch` and `snap` allow her longer limbs their longer arcs by themselves.
 
 - **Sizes, measured on 37 clips of a professional chibi** (thousandths of her height): an **idle** is one slow even wave of 2 to 5 s: hips 3-5, head 1-4, hands 4-9, chest 2-3 deg; hair and cloth move most (12-28). A hand at rest stays at
   rest. A calm **walk**: 1.1-1.3 s for two steps, feet 220-300 fore and aft, pelvis 15-18 deg against the chest, hips up and down 20, the **head nearly still** (2-4 deg). Big arcs (200-400) belong to reactions, greetings, jumps.
@@ -140,7 +142,7 @@ share the world frame) toward one bone; `smooth` blurs a part's weights. Run `./
 - **Walks.** `walk` is the everyday one; `march` is big and proud: arms wide, knees high. Pick the one that is her.
 - **Wide sleeves are cloth** (simulated when a clip is baked: weight, air, the arm inside, her clothes beside them) and baked onto bones. Key the arm and the hand, never the sleeve. A sleeve a check finds
   fault with is taken again by itself, up to five times (`out/anim/CLIP.takes.json`). If it still fails, the arm asks too much of it: give it room (a few degrees more `out`), or a frame or two more for
-  the move. Heavier, lighter, stiller cloth: `RIG = dict(cloth=dict(grav=9.8, air=14, drag=1.6))`, then `./mq.sh rig`.
+  the move. **Soft parts** (bust, seat, thighs, belly) swing by themselves when `RIG = dict(soft=dict(bust=1., seat=.7, thigh=.6))` says so (then `./mq.sh rig`); less in one clip: `c.spring('soft', bust=.4)`. Do not key them. Heavier, lighter, stiller cloth: `RIG = dict(cloth=dict(grav=9.8, air=14, drag=1.6))`, then `./mq.sh rig`.
 - **The arms.** They hang as close as her clothes let them (`BODY['hang']`); arms held off the body all the time read as a doll. A hand that
   rests must rest ON something (`moves.fold`, `hand_ik` to a bone), never hover; in an idle the arms are at rest and head, eyes and breath do the acting (a hand held up reads as a pose). They are short: a hand reaches her cheek only with the elbow out and up.
 - **Contacts.** Feet are planned (`plant`), not keyed: never tune leg angles to make a foot stand still.
