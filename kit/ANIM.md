@@ -9,7 +9,7 @@ Best start is a **film of her**, read back onto her bones; then a library clip, 
 ./mq.sh film-make wave "She sees a friend, her face lights up, she lifts one hand beside her head, palm to the viewer, and waves three times, the other hand resting at her belt"
         # one action, with its reason; which hand; what the other does; the face. No MQ_VIDEO: it says how to make the film yourself, then ./mq.sh film wave FILE. -> out/look_film_wave.jpg, clips/wave.py (skip this if clips/wave.py and out/film/wave.mp4 are there)
 ./mq.sh anim wave --draft; ./mq.sh hand wave wave R; ./mq.sh hand wave wave L; ./mq.sh beside wave wave face          # 1. mend what FAILs, look at the beats
-./mq.sh vary wave                     # 2. what is usually wrong, measured against the film and tried: one sheet, a table, the best of each side put together. About 10 minutes, in the background
+./mq.sh vary wave                     # 2. what is usually wrong, measured against the film and tried: one sheet, a table, the best of each side together. 10 minutes, in the background
 ./mq.sh vary wave --take best         #    or --take L=soft+crook_a*1.6 R=path, whatever the SHEET says
 ./mq.sh anim wave                     # 3. once in full, with every check and picture
 ./mq.sh watch wave                    # 4. once all through; then done
