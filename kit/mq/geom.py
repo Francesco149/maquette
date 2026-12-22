@@ -7,6 +7,7 @@ import numpy as np
 
 A = lambda v: np.asarray(v, float)
 PARTS = {}
+SCALE = {'face': 1.}                                                    # how small her face is beside a chibi's (Face sets it): the hair's breadths by which lashes, irises and ink lie over each other follow it
 
 class Part:
     """v: verts (n,3); f: faces (lists, quads); uv: per vertex (n,2) in world-size units; mat: texture group."""
@@ -135,10 +136,10 @@ def body(name, torso, arm, leg, mat='body', seg=20, shoulder=(1, 4), texel=1.0, 
             UV.extend([(uo + (min(j, k - j)) / k * pr * 2, 2 + L) for j in range(k)]); cur = list(range(o, o + k))
             for j in range(k): F.append([prev[j], prev[(j + 1) % k], cur[(j + 1) % k], cur[j]])
             prev = cur
-        return R, prev
+        return range(len(V) - k * len(C), len(V)), prev
     rl = _hole(F, idx, a0, a1, q - 2, q + 2); rr_ = [(_i // n) * n + (n - _i % n) % n for _i in rl]
     ends = {}
-    _, ends['arm.L'] = limb(rl, arm, 1, 0); _, ends['arm.R'] = limb(rr_, arm, -1, 0)
+    aL, ends['arm.L'] = limb(rl, arm, 1, 0); aR, ends['arm.R'] = limb(rr_, arm, -1, 0)
     k = 3; cz = torso[0][0]; f0, b0 = V[idx[0][0]], V[idx[0][hf]]       # the crotch strip, front to back
     cr = []
     for i in range(1, k + 1):
@@ -146,6 +147,7 @@ def body(name, torso, arm, leg, mat='body', seg=20, shoulder=(1, 4), texel=1.0, 
     ll = idx[0][0:hf + 1] + cr[::-1]; lr = [0] + [n - j for j in range(1, hf)] + [hf] + cr[::-1]
     _, ends['leg.L'] = limb(ll, leg, 1, 1.2); _, ends['leg.R'] = limb(lr, leg, -1, 1.2)
     V = A(V); s = Part(name, V, F, UV, mat, texel=texel); _consistent(s); s.sym = name; s.ends = ends; s.heads = heads
+    m_ = getattr(s, 'kept', None) or {i: i for i in range(len(V))}; s.grid = [[m_.get(i) for i in r] for r in idx]; s.arms = {m_[i] for i in (*aL, *aR)}      # what flesh.py builds on: the trunk's grid, and which points are arms
     for jn, v in (joints or {}).items():
         s.joints[jn] = (A(v[:3]), v[3])
         if jn[-2:] == '.L': s.joints[other(jn)] = (A(v[:3]) * [-1, 1, 1], v[3])
@@ -188,7 +190,7 @@ class Face:
       profile [(z, y)], outline [(z, x)]: traced world coordinates replacing the preset where the reference shows them
       nose: how far the small nose bump stands out, in W; hair: z of the hairline edge (hidden under the hair)"""
     def __init__(s, W, chin, eye_z, nose_y, eye, kind='chibi', profile=None, outline=None, nose=.05, nose_z=None, hair=None, depth=1.0, cols=13, socket=.10, name='face', mat='face', texel=2.0):
-        s.W, s.chin, s.H, s.ny = W, chin, eye_z - chin, nose_y
+        s.W, s.chin, s.H, s.ny = W, chin, eye_z - chin, nose_y; SCALE['face'] = min(1., W / .115)
         s.prof = table([((z - chin) / s.H, (y - nose_y) / W) for z, y in profile] if profile else PROFILE[kind])
         s.out = table([((z - chin) / s.H, x / W) for z, x in outline] if outline else OUTLINE[kind])
         s.nose = nose; s.nz = (nose_z - chin) / s.H if nose_z else .56; s.depth = depth; s.top = ((hair - chin) / s.H) if hair else 2.3

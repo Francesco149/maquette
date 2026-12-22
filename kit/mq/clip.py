@@ -15,7 +15,7 @@ import bpy, sys, os, json, math
 import numpy as np
 from mathutils import Vector, Quaternion, Matrix
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
-from mq import motion, sleeve, steady, library, hands, prop
+from mq import motion, sleeve, soft, steady, library, hands, prop
 from mq.motion import set_world, rest_dir, reset, rot
 
 arm = bpy.data.objects['rig']; P = arm.pose.bones; B = arm.data.bones; RIGI = None
@@ -150,7 +150,7 @@ def build_colliders():
         gi = {g.index: g.name for g in o.vertex_groups}; own = {}
         for v in o.data.vertices:
             if not v.groups: continue
-            b = gi[max(v.groups, key=lambda x: x.weight).group]
+            b = soft.carrier(gi[max(v.groups, key=lambda x: x.weight).group], {k: d['parent'] for k, d in (info.get('soft') or {}).items()})
             if c == 'head': b = 'head'
             elif b.startswith('skirt'): b = 'hips'
             elif b not in torso and not (c == 'skin' and ('Leg' in b or 'Arm' in b)): continue
@@ -658,13 +658,13 @@ def steady_chains(c, D, UP):
 
 def bake(c, conf, springs=True, data=None):
     name = c.name + ('' if springs else '_lod'); arm.animation_data_create(); arm.animation_data.action = None   # no action while simulating: it would be played back over the pose
-    film = c.take if getattr(c, 'take', None) and c.take.cloth and 'free' not in c.springs else None; sp = Springs(conf.get('springs', {}) | {k: v for k, v in c.springs.items() if k != 'free'}, film); LOCKS.clear(); sub = 3; n = c.frames + (0 if c.loop else 1)
+    film = c.take if getattr(c, 'take', None) and c.take.cloth and 'free' not in c.springs else None; sp = Springs(conf.get('springs', {}) | {k: v for k, v in c.springs.items() if k not in ('free', 'soft')}, film); flesh = soft.Swing(NS, RIGI, c.springs.get('soft')) if springs else None; LOCKS.clear(); sub = 3; n = c.frames + (0 if c.loop else 1)
     pre = c.frames * (1 if c.frames >= 120 else 2) if c.loop else 12; faces = face_parts(); MS = []; HIPS, UPS = [], []; SK = [b.name for b in B if b.name.startswith(('skirt', 'hair')) and '.' in b.name and P[b.name].parent]; rest_i = {b.name: b.matrix_local.inverted() for b in B}
     for i in range(-pre, n):
         f = i % c.frames if c.loop else max(i, 0); CYCLE[0] = i // c.frames if c.loop else 0
         for k in range(sub if springs else 1):
             t = f + k / sub; cl = contact_locks(c, f); info = pose_frame(c, t, contact_lock=cl, pad=conf.get('arm_pad', .004)); motion.follow(arm); prop.show(NS, c, t)
-            if springs: sp.step(1 / c.fps / sub, max(t, 0.))
+            if springs: flesh.step(1 / c.fps / sub, 1. if c.loop else eased((c.frames - t) / 9.)); sp.step(1 / c.fps / sub, max(t, 0.))
             else: motion.hang(arm, .85)
         if i >= 0: hq = {'skirt': delta('hips').inverted(), 'hair': Quaternion()}; HIPS.append({b: hq[b[:5] if b[0] == 's' else 'hair'] @ motion.world_dir(arm, b) for b in SK}); UPS.append({b: hq[b[:5] if b[0] == 's' else 'hair'] @ delta(P[b].parent.name) for b in SK})
         if SLV.on: MS.append([np.array(P[n_].matrix @ rest_i[n_]) for n_ in SLV.names])
@@ -674,13 +674,13 @@ def bake(c, conf, springs=True, data=None):
         if data is not None:
             upd() if c.marks else None; data.append(dict(frame=i + 1, marks=prop.marks(NS, c, i), fix=info['fix'], contact={sd: bool(info['plant'][sd]) if sd in info.get('plant', {}) else bool(cl.get(sd) and cl[sd][1] >= .99) for sd in SIDES},
                              down=info.get('down'), ankle={sd: list(wpos(SIDES[sd][0] + 'LowerLeg', 'tail')) for sd in SIDES}, toe={sd: list(wpos(SIDES[sd][0] + 'Toes', 'tail')) for sd in SIDES},
-                             root=list(wpos('hips')), rot={pb.name: list(pb.rotation_quaternion) for pb in P if not pb.name.startswith(('hair', 'skirt', 'sleeve'))}))
+                             root=list(wpos('hips')), rot={pb.name: list(pb.rotation_quaternion) for pb in P if not pb.name.startswith(('hair', 'skirt', 'sleeve')) and not pb.name.endswith(soft.SUF)}))
     if c.loop and springs:                                             # the springs' last frames ease into the first: a seamless loop
         K = min(6, len(REC) // 3)
         for j in range(K):
             w = (j + 1) / (K + 1); r = REC[len(REC) - K + j]
             for b, (q, l) in r.items():
-                if b.startswith(('hair', 'sleeve', 'skirt')): q0 = REC[0][b][0]; r[b] = (q.slerp(q0 if q.dot(q0) >= 0 else -q0, w), l)
+                if b.startswith(('hair', 'sleeve', 'skirt')) or b.endswith(soft.SUF): q0 = REC[0][b][0]; r[b] = (q.slerp(q0 if q.dot(q0) >= 0 else -q0, w), l)
     steady_chains(c, HIPS, UPS)
     if SLV.on:                                                         # the sleeves, once everything they hang from and rest on is known
         if springs or c.name not in SLV_OUT: tf = f'{WS}/out/anim/{c.name}.takes.json'; gd = sleeve.Guide.of(WS, film, SLV, c.fps); print(f"NOTE {c.name}: sleeves {'led by the film' if gd else 'simulated alone' + (' (the film has no sleeve guide: ./mq.sh film again)' if film is not None else '')}"); SLV_OUT[c.name] = SLV.run(MS, c.fps, pre, c.frames if c.loop else 0, takes=json.load(open(tf))['now'] if os.path.exists(tf) else None, guide=gd)
@@ -792,7 +792,7 @@ if __name__ == '__main__':
     RIGI = json.load(open(WS + '/out/rig.json')); SLV = sleeve.Sleeves(arm, RIGI, bpy.data.objects); DRAFT = bool(os.environ.get('MQ_DRAFT_CLIP')); SLV.on = SLV.on and not DRAFT; deform(False); measure(); measure_feet(); build_colliders(); CH = chains(); measure_hang(); conf = load_clips(WS).get('ANIM', {}); hands.mine(RIGI.get('shapes') or hands.ready(NS), conf.get('hands')); os.makedirs(WS + '/out/anim', exist_ok=True)
     bpy.context.scene.render.fps = 30; bpy.context.scene.render.fps_base = 1
     arm['mq_colliders'] = json.dumps(dict(capsules=CAPS, hulls={b: dict(z0=h['z0'], z1=h['z1'], radius=h['H'].round(4).tolist()) for b, h in HULLS.items()}))
-    arm['mq_springs'] = json.dumps(dict(chains=CH | {k: v for k, v in RIGI['chains'].items() if k.startswith('sleeve')}, params=SPR))
+    arm['mq_springs'] = json.dumps(dict(chains=CH | {k: v for k, v in RIGI['chains'].items() if k.startswith('sleeve')}, params=SPR, soft={b: dict(d, hz=soft.KIND[d['kind']][1], damp=soft.KIND[d['kind']][2], limit=soft.KIND[d['kind']][3]) for b, d in (RIGI.get('soft') or {}).items()}))
     if '--merge' in A: deform(True); merge(WS); sys.exit(0)
     for name, c in CLIPS.items():
         if want and name not in want: continue

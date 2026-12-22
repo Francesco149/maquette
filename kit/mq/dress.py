@@ -50,7 +50,7 @@ class Source:
             if n in kds: kd, w = kds[n]; s.W[n] = [w[kd.find(v.co)[1]] for v in o.data.vertices]
             else: s.W[n] = [[('head', 1.)]] * len(o.data.vertices)
         V = np.array([v.co for v in s.ob['body'].data.vertices]); s.body = V; s.radius = {}
-        names = [b for b in s.bones if fold(b) == b and not b.endswith(('Helper', 'Twist'))]; D = np.stack([seg_dist(V, *s.bones[b]) for b in names], 1); own = D.argmin(1)
+        names = [b for b in s.bones if fold(b) == b and not b.endswith(('Helper', 'Twist', 'Soft'))]; D = np.stack([seg_dist(V, *s.bones[b]) for b in names], 1); own = D.argmin(1)
         for i, b in enumerate(names):
             m = own == i
             if m.sum() > 5: s.radius[b] = float(np.median(D[m, i]))
@@ -67,6 +67,7 @@ class Source:
 def fold(b):
     """The bone whose move a vertex shares: helpers and twist bones their limb's, hair the head's; a skirt and a hanging sleeve keep frames of their own."""
     if b.endswith('Helper'): sd = 'left' if b.startswith('left') else 'right'; k = b[len(sd):-6]; return sd + {'Shoulder': 'UpperArm', 'Elbow': 'LowerArm', 'Knee': 'LowerLeg'}[k]
+    if b.endswith('Soft'): return {'Bust': 'chest', 'Seat': 'hips', 'belly': 'spine'}.get(b.replace('left', '').replace('right', '')[:-4]) or b.replace('ThighSoft', 'UpperLeg')
     if b.endswith('ForearmTwist'): return b.replace('ForearmTwist', 'LowerArm')
     if b.startswith('hair'): return 'hair'
     if b.startswith('skirt'): return 'skirt'

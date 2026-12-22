@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # maquette: an agent hand-models a 3D anime character from a drawing. Agents: read AGENTS.md first.
 #   ./maquette doctor                               what is installed, what is set, what is missing (no AI, a few seconds)
-#   ./maquette selftest                             builds, checks, rigs and animates the test doll (no AI, about 2 minutes)
+#   ./maquette selftest [doll|doll_full] [--long]   builds, checks, rigs and animates the test dolls, a chibi and a full-size one (no AI; two clips each, --long: all)
 #   ./maquette refs prompts|draw|cut ...            a turnaround from one drawing (tools/draw_refs.py)
 #   ./maquette task NAME --front F --side S ...     pictures become a task, checked against each other (tools/sheet_to_task.py)
 #   ./maquette new TASK LABEL [--base RUN] [--go]   a workspace runs/LABEL for the modelling agent; --go starts one in the background
@@ -48,11 +48,13 @@ doctor)
     say unset MQ_VIDEO "$w. Films show early how her limbs read and later how she moves (docs/models.md)"; fi
   [ -n "${CODEX_SANDBOX:-}${CODEX_SANDBOX_NETWORK_DISABLED:-}" ] && say note sandbox "Codex's sandbox blocks the graphics card and uv: run ./maquette and ./mq.sh outside it (approve them, or start Codex with full access)"
   [ $ok = 1 ] && echo 'ready: ./maquette selftest proves the rest without any AI' || { echo 'install what is MISSING first'; exit 1; } ;;
-selftest)
-  W=$(mktemp -d)/doll; kit "$W" GUIDE.md; cp "$H"/examples/doll/*.py "$W/"; mkdir -p "$W/ref"; cp "$H/examples/doll/task.json" "$W/ref/"; cd "$W"; echo "workspace: $W"; fail() { echo "SELFTEST FAILED at: $1 (workspace $W)"; exit 1; }
-  ./mq.sh build || fail build; "$BL" -setaudio None -b --disable-autoexec -P "$H/tools/refs_from_model.py" -- "$W" | grep '^REFS' || fail references
-  ./mq.sh check || fail check; ./mq.sh rig || fail rig; ./mq.sh anim || fail animation; [ -s out/anim.glb ] && ! grep -q FAIL out/anim_report.md || fail 'animation checks'
-  echo "SELFTEST PASSED. Pictures: $W/out/look_turn.jpg, look_expr.jpg, look_rig.jpg, look_anim_walk.jpg" ;;
+selftest)                                                              # selftest [doll|doll_full] [--long]: Pim the chibi and Juno the full-size one, or one of them; --long: with every clip of theirs
+  shift; LONG=; A=(); for a in "$@"; do [ "$a" = --long ] && LONG=1 || A+=("$a"); done; [ ${#A[@]} -gt 0 ] || A=(doll doll_full)
+  for D in "${A[@]}"; do (
+    [ -f "$H/examples/$D/model.py" ] || die "no example '$D'"; W=$(mktemp -d)/$D; kit "$W" GUIDE.md; cp "$H/examples/$D"/{model,clips}.py "$W/"; mkdir -p "$W/ref" "$W/clips"; [ -z "$LONG" ] || cp "$H/examples/$D/long.py" "$W/clips/"; cp "$H/examples/$D/task.json" "$W/ref/"; cd "$W"; echo "workspace: $W"; fail() { echo "SELFTEST FAILED at: $1 (workspace $W)"; exit 1; }
+    ./mq.sh build || fail build; "$BL" -setaudio None -b --disable-autoexec -P "$H/tools/refs_from_model.py" -- "$W" | grep '^REFS' || fail references
+    ./mq.sh check || fail check; ./mq.sh rig || fail rig; ! grep -q FAULTS out/rig.log || fail 'rig faults'; ./mq.sh anim || fail animation; [ -s out/anim.glb ] && ! grep -q FAIL out/anim_report.md || fail 'animation checks'
+    echo "SELFTEST PASSED ($D). Pictures: $W/out/look_turn.jpg, look_expr.jpg, look_rig.jpg, look_anim_*.jpg" ) || exit 1; done ;;
 refs) shift; exec uv run -q --script "$H/tools/draw_refs.py" "$@" ;;
 task) shift; name "${1:-}"; n=$1; shift; exec uv run -q --script "$H/tools/sheet_to_task.py" "$T/$n" "$@" ;;
 new)

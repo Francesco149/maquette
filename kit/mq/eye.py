@@ -58,7 +58,7 @@ if fr == 'all':
             else: runs.append([f, f, x])
         print(f'EYE {clip}: the {SIDE[s]} hand touches: ' + '; '.join(f'{a}-{b}: {x}' for a, b, x in runs if b - a >= 3 or len(runs) < 6))
     sys.stdout.flush(); os._exit(0)
-f = int(fr); go(f); W = {'handL': ['handL'], 'handR': ['handR'], 'hands': ['handL', 'handR']}.get(what, [what]); wide = float(A[4]) if len(A) > 4 else .13 if 'hand' in what else .3 if what == 'face' else .3
+f = int(fr); go(f); W = {'handL': ['handL'], 'handR': ['handR'], 'hands': ['handL', 'handR']}.get(what, [what]); wide = float(A[4]) if len(A) > 4 else .13 if 'hand' in what else .3 if what == 'face' and bpy.data.objects['rig'].data.bones['head'].length > .25 else .17 if what == 'face' else .3
 for o in bpy.data.objects:
     if o.type == 'MESH' and o not in obs: o.hide_render = True
 shots.mode('tex'); sc.render.film_transparent = False; sc.world = sc.world or bpy.data.worlds.new('w'); sc.world.color = (.62, .68, .72)

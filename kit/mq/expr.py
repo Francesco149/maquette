@@ -112,11 +112,11 @@ def _wind(p):
                     if any(x == a and y == b for x, y in zip(w, w[1:] + w[:1])): p.f[j] = w[::-1]
                     seen[j] = True; st.append(j)
 
-def iris(name, plate, at, r, lift=.0005, n=11, mat='eye', texel=3.0):
+def iris(name, plate, at, r, lift=None, n=11, mat='eye', texel=3.0):
     """The iris on a disc of its own just in front of the eye plate (HER LEFT one; .mirror() it), so the eye can look
     round while the plate keeps the white. at: its centre, r = (rx, rz): its radii, both in the front picture. The disc's
     edge is the iris's edge: paint the iris and its highlights on this part, only the white and its shade on the plate."""
-    pl = geom.PARTS[plate] if isinstance(plate, str) else plate; g = np.linspace(-1, 1, n); V, UV, F = [], [], []
+    lift = .0005 * geom.SCALE['face'] if lift is None else lift; pl = geom.PARTS[plate] if isinstance(plate, str) else plate; g = np.linspace(-1, 1, n); V, UV, F = [], [], []
     for a in g:
         for b in g:
             x, z = b * math.sqrt(1 - a * a / 2) * r[0], a * math.sqrt(1 - b * b / 2) * r[1]; V.append((at[0] + x, 0, at[1] + z)); UV.append((x + r[0], z + r[1]))
@@ -132,9 +132,9 @@ class Expr:
     the kit's mouths.json), unit (half the distance between her eyes, what the shapes are measured in)."""
     def __init__(s, face, mouth=None, eye=None, upper=('lash*',), lower=('lowlash*', 'lash_low*'), crease=('crease*',),
                  brows=('brow*',), irises=('iris*',), drop=('mouth',), close=.22, line_w=1., line='#2a1014',
-                 inside='#5a1424', tongue='#e8707c', teeth='#fffaf4', lift=.0007, arch=.3, jaw=1.0, shapes=None, unit=None, clear=.0006):
+                 inside='#5a1424', tongue='#e8707c', teeth='#fffaf4', lift=None, arch=.3, jaw=1.0, shapes=None, unit=None, clear=None):
         s.face = face; s.mouth = mouth; s.eye = eye; s.pat = dict(upper=upper, lower=lower, crease=crease, brows=brows, irises=irises)
-        s.dropn = drop; s.clear = clear; s.line_w = line_w; s.close = close; s.arch, s.jaw = arch, jaw; s.unit = unit; s.col = dict(line=line, inside=inside, tongue=tongue, teeth=teeth); s.lift = lift; s.own = shapes
+        k = geom.SCALE['face']; lift, clear = (d * k if v is None else v for v, d in ((lift, .0007), (clear, .0006))); s.dropn = drop; s.clear = clear; s.line_w = line_w; s.close = close; s.arch, s.jaw = arch, jaw; s.unit = unit; s.col = dict(line=line, inside=inside, tongue=tongue, teeth=teeth); s.lift = lift; s.own = shapes
         STATE['expr'] = s
 
     # ------------------------------------------------------------- the eye opening
@@ -482,7 +482,7 @@ class Expr:
 
     # ------------------------------------------------------------- after the textures: the cells
     def bake(s, tex, px0=4200):
-        out = {}
+        out = {}; px0 = px0 / geom.SCALE['face']                          # a small face on a tall body has the same pixels as a large one
         for d in s.decals:
             if d.name.endswith('.R'): continue
             cells = EYE_CELLS if d.mat == 'eyecell' else MOUTH_CELLS; x0, z0, x1, z1 = d.box; px = px0
@@ -496,7 +496,7 @@ class Expr:
                 a = (who >= 0).astype(float)
                 if d.mat == 'eyecell':                                 # the socket: the plate and iris show through
                     hol = (who == 0) & s.hole[np.maximum(fid, 0)]; a[hol] = 0; op = a > 0
-                    for _ in range(round(4 * px / 4200)):              # but the lid skin reaches 2 px (at 4200 a unit) into it: seen at an angle, the real
+                    for _ in range(round(4 * px * geom.SCALE['face'] / 4200)):              # but the lid skin reaches 2 px (at 4200 a unit) into it: seen at an angle, the real
                         g = op.copy()                                  # lid rim behind the cell would show as a sliver at the edge
                         for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)): g |= np.roll(op, (dy, dx), (0, 1))
                         op = g & (op | hol)

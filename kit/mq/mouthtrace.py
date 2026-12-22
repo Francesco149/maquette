@@ -67,7 +67,7 @@ def draw(im, T, S, x0, z1):
     im = im.copy(); p = lambda q: np.int32(np.round(np.stack([(q[:, 0] - x0) * S, (z1 - q[:, 1]) * S], 1) * 8)); line = lambda q, c: cv2.polylines(im, [p(q)], False, c, 1, cv2.LINE_AA, 3)
     line(T['upper'], (255, 80, 0)); line(T['lower'], (0, 160, 0)); line(T['upper'] - np.c_[T['teeth'] * 0, T['teeth']], (255, 0, 255)) if T['teeth'].max() > 0 else 0; line(T['tongue'], (0, 220, 255)) if T['tongue'] is not None else 0; line(T['lower'] + np.c_[T['low'] * 0, T['low']], (200, 0, 120)) if T['low'].max() > 0 else 0; return im
 if __name__ == '__main__':
-    film, fit, face, cams, view, cz, unit, out = sys.argv[1:9]; cz, unit = float(cz), float(unit); U = Unroll(film, fit, face, cams, view); S = 2400; x0, x1, z0, z1 = -.06, .06, cz - .056, cz + .042; X = U.grid(x0, x1, z0, z1, S); sk = U.grid(-.05, .05, cz + .03, cz + .042, 800); skin = np.median(U.at(0, sk).reshape(-1, 3), 0); J = json.load(open(out)) if os.path.exists(out) else {}; ims = []
+    film, fit, face, cams, view, cz, unit, out = sys.argv[1:9]; cz, unit = float(cz), float(unit); k_ = min(1., unit / .06); cz, unit = cz / k_, unit / k_; U = Unroll(film, fit, face, cams, view); big = lambda a, b, c, d, s: U.grid(a * k_, b * k_, c * k_, d * k_, s / k_); S = 2400; x0, x1, z0, z1 = -.06, .06, cz - .056, cz + .042; X = big(x0, x1, z0, z1, S); sk = big(-.05, .05, cz + .03, cz + .042, 800); skin = np.median(U.at(0, sk).reshape(-1, 3), 0); J = json.load(open(out)) if os.path.exists(out) else {}; ims = []
     for q in sys.argv[9:]:
         n, f = q.split('='); f, *o = f.split(':'); im = U.at(int(f), X); T = trace(im, skin, S, x0, z1, cz, .0018, 'line' in o); lab = im.copy()
         if T is None: print(n, 'no mouth found')

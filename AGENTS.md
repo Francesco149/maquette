@@ -7,7 +7,7 @@ pictures. The person who asked may know nothing about 3D or about models. You ru
 
 ## 1. See what is there
 
-`./maquette doctor` says what is installed, set and missing. `./maquette selftest` then proves the whole chain on a test doll in a few
+`./maquette doctor` says what is installed, set and missing. `./maquette selftest` then proves the whole chain on two test dolls (a chibi, a full-size woman) in a few
 minutes, without any AI. Offer to install what is missing (Blender 5.3 or newer, [uv](https://docs.astral.sh/uv/), ffmpeg); do not install
 system software without a yes. In Codex, its sandbox blocks the graphics card and `uv`: `./maquette` and `./mq.sh` must run outside it. macOS and Linux are tested; on Windows use WSL2 (not tested yet, say so).
 
@@ -36,13 +36,14 @@ Write the answers into `config.env` (copy `config.example.env`), so that nobody 
 
 The modeller measures front, side and back, so these must be flat, level, and agree with each other.
 
-1. They have one: go to 3. Else `./maquette refs draw sheet DRAWING work/NAME --note "..."`. With an image tool of your own instead:
+1. They have one: go to 3. Else `./maquette refs draw sheet DRAWING work/NAME --heads 2.5 --note "..."` (`--heads`: how many heads tall she is; 6.5 for full size). With an image tool of your own instead:
    `./maquette refs prompts sheet --note "..."` prints the prompt, what to attach and the shape. Make three.
 2. Look at all three beside the drawing: same face and clothes, arms away from the body, same heights in every view, no ink rim, nothing invented. **Sleeves have one cut**: a wide sleeve whose outer edge is long in front is open just as tall from the side (image
    models like to close it into a round cuff with a sealed bag; that is another garment, it cannot hang, and the model copies it). **Show the best
-   one to the person and get a yes**: everything after it copies it. Then the extra views, only to look at: `refs draw extra SHEET DRAWING work/NAME` (or `prompts q a65 bald`).
-3. `./maquette refs cut SHEET work/NAME front side back side_r`
-4. `./maquette task NAME --front work/NAME/front.png --side work/NAME/side.png --back work/NAME/back.png --eye Z --look original=DRAWING bald=... --folds '{"skirt": 12}' --brief "..."`
+   one to the person and get a yes**: everything after it copies it. Then the extra views: `refs draw extra SHEET DRAWING work/NAME` (or `prompts head q a65 bald`). `head` is measured, the others are only to look at.
+3. `./maquette refs cut SHEET work/NAME front side back side_r`, and `refs cut work/NAME/head.png work/NAME head_front head_side`. **At full size the head close-up is not optional**: in the sheet her face is 100 pixels wide, too few to trace an eyelid from. `task` lays it over the sheet by itself
+   (scale and place; look at `face_check.jpg`) and refuses it, saying what is off, when eyes, mouth or crown sit more than 0.4% of her height elsewhere: then draw it again.
+4. `./maquette task NAME --kind chibi|full --front work/NAME/front.png --side work/NAME/side.png --back work/NAME/back.png --face-front work/NAME/head_front.png --face-side work/NAME/head_side.png --eye Z --look original=DRAWING bald=... --folds '{"skirt": 12}' --brief "..."`
    `--eye`: height of the eye line, 0 at the feet, 1 at the top of the hair. `--folds`: parts whose pleats must be real geometry. It checks the views against each other and
    names the one to draw again. `side` is her left side: nose to the LEFT edge of the picture.
 
@@ -91,7 +92,7 @@ What is known to be weak and what would help: [docs/animation.md](docs/animation
 | `kit/` | what every workspace gets a copy of: `GUIDE.md` and `CRAFT.md` (modelling), `ANIM.md` and `ACTIONS.md` (animation; what each action looks like, measured), `library/` (motion made by people, for any body), `mq.sh`, `mq/` (the code) |
 | `kit/mq/` | `geom` building blocks, `limbs` the arm and hand for any figure from 2.5 to 7 heads, `paint` textures, `expr` expressions, `build`, `gates` + `inspect_mesh` the checks, `rig`, `sleeve` cloth, `steady` (a whole clip at once) and `takes`, `library` plays a library clip on her, `study` shows one, `still` `filmpts` `track` `filmfit` `filmclip` `filmcloth` (her first frame for a video model from three cameras, its film read back onto her bones, hair, skirt and sleeves), `film_look` (a film of the model before it has a rig), `facemap` `facedict` `faceread` (and onto her face), `prop` `filmprop` (what she holds: on its own bone in her hand, and as what a film is read by), `mouthtrace` (mouth shapes from a film), `hand`, `beside` and `eye` (looking close), `hands` (a hand's shapes, solved for that hand, and how it holds a racket or a ball), `moves` ready moves, `clip` the solver, `anim_check`, `flicker` and `slice` (what lasts one frame), `dress` mix finished characters |
 | `tools/` | pictures into tasks, reference motion, films from your own ComfyUI (`comfy_film.py`), background runs |
-| `examples/doll/`, `examples/hands/` | the test doll: the building blocks in 80 lines; a bare figure for arms and hands (`tools/hands.sh OUTDIR 2.5 4 6.5`: built, rigged, every hand shape drawn) |
+| `examples/doll/`, `examples/doll_full/`, `examples/hands/` | the test dolls, chibi and full size: the building blocks in 80 lines each; a bare figure for arms and hands (`tools/hands.sh OUTDIR 2.5 4 6.5`: built, rigged, every hand shape drawn) |
 | `docs/` | [models](docs/models.md), [animation](docs/animation.md), [how it works](docs/how-it-works.md) |
 | `site/` | the project page |
 
