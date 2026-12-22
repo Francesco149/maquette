@@ -8,7 +8,8 @@ import json, sys, os
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage as nd
-HERE = os.path.dirname(os.path.abspath(__file__)); FR = 1.25; BG = (136, 153, 170)
+import unseen
+HERE = os.path.dirname(os.path.abspath(__file__)); FR = 1.25; BG = (136, 153, 170); ROUND = ((-40, 0), (70, 0), (30, -28), (-30, -28))
 
 def rgba(p, res=None):
     im = Image.open(p).convert('RGBA')
@@ -59,13 +60,16 @@ def main(ws):
         gate('paint', f'{v}: colours in the right place', pm, f">= {1 - (1 - G['paint']) * soft:.2f}", pm >= 1 - (1 - G['paint']) * soft)
         r, m = R[..., 3] > 127, M[..., 3] > 127; O = on(M) * .35 + 90; O[r & ~m] = (255, 40, 40); O[m & ~r] = (40, 90, 255); O[edge(r)] = (255, 255, 255); H = np.stack([np.clip(dE * 6, 0, 255)] * 3, -1).repeat(2, 0).repeat(2, 1)
         c = slice(90, 934); rows.append([tag(on(R)[c, c], f'{v}: reference'), tag(on(M)[c, c], 'model'), tag(O[c, c], 'red = missing, blue = too much'), tag(H[c, c], 'wrong colour')])
-    sheet(rows, ws + '/out/look_views.jpg', 1900); rows = []; px = T['face_focus'][3] / 768
+    sheet(rows, ws + '/out/look_views.jpg', 1900); S, stains = unmeasured(ws, T, G, gate); rows = []; px = T['face_focus'][3] / 768
     for v in ('front', 'q', 'side'):
         f = f'{ws}/ref/face_{v}.png'
         if not os.path.exists(f): continue
         R, M = rgba(f, 768), rgba(f'{C}face_{v}.png'); F, a, b = lines(R, M, G['line_tol'] / px); soft = T.get('soft_views', {}).get('face_' + v, 1.0)
         gate('face', f'face {v}: lines and borders match', F, f">= {1 - (1 - G['lines']) * soft:.2f}", F >= 1 - (1 - G['lines']) * soft)
         O = np.zeros((768, 768, 3)) + 25; O[a] = (255, 80, 80); O[b] = (80, 160, 255); O[a & b] = (255, 255, 255); rows.append([tag(on(R), f'face {v}: reference'), tag(on(M), 'model'), tag(O, 'red = reference lines, blue = model')])
+    raw = [(np.array(v), on(rgba(f'{C}face_round{i}.png', 576))) for i, v in enumerate(ROUND) if os.path.exists(f'{C}face_round{i}.png')]      # round about, where no drawing looks
+    if raw: rows.append([tag(I, 'model, %d deg%s' % (v[0], ' from below' if v[1] else '')) for v, I in raw])
+    if raw and len(stains): rows.append([tag(unseen.mark(I, S, stains, v, T['face_focus']), 'red: painted dark, no drawing says so') for v, I in raw])
     if rows: sheet(rows, ws + '/out/look_face.jpg', 1700)
     K = G['face'][T.get('kind', 'chibi')]; f = me.get('face')
     if f is None: gate('face', 'face shell found', 'no', 'FACE = Face(...)', False, 'set FACE in model.py to the Face object')
@@ -90,6 +94,7 @@ def main(ws):
         for need in T.get('parts', []): 
             if not any(n == need or n.startswith(need) for n in parts): gate('mesh', f'part "{need}"', 'missing', 'present', False)
     I = lambda n: on(rgba(C + n + '.png')); turn = [I(f'turn_{i:02d}') for i in range(12)] + [I('turn_hi'), I('turn_lo')]
+    if len(stains): turn = [unseen.mark(p, S, stains, v, (0, 0, .5, FR)) for p, v in zip(turn, [(i * 30, 0) for i in range(12)] + [(35, 35), (-35, -20)])]
     sheet([turn[:7], turn[7:]], ws + '/out/look_turn.jpg', 1900); sheet([[I(f'clay_{v}') for v in ('front', 'q', 'side', 'backq')], [I(f'faceclay_{v}') for v in ('front', 'q', 'side', 'low')]], ws + '/out/look_clay.jpg', 1900)
     if full: up = [I(f'upper_{i}') for i in range(8)]; sheet([up[:4], up[4:]], ws + '/out/look_upper.jpg', 2000)      # a full-size face is 60 pixels wide in look_turn: head and trunk again, twice as near
     sheet([[I('wire_q'), I('facewire_front'), I('facewire_q')]], ws + '/out/look_wire.jpg', 1900)
@@ -107,6 +112,17 @@ def main(ws):
     open(ws + '/out/report.md', 'w').write('\n'.join(L)); print('\n'.join(L)); n = len([1 for _ in open(ws + '/out/history.tsv')]) if os.path.exists(ws + '/out/history.tsv') else 0
     open(ws + '/out/history.tsv', 'a').write(f"{n + 1}\t{sum(g['ok'] for g in out)}/{len(out)}\t" + '\t'.join(f"{g['name'].split(':')[0]}={g['value']}" for g in out if g['stage'] in ('shape', 'paint') and 'distance' not in g['name']) + '\n')
     sys.exit(0 if ok else 2)
+
+def unmeasured(ws, T, G, gate):
+    """Paint where no drawing looks (unseen.py): the cloud and the points to show in red."""
+    B = json.load(open(ws + '/out/build.json')) if os.path.exists(ws + '/out/build.json') else {}; none = np.zeros(0, int)
+    if not os.path.exists(ws + '/out/check/mesh.npz'): return None, none
+    S, F, _ = unseen.faults(ws, T, lab, rgba, (B.get('face') or {}).get('part', 'face'), [m[:4] for m in B.get('meant', [])]); fine = min(1., T['face_focus'][3] / .36) ** 2
+    for f in F: f['times'] = f['area'] / (G['stain'] * (fine if f['part'] in ('face', 'mouth_lips') else 1))
+    F = sorted([f for f in F if f['times'] > 1], key=lambda f: -f['times']); say = '; '.join(f"{f['part']} at {f['at']} {f['rgb']}" for f in F[:4])
+    gate('paint', 'bare skin with ink or a stain where no drawing looks', len(F), '0', not F, say + '. Red in look_face.jpg and look_turn.jpg. The outline is the renderer\'s, never painted into skin; a cast shadow is one step down from the skin\'s tone. A mark you mean: meant()')
+    R = unseen.robbed(ws, S, B.get('twice')); R = [r for r in R if r[0] > G['robbed']]; gate('paint', 'one texel wanted in two colours by two places in sight', len(R), '0', not R, '; '.join(f"{t['part']}: {t['at'][0]} wants {t['rgb'][0]}, {t['at'][1]} {t['rgb'][1]}, the later one wins" for _, t in R[:4]) + '. Unwrap them apart (`cut`), or paint both alike')
+    return S, np.concatenate([f['pts'] for f in F]) if F else none
 
 def expr(ws, C, G, gate, I):
     """The expressions (expr.py, expr_check.py): the face can move both ways, the lids shut, no skin folds."""
