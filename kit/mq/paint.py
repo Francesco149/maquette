@@ -8,14 +8,15 @@ them: front and back (x, z), side (y, z). Colours: '#rrggbb' or (r, g, b) 0-255.
   grad(part, axis, (t0, color0), (t1, color1))  a soft ramp along 'x' 'y' or 'z': hair tips, cheeks under bangs
   stamp(part, view, picture, box=None)      project the reference picture itself onto the faces turned to that view
                                             (best for irises and prints; never for shading or whole bodies)
+                                            stamp(part, 'face_front') takes it from the head close-up
   cell(part, picture)                       the part's own UV box shows this RGBA picture (mouth cells)
 view 'any' in poly/line/ellipse = front picture coordinates on both the front and the back of the part."""
-import os, fnmatch
+import os, json, fnmatch
 import numpy as np
 import bpy
 from . import geom
 API = ['fill', 'poly', 'line', 'ellipse', 'grad', 'stamp', 'cell', 'alpha']
-LAYERS = []; ROOT = ''; FRAME = 1.25
+LAYERS = []; ROOT = ''; FRAME = 1.25; SOFT = .0012
 
 def reset(ws):
     global ROOT
@@ -26,15 +27,15 @@ def _c(c):
     return np.asarray(c[:3], float) / 255
 def _add(part, fn): LAYERS.append((part, fn))
 def _uvw(view, P):
-    return {'front': (P[:, 0], P[:, 2]), 'any': (P[:, 0], P[:, 2]), 'back': (P[:, 0], P[:, 2]), 'side': (P[:, 1], P[:, 2]), 'top': (P[:, 0], P[:, 1])}[view]
+    view = view.removeprefix('face_'); return {'front': (P[:, 0], P[:, 2]), 'any': (P[:, 0], P[:, 2]), 'back': (P[:, 0], P[:, 2]), 'side': (P[:, 1], P[:, 2]), 'top': (P[:, 0], P[:, 1])}[view]
 def _face(view, N):
-    return {'front': N[:, 1] < .05, 'back': N[:, 1] > -.05, 'side': N[:, 0] > -.05, 'any': np.ones(len(N), bool), 'top': N[:, 2] > 0}[view]
+    view = view.removeprefix('face_'); return {'front': N[:, 1] < .05, 'back': N[:, 1] > -.05, 'side': N[:, 0] > -.05, 'any': np.ones(len(N), bool), 'top': N[:, 2] > 0}[view]
 
 def fill(part, color): c = _c(color); _add(part, lambda P, N, C: C.__setitem__((slice(None), slice(0, 3)), c))
 def alpha(part, a): _add(part, lambda P, N, C: C.__setitem__((slice(None), 3), a))
 def _blend(C, m, c): C[:, :3] = C[:, :3] * (1 - m[:, None]) + c * m[:, None]
 def _edge(d, P):                                                       # about one texel of antialiasing
-    return np.clip(.5 - d / .0012, 0, 1)
+    return np.clip(.5 - d / SOFT, 0, 1)
 def _segd(a, b, pts):
     d = np.full(len(a), 9.)
     for p, q in zip(pts, pts[1:]):
@@ -74,10 +75,11 @@ def _sample(I, x, y):
     i1, j1 = np.minimum(i + 1, h - 1), np.minimum(j + 1, w - 1); return (I[i, j] * (1 - u) + I[i, j1] * u) * (1 - v) + (I[i1, j] * (1 - u) + I[i1, j1] * u) * v
 def stamp(part, view, picture=None, box=None, mirror=False, facing=.25):
     """box = (a0, z0, a1, z1) limits it; mirror: the part's -X half takes the +X half's picture."""
-    I = _img(picture or f'ref/{view}.png')
+    I = _img(picture or f'ref/{view}.png'); c, z0, w = 0., .5, FRAME
+    if view.startswith('face_'): F = json.load(open(ROOT + '/ref/task.json'))['face_focus']; view = view[5:]; c, z0, w = F[1] if view == 'side' else F[0], F[2], F[3]      # the close-up: more pixels, the same coordinates
     def f(P, N, C):
-        a, b = _uvw(view, P); a = abs(a) if mirror else a; px = {'front': a, 'back': -a, 'side': a}[view]; n = {'front': -N[:, 1], 'back': N[:, 1], 'side': abs(N[:, 0])}[view]
-        S = _sample(I, (px / FRAME + .5) * I.shape[1], ((b - .5) / FRAME + .5) * I.shape[0]); m = np.clip((n - facing) / .15, 0, 1) * (S[:, 3] > .98)
+        a, b = _uvw(view, P); a = abs(a) if mirror else a; px = {'front': a - c, 'back': -a, 'side': a - c}[view]; n = {'front': -N[:, 1], 'back': N[:, 1], 'side': abs(N[:, 0])}[view]
+        S = _sample(I, (px / w + .5) * I.shape[1], ((b - z0) / w + .5) * I.shape[0]); m = np.clip((n - facing) / .15, 0, 1) * (S[:, 3] > .98)
         if box: m = m * (a >= box[0]) * (a <= box[2]) * (b >= box[1]) * (b <= box[3])
         C[:, :3] = C[:, :3] * (1 - m[:, None]) + S[:, :3] * m[:, None]
     _add(part, f)
@@ -85,6 +87,7 @@ def cell(part, picture): _add(part, ('cell', picture))
 
 def render(mat, group, size):
     """Rasterise every part's triangles into the atlas with their positions and normals, run the layers, pad the edges."""
+    global SOFT; SOFT = .0012 * (geom.SCALE['face'] if mat in ('face', 'eye', 'mouth') else 1.)      # a face a seventh of her height has finer lines
     img = np.zeros((size, size, 4)); done = np.zeros((size, size), bool)
     for p in group:
         if p.sym and p.sym != p.name and p.sym in geom.PARTS and not getattr(p, 'own_uv', False): continue

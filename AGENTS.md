@@ -40,9 +40,10 @@ The modeller measures front, side and back, so these must be flat, level, and ag
    `./maquette refs prompts sheet --note "..."` prints the prompt, what to attach and the shape. Make three.
 2. Look at all three beside the drawing: same face and clothes, arms away from the body, same heights in every view, no ink rim, nothing invented. **Sleeves have one cut**: a wide sleeve whose outer edge is long in front is open just as tall from the side (image
    models like to close it into a round cuff with a sealed bag; that is another garment, it cannot hang, and the model copies it). **Show the best
-   one to the person and get a yes**: everything after it copies it. Then the extra views, only to look at: `refs draw extra SHEET DRAWING work/NAME` (or `prompts q a65 bald`).
-3. `./maquette refs cut SHEET work/NAME front side back side_r`
-4. `./maquette task NAME --front work/NAME/front.png --side work/NAME/side.png --back work/NAME/back.png --eye Z --look original=DRAWING bald=... --folds '{"skirt": 12}' --brief "..."`
+   one to the person and get a yes**: everything after it copies it. Then the extra views: `refs draw extra SHEET DRAWING work/NAME` (or `prompts head q a65 bald`). `head` is measured, the others are only to look at.
+3. `./maquette refs cut SHEET work/NAME front side back side_r`, and `refs cut work/NAME/head.png work/NAME head_front head_side`. **At full size the head close-up is not optional**: in the sheet her face is 100 pixels wide, too few to trace an eyelid from. `task` lays it over the sheet by itself
+   (scale and place; look at `face_check.jpg`) and refuses it, saying what is off, when eyes, mouth or crown sit more than 0.4% of her height elsewhere: then draw it again.
+4. `./maquette task NAME --kind chibi|full --front work/NAME/front.png --side work/NAME/side.png --back work/NAME/back.png --face-front work/NAME/head_front.png --face-side work/NAME/head_side.png --eye Z --look original=DRAWING bald=... --folds '{"skirt": 12}' --brief "..."`
    `--eye`: height of the eye line, 0 at the feet, 1 at the top of the hair. `--folds`: parts whose pleats must be real geometry. It checks the views against each other and
    names the one to draw again. `side` is her left side: nose to the LEFT edge of the picture.
 

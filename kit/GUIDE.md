@@ -23,6 +23,7 @@ edit, never a patch on a patch. You do not place vertices by eye and you do not 
 Pictures are named `front side back q face_front face_q face_side`. Look at every picture you make, with `look`: reading its file name is not looking.
 World frame: height 1, feet at z = 0, she faces -Y, +X is her left (the right side of the front picture).
 The pictures and the world share one frame: what you read is what you type.
+**Eyes, lashes, brows and mouth are traced in `face_front` and `face_side`** (`zoom face_front ...`, `probe face_front Z`; same coordinates, many times the pixels), never in the whole-body picture; `stamp(part, 'face_front')` takes an iris from there.
 
 The building blocks are in `mq/geom.py` (read its docstrings) and the paint in `mq/paint.py`: `Face body tube hand lock
 Skull shell sleeve curve Part`, `fill poly line ellipse grad stamp cell`. They give you quads with the loops in the right places;
