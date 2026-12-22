@@ -24,12 +24,12 @@ case "${1:-help}" in
          bl mq/inspect_mesh.py -- "$W" | grep -E 'Error|Traceback|File' ; bl mq/expr_check.py -- "$W" | grep -E 'Error|Traceback|File|^EXPR'
          uv run -q --script mq/gates.py "$W" ;;
   review) R=$(mktemp -d); cp out/look_*.jpg "$R"/; cp ref/*.png "$R"/; cp mq/look.sh "$R/look"; cp mq/fh_look.py "$R/"; cp mq/REVIEW.md "$R/AGENTS.md"; echo '@AGENTS.md' > "$R/CLAUDE.md"; fresh out/review.md ;;
-  rig) "$B" -b --disable-autoexec out/model.blend -P mq/rig.py -- "$W" 2>&1 | grep -E '^(RIGGED|FAULTS|HELD)|Error|Traceback|File "' | tee out/rig.log
+  rig) "$B" -b --disable-autoexec out/model.blend -P mq/rig.py -- "$W" 2>&1 | grep -E '^(RIGGED|FAULTS|HELD|NOTE)|Error|Traceback|File "' | tee out/rig.log
        grep -q '^RIGGED' out/rig.log || exit 1
        "$B" -b --disable-autoexec out/rig.blend -P mq/weights.py -- "$W" "${2:-}" 2>&1 | grep -E '^WEIGHTS|Error|Traceback'; "$0" poses ;;
-  poses) shift; mkdir -p out/rig; rm -f out/rig/pose_*.png
-         "$B" -b --disable-autoexec out/rig.blend -P mq/poses.py -- "$W" "$@" 2>&1 | grep -E '^POSE|^JOINT|Error|Traceback|File "'
-         if [ $# -lt 2 ]; then sheet out/look_rig.jpg --rows 3 out/rig/pose_*_front.png out/rig/pose_*_q.png out/rig/pose_*_side.png
+  poses) shift; mkdir -p out/rig; rm -f out/rig/pose_*.png out/rig/share*.json; N=1; [[ "$*" =~ ^(--stats)?$ ]] && [ "${MQ_JOBS:-3}" -gt 1 ] && N=2      # wide sleeves fall anew in every pose: two halves side by side
+         for i in $(seq 0 $((N - 1))); do "$B" -b --disable-autoexec out/rig.blend -P mq/poses.py -- "$W" "$@" --share "$i/$N" 2>&1 | grep -E '^JOINT|Error|Traceback|File "' & done; wait; python3 mq/rig_check.py "$W"; [[ " $* " = *' --stats '* ]] && exit
+         if [ $# -lt 2 ]; then L=(); for v in front q side; do for p in arms_down arms_up stride cheeks crouch kick fists twist overhead lunge across; do [ -f "out/rig/pose_${p}_$v.png" ] && L+=("$p=out/rig/pose_${p}_$v.png"); done; done; sheet out/look_rig.jpg --rows 3 --crop .74 --size 296x400 "${L[@]}"
            sheet out/look_bones.jpg --rows 1 --size 700x700 out/rig/bones_front.png out/rig/bones_side.png out/rig/bones_handL.png
          else sheet out/look_rig_zoom.jpg --rows 2 --size 600x600 out/rig/zoom_*.png && rm -f out/rig/zoom_*.png; fi ;;
   anim) shift; C=; F=(); for a in "$@"; do case "$a" in --*) F+=("$a");; *) C=${C:+$C,}$a;; esac; done; has() { [[ " ${F[*]-} " = *" $1 "* ]]; }
@@ -74,7 +74,9 @@ case "${1:-help}" in
        rm -f out/film/beside/*.png; uv run -q --script mq/beside_sheet.py plan "$W" "$@" && bb "out/anim/$1.blend" -P mq/beside.py -- "$W" "$1" out/film/cams.json out/film/beside.json | grep -E 'Error|line [0-9]'; uv run -q --script mq/beside_sheet.py sheet "$W" "$@" ;;
   hand) [ $# -ge 4 ] && [ -f "out/anim/$2.blend" ] && [ -f "out/film/$3.fit.npz" ] || { echo './mq.sh hand CLIP FILM L|R [arm] [N | f,f,f | START-END | video]   (a baked clip; a film read by ./mq.sh film)'; exit 1; }; shift
        rm -f "out/hand/$1_$3"/*.png; N=$(uv run -q --script mq/hand_sheet.py plan "$W" "$@") || exit 1; for i in $(seq 0 $((N - 1))); do bb "out/anim/$1.blend" -P mq/handcam.py -- "out/hand/$1_$3/spec$i.json" | grep -E 'Error|line [0-9]' & done; wait; uv run -q --script mq/hand_sheet.py sheet "$W" "$@" ;;
-  film-start) c=${2:-idle}; [ -f "out/anim/$c.blend" ] && ! { grep -q "a draft" "out/anim/$c.log" 2>/dev/null; } || { echo "no clip $c baked with its cloth: ./mq.sh anim $c --fast"; exit 1; }; bb "out/anim/$c.blend" -P mq/still.py -- "$W" "$c" | grep -E '^STILL|Error|line [0-9]'; V="drawbox=x=iw-2:w=2:h=ih:color=0x30363d:t=fill"
+  film-start) c=${2:-idle}; clothed() { [ -f "out/anim/$c.blend" ] && [ "out/anim/$c.blend" -nt out/rig.blend ] && ! grep -q "a draft" "out/anim/$c.log" 2>/dev/null; }      # faults of the motion never stop a film: how she stands in its first frame is all it takes from the clip
+       grep -q FAIL out/rig_report.md 2>/dev/null && echo "WARNING: HER RIG HAS $(grep -c FAIL out/rig_report.md) FAILURES (out/rig_report.md): every one will be in the film and in what is read from it. Mend the rig first (RIG.md) unless you know better"
+       clothed || { echo "no $c baked with its cloth on this rig: baking it now (./mq.sh anim $c --fast --anyway)"; "$0" anim "$c" --fast --anyway; clothed || { echo "$c could not be baked: out/anim/$c.log"; exit 1; }; }; bb "out/anim/$c.blend" -P mq/still.py -- "$W" "$c" | grep -E '^STILL|Error|line [0-9]'; V="drawbox=x=iw-2:w=2:h=ih:color=0x30363d:t=fill"
        ffmpeg -v error -y -i out/film/view_front.png -i out/film/view_side.png -i out/film/view_face.png -filter_complex "[0]$V[a];[1]$V[b];[a][b][2]hstack=3,format=rgb24" out/film/start.png
        bb "out/anim/$c.blend" -P mq/filmpts.py -- out/film/cams.json "$c" 1 "$W/out/film/pts.npz" 6 | grep -E 'Error|line [0-9]' & bb out/rig.blend -P mq/facemap.py -- "$W" | grep -E 'Error|line [0-9]' & bb out/rig.blend -P mq/facedict.py -- "$W" | grep -E 'Error|line [0-9]' & wait ;;
   film-make) shift; [ $# = 2 ] || { echo './mq.sh film-make NAME "what she does"'; exit 1; }; [ -s out/film/pts.npz ] || "$0" film-start || exit 1; n=$1; O="$W/out/film/$n.mp4"

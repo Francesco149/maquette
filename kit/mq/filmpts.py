@@ -15,7 +15,7 @@ sc.frame_set(fr + 1); sc.frame_set(fr); bpy.context.view_layer.update(); dg = bp
 MAIN = ['hips', 'spine', 'chest', 'upperChest', 'neck', 'head'] + [s + b for s in ('left', 'right') for b in ('Shoulder', 'UpperArm', 'LowerArm', 'Hand', 'UpperLeg', 'LowerLeg', 'Foot', 'Toes')]; MAIN = [b for b in MAIN if b in B]; ix = {b: i for i, b in enumerate(MAIN)}
 def main_of(n):
     """A helper, finger or cloth bone counts for the bone of her body it hangs on; hanging cloth and loose hair for none."""
-    if n.startswith(('sleeve', 'skirt')) or (n.startswith('hair') and '.' in n): return None
+    if n.startswith(('sleeve', 'skirt')) or (n.startswith(('hair', 'tail_')) and '.' in n): return None
     b = B.get(n)
     while b and b.name not in ix: b = b.parent
     return ix[b.name] if b else None

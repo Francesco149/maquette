@@ -50,7 +50,7 @@ SHEETS = info.get('sheets') or {}
 def judged(n): return n == ONLY if ONLY else not (DRAFT and n in SHEETS)      # a wide sleeve before its cloth is laid is a stiff thing; and one take of a sleeve says nothing new about the rest
 GARMENT = [o for o in meshes if cls.get(o.name) in ('cloth', 'skirt', 'sleeve', 'band')]
 CHECKED = [o for o in meshes if cls.get(o.name) in ('skin', 'cloth', 'skirt', 'band') and not o.name.startswith('hand') and not (cls.get(o.name) in ('cloth', 'band') and max(o.dimensions) < .1)]   # small ornaments move rigidly
-def covers(o): return [g for g in GARMENT if g.name != o.name and (cls.get(g.name) != 'sleeve' or cls.get(o.name) == 'skin') and judged(g.name)]   # a sleeve covers only the arm
+def covers(o): return [g for g in GARMENT if g.name != o.name and (cls.get(g.name) != 'sleeve' or cls.get(o.name) == 'skin') and judged(g.name) and not (cls.get(o.name) == 'skirt' and (info.get('kinds') or {}).get(g.name) == 'suit')]   # a sleeve covers only the arm; shorts cover no skirt
 C.measure(); C.build_colliders(); BIG = max(1., sum(C.REST['llenL']) / .305); TALL = C.B['head'].length < .25      # long legs swing a hem further; a small head is out of the close-ups' frame if they are framed for a chibi
 
 def use(name):

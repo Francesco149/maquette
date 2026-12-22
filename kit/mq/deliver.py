@@ -36,7 +36,7 @@ if not PART:
         a.animation_data_create() if not a.animation_data else None
         for t in a.animation_data.nla_tracks: t.mute = True
         a.animation_data.action = bpy.data.actions.get(name)
-    bones = [b.name for b in arm.data.bones if not b.name.startswith(('hair', 'skirt'))]           # the sleeves too: they are keyed in place as well as turned
+    bones = [b.name for b in arm.data.bones if not b.name.startswith(('hair', 'skirt', 'tail_'))]           # the sleeves too: they are keyed in place as well as turned
     for n in order:
         arm.animation_data.action = bpy.data.actions[n]
         for f in range(1, length(n) + 1, 3): sc.frame_set(f); bpy.context.view_layer.update(); ref[(n, f)] = [arm.matrix_world @ arm.pose.bones[b].head for b in bones]

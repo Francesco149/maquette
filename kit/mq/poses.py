@@ -1,11 +1,11 @@
 """The rig's test poses: renders, and how far each part's edges stretch or squash in each pose.
-  blender -b --disable-autoexec out/rig.blend -P mq/poses.py -- WORKSPACE [pose,...] [--stats: numbers only, 3 s] ['{"focus":[x,y,z,w],"views":{..},"mode":"clay"}']
-Writes out/rig/pose_<name>_<view>.png, out/rig/bones_*.png, out/rig/poses.json; look_rig.jpg is put together by mq.sh."""
+  blender -b --disable-autoexec out/rig.blend -P mq/poses.py -- WORKSPACE [pose,...] [--stats: numbers only] [--share I/N: every Nth pose] ['{"focus":[x,y,z,w],"views":{..},"mode":"clay","stiff":1}']
+Writes out/rig/pose_<name>_<view>.png, out/rig/bones_*.png, and what was measured (rig_check.py puts the shares together); look_rig.jpg is put together by mq.sh."""
 import bpy, sys, os, json, math
 import numpy as np
 from mathutils import Vector, Matrix
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
-from mq import shots, motion, sleeve
+from mq import shots, motion, sleeve, rig_check
 from mq.motion import mirror
 
 WS = os.path.abspath(sys.argv[sys.argv.index('--') + 1]); OUT = WS + '/out/rig'; os.makedirs(OUT, exist_ok=True)
@@ -26,6 +26,11 @@ POSES = {
                           'leftThumbProximal': [('lx', -40)], 'leftThumbDistal': [('lx', -40)], 'leftUpperArm': [('y', 30)], 'leftLowerArm': [('x', -90)], 'head': [('x', 15)]}), (0, 0, 0)),
     'twist':     ({'spine': [('z', 20)], 'chest': [('z', 15)], 'neck': [('z', 15)], 'head': [('z', 25), ('y', -12)], 'hips': [('y', 6)],
                    'leftUpperArm': [('y', 60)], 'rightUpperArm': [('y', -10), ('x', -50)], 'rightLowerArm': [('x', -60)]}, (0, 0, 0)),
+    'overhead':  ({'rightShoulder': [('y', 15)], 'rightUpperArm': [('y', 80), ('x', -20)], 'rightLowerArm': [('x', 80)], 'leftUpperArm': [('y', -50), ('z', -40)], 'leftLowerArm': [('x', -20)],
+                   'spine': [('z', -15), ('x', -8)], 'chest': [('z', -12), ('x', -6)], 'head': [('z', 15), ('x', -10)], 'leftUpperLeg': [('x', -20)], 'leftLowerLeg': [('x', 15)], 'rightUpperLeg': [('x', 12)], 'rightLowerLeg': [('x', 15)]}, (0, 0, 0)),
+    'lunge':     ({'rightUpperLeg': [('x', -85), ('y', 12)], 'rightLowerLeg': [('x', 85)], 'leftUpperLeg': [('x', 42), ('y', -8)], 'leftLowerLeg': [('x', 25)], 'leftFoot': [('x', 20)], 'spine': [('x', 18), ('z', 10)], 'chest': [('x', 8)],
+                   'rightUpperArm': [('y', -20), ('z', 70)], 'rightLowerArm': [('x', -25)], 'leftUpperArm': [('y', -10), ('z', 45)], 'head': [('x', -20)]}, (0, 0, -.1)),
+    'across':    (mirror({'leftUpperArm': [('y', 50), ('z', -80)], 'leftLowerArm': [('x', -45), ('z', -75)], 'spine': [('x', 5)]}), (0, 0, 0)),
 }
 VIEWS = {'front': [0, 0], 'q': [40, 10], 'side': [90, 0]}
 
@@ -57,7 +62,7 @@ def bones_view():
         V = [(0, 0, 0), (r, r, L * .2), (-r, r, L * .2), (-r, -r, L * .2), (r, -r, L * .2), (0, 0, L)]; F = [(0, 1, 2), (0, 2, 3), (0, 3, 4), (0, 4, 1), (5, 2, 1), (5, 3, 2), (5, 4, 3), (5, 1, 4)]
         me.from_pydata(V, [], F); o = bpy.data.objects.new('bv', me); sc.collection.objects.link(o)
         o.matrix_world = Matrix.Translation(h) @ d.to_track_quat('Z', 'Y').to_matrix().to_4x4()
-        n = b.name; o.color = (.9, .1, .1, 1) if n.startswith(('skirt', 'hair', 'sleeve')) else (.1, .3, .95, 1) if any(f in n for f in ('Thumb', 'Index', 'Middle', 'Ring', 'Little')) else (.05, .6, .1, 1)
+        n = b.name; o.color = (.9, .1, .1, 1) if n.startswith(('skirt', 'hair', 'sleeve', 'tail_')) else (.1, .3, .95, 1) if any(f in n for f in ('Thumb', 'Index', 'Middle', 'Ring', 'Little')) else (.05, .6, .1, 1)
         made.append(o)
     shots.mode('id'); sh = sc.display.shading; sh.show_xray = True; sh.xray_alpha = .25
     for o in obs: o.color = (.85, .85, .85, 1)
@@ -69,13 +74,14 @@ def bones_view():
     sh.show_xray = False
     for o in made: bpy.data.objects.remove(o)
 
-A = sys.argv[sys.argv.index('--') + 1:]; STATS = '--stats' in A; A = [a for a in A if a != '--stats']; want = A[1].split(',') if len(A) > 1 and A[1] else list(POSES)
+A = sys.argv[sys.argv.index('--') + 1:]; STATS = '--stats' in A; SHARE = [int(x) for x in A.pop(A.index('--share') + 1).split('/')] if '--share' in A else [0, 1]; A = [a for a in A if a != '--share']; A = [a for a in A if a != '--stats']; want = A[1].split(',') if len(A) > 1 and A[1] else list(POSES)
 Z = json.loads(A[2]) if len(A) > 2 else None                          # a close-up: {"focus": [x, y, z, width], "views": {...}, "res": 700}
 if Z: VIEWS = Z.get('views', VIEWS)
-elif not STATS: bones_view()
-rep = {}
+elif not STATS and not SHARE[0]: bones_view()
+rep = {}; CK = rig_check.Check(arm, RIGI, obs, WS) if not Z and want == list(POSES) else None; want = want[SHARE[0]::SHARE[1]]; SHARE[0] and CK and CK.rows.clear()      # what is so at rest is said once
 for n in want:
-    P, root = POSES[n]; motion.pose(arm, P, root); sleeve.settle(arm, RIGI, bpy.data.objects); bpy.context.view_layer.update(); rep[n] = strain()
+    P, root = POSES[n]; motion.pose(arm, P, root); Z and Z.get('stiff') or sleeve.settle(arm, RIGI, bpy.data.objects); bpy.context.view_layer.update(); rep[n] = strain()
+    if CK: CK.look(n, rep[n])
     if not STATS: shots.run(None, f'{OUT}/{"zoom" if Z else "pose"}_{n}', dict(mode=Z.get('mode', 'tex') if Z else 'tex', res=Z.get('res', 700) if Z else 520, views=VIEWS, focus=Z and Z.get('focus')))
 JOINTS = {'elbow 130': ({'leftLowerArm': [('x', -130)]}, 'leftLowerArm'), 'knee 110': ({'leftUpperLeg': [('x', -70)], 'leftLowerLeg': [('x', 110)]}, 'leftLowerLeg'),
           'arm raised': ({'leftUpperArm': [('y', -95)]}, 'leftUpperArm'), 'wrist twist 90': ({'leftHand': [('ly', 90)]}, 'leftHand')}
@@ -97,8 +103,5 @@ def joint_volume():
 def posed_v(o):
     dg = bpy.context.evaluated_depsgraph_get(); e = o.evaluated_get(dg); me = e.to_mesh(); V = np.array([v.co for v in me.vertices]); e.to_mesh_clear(); return V
 
-jv = joint_volume() if not Z else {}
-motion.reset(arm)
-worst = {n: max(r.items(), key=lambda kv: kv[1][0]) for n, r in rep.items() if r}
-json.dump(dict(poses=rep, worst=worst, joints=jv), open(OUT + '/poses.json', 'w'), indent=1)
-for n, (p, (hi, lo)) in worst.items(): print(f'POSE {n:10s} worst stretch {hi}x on {p}; ' + ', '.join(f'{k} {v[0]}/{v[1]}' for k, v in sorted(rep[n].items(), key=lambda kv: -kv[1][0])[:4]))
+jv = joint_volume() if not Z and not SHARE[0] else {}
+json.dump(dict(poses=rep, joints=jv, **(dict(rows=CK.rows) if CK else {})), open(f'{OUT}/share{SHARE[0]}.json', 'w')); sys.stdout.flush(); os._exit(0)
