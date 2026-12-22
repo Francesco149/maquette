@@ -78,6 +78,7 @@ def main(ws):
     if me['faults']:
         for p, t, n in me['faults']: gate('mesh', f'{p}: {t}', n, '0', False)
     else: gate('mesh', 'mesh hygiene, joints, bend test', 'clean', 'clean', True)
+    arm = forearm(ws, C, me.get('arm'), gate, G)
     t = me['tris']; lim = T.get('tris', G['tris_full' if full else 'tris']) + (G.get('expr', {}).get('tris', 900) if os.path.exists(C + 'expr.json') and json.load(open(C + 'expr.json')).get('keys') else 0)
     gate('mesh', 'triangles (the expressions get their own 900)', t, f"<= {lim}", t <= lim)
     bad = []
@@ -101,6 +102,7 @@ def main(ws):
     L = [f"{'PASS' if ok else 'FAIL'}: {sum(g['ok'] for g in out)}/{len(out)} gates"]
     for st in ('shape', 'face', 'paint', 'mesh', 'expr'):
         for g in [g for g in out if g['stage'] == st]: L.append(f"  {'ok  ' if g['ok'] else 'FAIL'} [{st}] {g['name']}: {g['value']} (want {g['limit']})" + (f"  -> {g['hint']}" if g['hint'] and not g['ok'] else ''))
+    if arm: L.append('  look [arm] ' + arm)
     if me.get('sunk'): L.append('  look [detail] part of the outer side lies under cloth, lift it or say why in NOTES.md: ' + ', '.join(f'{k} {v:.0%}' for k, v in me['sunk'].items()))
     open(ws + '/out/report.md', 'w').write('\n'.join(L)); print('\n'.join(L)); n = len([1 for _ in open(ws + '/out/history.tsv')]) if os.path.exists(ws + '/out/history.tsv') else 0
     open(ws + '/out/history.tsv', 'a').write(f"{n + 1}\t{sum(g['ok'] for g in out)}/{len(out)}\t" + '\t'.join(f"{g['name'].split(':')[0]}={g['value']}" for g in out if g['stage'] in ('shape', 'paint') and 'distance' not in g['name']) + '\n')
@@ -131,6 +133,28 @@ def expr(ws, C, G, gate, I):
             g_ = v['group']; a, b, t = rgba(f'{C}expr_oc_{g_}_{key}_A_{view}.png'), rgba(f'{C}expr_oc_{g_}_{key}_B_{view}.png'), on(rgba(f'{C}expr_oc_{g_}_{key}_T_{view}.png'))
             lost = (b[..., 0] > 127) & (b[..., 3] > 127) & ~((a[..., 0] > 127) & (a[..., 3] > 127)); t = t * .7; t[lost] = (255, 30, 30); cl.append(tag(t, f'{k} {key} {view}'))
     if cl: sheet([cl[i:i + 6] + [np.zeros_like(cl[0])] * (-len(cl[i:i + 6]) % 6 if len(cl) > 6 else 0) for i in range(0, len(cl), 6)], ws + '/out/look_expr_clip.jpg', 2400)
+
+def forearm(ws, C, a, gate, G):
+    """A round wrist, a forearm that swells below the elbow and tapers (CRAFT.md "Arm and hand"); returns a remark if the front picture draws it fuller. gates: {"arm": false} in task.json for somebody whose arms are meant to be otherwise."""
+    if not a or G.get('arm') is False: return ''
+    A = np.array(a['at']); r = min(q[1] / q[2] for q in A if q[0] > .9); A = A[A[:, 0] < 1]; mean = A[:, 1:3].mean(1); wrist = mean[-1]; top = mean[A[:, 0] <= .55].max() / wrist; at = A[mean.argmax(), 0]
+    gate('mesh', 'wrist: its thin side against its wide one', float(r), '>= 0.74', r >= .74, 'a ribbon: from the side the hand hangs on a strip. As deep as it is wide on a chibi, 0.85 at full size; arm=None in body() does it')
+    ok = top >= 1.13 and at <= .55 and mean.min() >= .93 * wrist; gate('mesh', 'forearm: its fullest against the wrist', float(top), '>= 1.13, in the upper half', ok, f'a pipe or a waist (fullest at {at:.2f} of the way from the elbow): fullest a third below the elbow, then one long taper into the wrist')
+    f = f'{ws}/ref/front.png'
+    if not os.path.exists(f): return ''
+    R, M = rgba(f, 1024)[..., 3] > 127, rgba(C + 'tex_front.png')[..., 3] > 127; px = FR / 1024; o = np.array(a['across'])[[0, 2]]; o = o / np.linalg.norm(o); q = []
+    def run(I, x, z):                                                  # the drawn width through this point, across the arm
+        n = []
+        for s in (1, -1):
+            for k in range(1, 90):
+                i, j = round(512 + (x + o[0] * s * k * px) / px), round(512 - (z + o[1] * s * k * px - .5) / px)
+                if not (0 <= i < 1024 and 0 <= j < 1024 and I[j, i]): break
+            n.append(k)
+        return (sum(n) - 1) * px if max(n) < 89 else 0.
+    for u, _, _, w, x, _, z in A:
+        m, r = run(M, x, z), run(R, x, z)
+        if m and r and abs(m / w - 1) < .12: q.append(r / m)           # bare here: what the model shows is the arm and no sleeve
+    return f'the front picture draws the bare forearm {np.median(q) - 1:.0%} wider than yours' if len(q) > 1 and np.median(q) > 1.1 else ''
 
 def where(R, M, v):
     """Say where the silhouette is worst, in world coordinates, so the fix has an address."""

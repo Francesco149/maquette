@@ -27,7 +27,7 @@ class Part:
     def mirror(s, name=None):                                          # the other side; shares the texture space
         m = Part(name or other(s.name), s.v * [-1, 1, 1], [q[::-1] for q in s.f], s.uv, s.mat, texel=s.texel, kind=s.kind)
         m.sym = s.name; m.joints = {other(k): (A(c) * [-1, 1, 1], r) for k, (c, r) in s.joints.items()}
-        for k in ('wrap', 'shell'):                                    # a tube's seam, a sleeve's lining: the same on both sides
+        for k in ('wrap', 'shell', 'hinges', 'cut'):                   # a tube's seam, a sleeve's lining, a hand's knuckles and texture seams: the same on both sides
             if hasattr(s, k): setattr(m, k, getattr(s, k))
         return m
 
@@ -100,11 +100,13 @@ def _hole(F, idx, i0, i1, j0, j1):
     """The rim of a rectangular block of grid cells, in order (idx[i][j] = vertex)."""
     return [idx[i0][j] for j in range(j0, j1)] + [idx[i][j1] for i in range(i0, i1)] + [idx[i1][j] for j in range(j1, j0, -1)] + [idx[i][j0] for i in range(i1, i0, -1)]
 
-def body(name, torso, arm, leg, mat='body', seg=20, shoulder=(1, 4), texel=1.0, joints=None, sq=2.2):
+def body(name, torso, arm, leg, mat='body', seg=20, shoulder=(1, 4), texel=1.0, joints=None, sq=2.2, heads=2.7):
     """One connected body: torso rings bottom to top [(z, y, rx, front, back), ...], HER LEFT arm and leg as
     [(x, y, z, rx, front, back), ...] from the trunk outwards; mirrored. The arm leaves the torso grid between torso
     rings shoulder[0] and shoulder[1] counted from the top (a 4-cell-wide hole), the legs split at the crotch:
-    no seam or cut anywhere a joint bends. joints = {'elbow.L': (x,y,z,radius), ...} marks what the deform gate bends."""
+    no seam or cut anywhere a joint bends. arm=None: the kit's own arm through the marked joints, for a figure of so many heads (limbs.py); hand('hand.L', BODY) then grows out of it
+    (two torso rows open, as in shoulder=(4, 6), make the arm twelve-sided like the hand). joints = {'elbow.L': (x,y,z,radius), ...} marks what the deform gate bends."""
+    if arm is None: arm = limbs.arm(*(joints[k + '.L'] for k in ('shoulder', 'elbow', 'wrist')), heads)
     n = seg; assert n % 4 == 0; hf = n // 2; m = len(torso)
     V = [ring((0, y, z), rx, f, b, n, None, sq) for z, y, rx, f, b in torso]; V = list(np.vstack(V)); UV = []
     per = 2 * math.pi * np.mean([t[2] for t in torso])
@@ -118,13 +120,15 @@ def body(name, torso, arm, leg, mat='body', seg=20, shoulder=(1, 4), texel=1.0, 
     def limb(rim, path, side, uo):
         P = A([list(p) + [p[-1]] * (6 - len(p)) for p in path]) * [side, 1, 1, 1, 1, 1]; C = P[:, :3]; k = len(rim)
         base = np.array([V[r] for r in rim]); T = np.gradient(np.vstack([base.mean(0), C]), axis=0)[1:]
+        turn = lambda q, t: np.cross(q - q.mean(0), np.roll(q, -1, 0) - q.mean(0)).sum(0) @ t
         prev = rim; L = 0; pc = base.mean(0); R = []
         for i in range(len(C)):                                        # each ring starts where the rim does: no twist
             r = ring(C[i], *P[i, 3:6], k, T[i], 2.0)
+            if turn(r, T[i]) < 0: r = r[-np.arange(k) % k]             # every ring runs round the limb the same way: where a path rises before it falls (a slim figure's shoulder) one ran backwards and the arm came out inside out
             if i == 0:
                 pb = base - base.mean(0); best = None
                 for o in range(k):
-                    for d in (1, -1):
+                    for d in (1,) if turn(base, T[0]) > 0 else (-1,):
                         rr = r[(o + d * np.arange(k)) % k]; e = ((rr - rr.mean(0) - pb) ** 2).sum()
                         if best is None or e < best[0]: best = (e, o, d)
             r = r[(best[1] + best[2] * np.arange(k)) % k]; R.append(r); L += np.linalg.norm(C[i] - pc); pc = C[i]
@@ -142,7 +146,7 @@ def body(name, torso, arm, leg, mat='body', seg=20, shoulder=(1, 4), texel=1.0, 
         t = i / (k + 1); p = f0 * (1 - t) + b0 * t; p = p - A([0, 0, math.sin(math.pi * t) * .35 * torso[0][2]]); cr.append(len(V)); V.append(p); UV.append((per * .5 * t, cz - .02))
     ll = idx[0][0:hf + 1] + cr[::-1]; lr = [0] + [n - j for j in range(1, hf)] + [hf] + cr[::-1]
     _, ends['leg.L'] = limb(ll, leg, 1, 1.2); _, ends['leg.R'] = limb(lr, leg, -1, 1.2)
-    V = A(V); s = Part(name, V, F, UV, mat, texel=texel); _consistent(s); s.sym = name; s.ends = ends
+    V = A(V); s = Part(name, V, F, UV, mat, texel=texel); _consistent(s); s.sym = name; s.ends = ends; s.heads = heads
     m_ = getattr(s, 'kept', None) or {i: i for i in range(len(V))}; s.grid = [[m_.get(i) for i in r] for r in idx]; s.arms = {m_[i] for i in (*aL, *aR)}      # what flesh.py builds on: the trunk's grid, and which points are arms
     for jn, v in (joints or {}).items():
         s.joints[jn] = (A(v[:3]), v[3])
@@ -168,52 +172,6 @@ def _consistent(s):
                     seen[j] = True; st.append(j); comp.append(j)
         o = _orient(s.v, [s.f[i] for i in comp])
         for i, q in zip(comp, o): s.f[i] = q
-
-def hand(name, wrist, aim, palm_up, size, mat='body', curl=.25, spread=.12, texel=1.0, thumb=1.0, finger=(.62, .72, .68, .52)):
-    """HER LEFT hand: wrist = (x,y,z), aim = where the fingers point, palm_up = the normal of the BACK of the hand.
-    size = wrist to middle fingertip. 12-sided wrist (matches a 12-sided arm), four fingers and a thumb, all quads."""
-    a = A(aim) / np.linalg.norm(aim); u = A(palm_up) - a * np.dot(a, palm_up); u /= np.linalg.norm(u); s = np.cross(a, u)
-    if s[1] > 0: s = -s                                                # s points to the thumb side = forwards
-    pl = size * .5; V, F, UV = [], [], []
-    def add(p, x, y): V.append(A(wrist) + a * p[0] + s * p[1] + u * p[2]); UV.append((x, y)); return len(V) - 1
-    def rect(d, w, t, cx=0, b=0):                                      # 4 x 2 cells: 12 points around
-        pts = [(w * (1 - i / 2), t) for i in range(4)] + [(-w, t), (-w, 0), (-w, -t)] + [(w * (i / 2 - 1), -t) for i in range(1, 5)] + [(w, 0)]
-        return [add((d, cx + x, y * (1 - .35 * (abs(x) / w) ** 2) + b), j / 12 * size, d) for j, (x, y) in enumerate(pts)]
-    R = [rect(0, size * .15, size * .085), rect(pl * .3, size * .19, size * .085), rect(pl * .62, size * .225, size * .08), rect(pl, size * .215, size * .065)]
-    for r0, r1 in zip(R, R[1:]):
-        for j in range(12):
-            if r0 is R[1] and j in (10, 11): continue                  # the thumb's hole
-            k = (j + 1) % 12; F.append([r0[j], r0[k], r1[k], r1[j]])
-    top = R[-1][:5]; bot = R[-1][6:11][::-1]; midl = [R[-1][11]] + [None] * 3 + [R[-1][5]]
-    for i in range(1, 4): midl[i] = add((pl * 1.0, size * .215 * (1 - i / 2), 0), i / 12 * size, pl)
-    def finger_(loop, base, d, ln, w, t, up):
-        prev = loop; c = base; L = 0
-        for i, (fr, sc) in enumerate(((.12, 1), (.42, 1), (.5, .98), (.58, .95), (.8, .88), (.95, .68))):
-            bend = -curl * fr * 1.3; dd = d * math.cos(bend) + up * math.sin(bend)
-            c = base + dd * ln * fr; si = np.cross(dd, up); si /= np.linalg.norm(si); si = si if np.dot(si, s) > 0 or abs(np.dot(si, s)) < .3 and np.dot(si, a) < 0 else -si
-            upp = np.cross(si, dd); upp = upp if np.dot(upp, up) > 0 else -upp
-            q = [(1, 1), (-1, 1), (-1.15, 0), (-1, -1), (1, -1), (1.15, 0)]; cur = []
-            for x, y in q: V.append(c + si * x * w * sc + upp * y * t * sc); UV.append((len(cur) / 6 * w * 8, pl + ln * fr)); cur.append(len(V) - 1)
-            for j in range(6): F.append([prev[j], prev[(j + 1) % 6], cur[(j + 1) % 6], cur[j]])
-            prev = cur
-        F.append([prev[0], prev[1], prev[2], prev[5]]); F.append([prev[5], prev[2], prev[3], prev[4]])
-    W = A(wrist)
-    for i in range(4):
-        x = size * .215 * (.75 - i / 2); sp = (1.5 - i) * spread
-        finger_([top[i], top[i + 1], midl[i + 1], bot[i + 1], bot[i], midl[i]], W + a * pl + s * x, a * math.cos(sp) + s * math.sin(sp), size * finger[i] * .74, size * .05, size * .043, u)
-    r1, r2 = R[1], R[2]; hole = [r1[0], r1[11], r1[10], r2[10], r2[11], r2[0]]
-    dth = a * .78 + s * .6 - u * .18; dth /= np.linalg.norm(dth); hole = [hole[5], hole[0], hole[1], hole[2], hole[3], hole[4]]
-    if thumb:
-        # hole order: top far, top near, mid near, bottom near, bottom far, mid far; the thumb's width runs along the palm
-        prev = hole; base = W + a * pl * .46 + s * size * .17; wv = np.cross(dth, u); wv /= np.linalg.norm(wv); wv = wv if np.dot(wv, a) > 0 else -wv
-        for fr, sc in ((.3, 1.15), (.55, 1), (.65, .97), (.75, .92), (.95, .65)):
-            c = base + dth * size * .4 * thumb * fr; cur = []
-            for x, y in ((1, 1), (-1, 1), (-1.15, 0), (-1, -1), (1, -1), (1.15, 0)):
-                V.append(c + wv * x * size * .055 * sc + u * y * size * .05 * sc); UV.append((len(cur) / 6 * size * .4, size + fr * size * .4)); cur.append(len(V) - 1)
-            for j in range(6): F.append([prev[j], prev[(j + 1) % 6], cur[(j + 1) % 6], cur[j]])
-            prev = cur
-        F.append([prev[0], prev[1], prev[2], prev[5]]); F.append([prev[5], prev[2], prev[3], prev[4]])
-    p = Part(name, V, F, UV, mat, texel=texel); _consistent(p); p.wrist = R[0]; return p
 
 # ---------------------------------------------------------------- the face
 # Depth in half face widths W, height in units where 0 = chin, 1 = eye centre. Averages over four professional models
@@ -451,3 +409,6 @@ def sleeve(name, hole, over, under, edge, arm, rows=9, ease=.008, gap=.005, open
     al_ = np.r_[0, np.cumsum(np.linalg.norm(np.diff(R, axis=0), axis=2).mean(1))]; ac = np.r_[0, np.cumsum(np.linalg.norm(np.roll(R, -1, 1) - R, axis=2).mean(0))]
     uv = np.array([(ac[j], v) for v in al_ for j in range(N)] + [(ac[j], 2 * al_[-1] + thick - v) for v in al_ for j in range(N)])
     p = Part(name, V, F, uv, mat, texel=texel, kind='sleeve'); p.wrap = (N, ac[-1]); p.shell = n; p.rows = R; p.cuff = float(al_[-1]); p.around = ac; return p
+
+from . import limbs                                                    # the arm and the hand (they are made of what is above)
+from .limbs import arm, hand, weld

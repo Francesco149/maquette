@@ -19,22 +19,19 @@ pair(FACE.strip('brow.L', [(.040, .780), (.060, .788), (.082, .783)], .005, lift
 pair(FACE.ear('ear.L', size=.074), SKIN)
 EXPR = Expr(FACE, mouth=(.655, .013), arch=.2, close=.36)
 
-# ---- body: one connected skin with rings at every joint, hands welded to nothing, five fingers each
+# ---- body: one connected skin with rings at every joint; the arm and the hand that grows out of it are the kit's (limbs.py)
 UP = 1.022                                                             # the whole body a little taller: a chibi's neck is short
 TRUNK = [(z / 1000 * UP, y / 1000, r / 1000, f / 1000, b / 1000) for z, y, r, f, b in [
     (355, 6, 62, 50, 50), (380, 7, 62, 52, 50), (412, 6, 57, 49, 45), (445, 5, 52, 46, 41), (478, 4, 55, 49, 42), (508, 5, 58, 49, 42), (532, 7, 58, 45, 40),
     (552, 9, 55, 38, 36), (568, 11, 44, 32, 31), (580, 12, 30, 27, 27), (592, 11, 24, 24, 25), (612, 10, 23, 23, 25), (636, 8, 25, 24, 27)]]
-ARM = [(x / 1000, y / 1000, z / 1000 * UP, a / 1000, b / 1000, c / 1000) for x, y, z, a, b, c in [
-    (76, 12, 530, 20, 20, 21), (96, 13, 512, 18, 19, 19), (118, 14, 491, 16, 17, 17), (134, 14, 476, 15, 16, 16), (142, 14, 468, 15, 16, 16), (150, 14, 460, 15, 16, 16),
-    (166, 13, 444, 15, 15, 15), (186, 12, 424, 13, 13, 13), (200, 11, 410, 11, 12, 12), (208, 11, 402, 10, 12, 12), (216, 11, 394, 10, 12, 12)]]
 LEG = [(x / 1000, y / 1000, z / 1000 * UP, a / 1000, b / 1000, c / 1000) for x, y, z, a, b, c in [
     (34, 5, 326, 30, 36, 36), (35, 3, 300, 29, 33, 33), (36, 2, 262, 26, 29, 29), (37, 2, 216, 23, 25, 24), (37, 3, 196, 22, 24, 23), (37, 4, 184, 22, 23, 23),
     (37, 5, 172, 21, 22, 23), (37, 8, 146, 21, 21, 24), (38, 10, 112, 18, 19, 21), (38, 11, 78, 15, 16, 17), (38, 11, 62, 15, 16, 16), (38, 11, 48, 15, 17, 16)]]
 JOINTS = {'neck': (0, .010, .606, .024), 'shoulder.L': (.070, .011, .536, .028), 'elbow.L': (.142, .014, .468, .022), 'wrist.L': (.216, .011, .394, .013),
           'hip.L': (.034, .004, .352, .034), 'knee.L': (.037, .004, .184, .026), 'ankle.L': (.038, .011, .058, .017)}
 JOINTS = {k: (x, y, z * UP, r) for k, (x, y, z, r) in JOINTS.items()}
-BODY = body('body', TRUNK, ARM, LEG, seg=20, shoulder=(4, 6), joints=JOINTS); fill('body', SKIN)
-pair(hand('hand.L', (.216, .011, .394 * UP), (.70, -.06, -.71), (.70, 0, .72), .078), SKIN)
+BODY = body('body', TRUNK, None, LEG, seg=20, shoulder=(4, 6), joints=JOINTS, heads=2.6)      # None: the kit's own arm through these joints
+HAND = hand('hand.L', BODY); HAND.mirror(); skin([BODY, 'hand.*'], SKIN, hand=HAND)
 
 # ---- clothes: a dress that repeats the body's loops above the waist and has its own pleated skirt, a sash, sleeves, shoes
 pair(shell(BODY, 'sleeve.L', lambda x, y, z: x > .066 and z > .500 and x < .122, .006), DRESS)

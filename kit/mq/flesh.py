@@ -59,7 +59,7 @@ def bust(p, at, r, out, rows, cols=(0, 6), sag=.22, splay=.12, upper=.5, rho=(1.
         new += [[at_[(i, j)], at_[(i, j + 1)], at_[(i + 1, j + 1)], at_[(i + 1, j)]] for i in range(nr) for j in range(nc)]
         if sg > 0: tip = min((V[v] for v in at_.values()), key=lambda q: q[1])
     p.f = [f for f in F0 if frozenset(f) not in gone] + new; used = sorted({i for f in p.f for i in f}); m = {a: i for i, a in enumerate(used)}; p.v, p.uv, p.f = A(V)[used], A(UV)[used], [[m[i] for i in f] for f in p.f]; _consistent(p)
-    p.grid = [[m.get(i) for i in row] for row in G]; p.arms = {m[i] for i in p.arms if i in m}; y0 = float(_depth(A([at]), V0, Ft)[0])
+    p.grid = [[m.get(i) for i in row] for row in G]; p.arms = {m[i] for i in p.arms if i in m}; k0 = getattr(p, 'kept', None) or {i: i for i in range(len(V0))}; p.ends = {k: [m[k0[i]] for i in r] for k, r in p.ends.items()}; p.kept = {i: i for i in range(len(p.v))}; y0 = float(_depth(A([at]), V0, Ft)[0])
     return mark(p, name, (at[0] * .92, y0 + .012, at[1] + .30 * r[1]), tip, max(r) * 1.12)
 
 def _hull(P):
