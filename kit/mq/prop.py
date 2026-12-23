@@ -134,7 +134,9 @@ def for_film(held, tmp, shoot):
     """Its two plates in the two strong colours that are furthest from everything else in the picture and from each other: a film can only be read by colours that are nowhere else on her. (hold(colors=('red', 'black')) keeps its own.)"""
     import bpy, os
     n, I = held; obs = [bpy.data.objects[q] for q in I['plate']]; J = dict(name=n, hand=I['hand'], plate=I['plate'])
-    if not I.get('colors'):
+    own = [k for k in I.get('colors') or [] if k in INKS or k == 'black']; own = own if len(set(own)) == 2 else []
+    if I.get('colors') and not own: print('NOTE', n, 'colours', I['colors'], 'cannot be told apart in a film (known: ' + ' '.join([*INKS, 'black']) + '): two strong ones are taken for the film')
+    if not own:
         for o in obs: o.hide_render = True
         p = tmp + '/ink.png'; shoot(p); im = bpy.data.images.load(p); a = A(im.pixels[:]).reshape(-1, 4)[::7, :3] * 255; bpy.data.images.remove(im); os.remove(p); hue = lambda c: (lambda q: q / max(np.linalg.norm(q), 40.) * min(1., np.linalg.norm(q) / 40.))(A([c[0] - .5 * c[1] - .5 * c[2], .866 * (c[1] - c[2])]))
         H_ = A([hue(c) for c in a[:: max(1, len(a) // 6000)]]); far = {k: float(np.percentile(np.linalg.norm(H_ - hue(c), axis=1), .4)) for k, c in INKS.items()}; x = max(((i, j) for i in INKS for j in INKS if i < j), key=lambda q: min(far[q[0]], far[q[1]]) + .35 * float(np.linalg.norm(hue(INKS[q[0]]) - hue(INKS[q[1]]))))
@@ -143,7 +145,7 @@ def for_film(held, tmp, shoot):
             if t: t.image = im; m.node_tree.nodes.active = t
             o.data.materials.clear(); o.data.materials.append(m); o.hide_render = False
         J.update(colors=list(x), rgb=[INKS[k] for k in x])
-    else: J.update(colors=list(I['colors']), rgb=[INKS.get(k, (30, 30, 36)) for k in I['colors']])
+    else: J.update(colors=own, rgb=[INKS.get(k, (30, 30, 36)) for k in own])
     print('PROP', n, 'is', ' and '.join(J['colors']), 'in the film'); return J
 
 # ------------------------------------------------------------ checked (anim_check.py)
