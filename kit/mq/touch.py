@@ -67,7 +67,7 @@ for (a, b), L in best.items():
         k = int(np.argmax(see)); found.append((n * see[k], n, see[k], f, a, b, AZ[k], C.mean(0).tolist(), len(L)))
 found.sort(key=lambda x: -x[0]); took = []; kind = lambda x: tuple(re.split(r'[_.\d]', g)[0] for g in x[4:6]); grips = [next((x for x in found if x[4] == 'held' and x[5] == 'arm.' + s), None) for s in sorted(GRIP)]; grips = [g for g in grips if g]
 for x in found:                                                          # at most two of a kind, none twice from the same moment and place, a grip in any case
-    if len(took) < CELLS - len(grips) and x[0] > .004 and x not in grips and sum(kind(y) == kind(x) for y in took) < 2 and all((x[4], x[5]) != (y[4], y[5]) and (abs(x[3] - y[3]) > 6 or math.dist(x[7], y[7]) > .08) for y in took): took.append(x)
+    if len(took) < CELLS - len(grips) and x[0] > .004 and x not in grips and sum(kind(y) == kind(x) for y in took) < 2 and all((x[4], x[5]) != (y[4], y[5]) and (abs(x[3] - y[3]) > 6 or math.dist(x[7], y[7]) > .08) for y in took + grips): took.append(x)
 took += grips; say = lambda g: g.replace('lock ', '').replace('arm.', 'arm ').replace('sleeve.', 'sleeve ').replace('body', 'her skin').replace('held', 'what she holds'); shots.mode('tex'); sc.render.film_transparent = False; sc.world = sc.world or bpy.data.worlds.new('w'); sc.world.color = (.62, .68, .72)
 for i, x in enumerate(took): sc.frame_set(x[3]); shots.camera([x[6], 10], 900, [*x[7], min(.36, max(.17, x[1] * 2.2))]); sc.render.filepath = f"{OUT}/{i:02d}_{x[3]} {say(x[4])}, {say(x[5])}.png"; bpy.ops.render.render(write_still=True)
 print('TOUCH', clip, '; '.join(f'{x[3]} {say(x[4])}, {say(x[5])}' for x in took)); sys.stdout.flush(); os._exit(0)
