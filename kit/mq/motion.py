@@ -123,7 +123,7 @@ def delta(arm, b):
     pb = arm.pose.bones[b]; return (pb.matrix.to_3x3() @ pb.bone.matrix_local.to_3x3().inverted()).to_quaternion()
 
 SWELL = .22
-FOLD = ((0, 0, 0), (20, .02, .02), (45, .08, .10), (90, .20, .26), (130, .08, .48), (180, 0, .6))      # a bent elbow or knee, by degrees: how much thicker across the fold, how far its point comes out (in joint radii)
+FOLD = ((0, 0, 0), (20, .02, .02), (45, .08, .10), (90, .20, .26), (130, .08, .36), (180, 0, .45))      # a bent elbow or knee, by degrees: how much thicker across the fold, how far its point comes out (in the skin's radii there)
 def fold(d): j = next(i for i in range(1, len(FOLD)) if d <= FOLD[i][0] + 1e-6); (a, *u), (b, *v) = FOLD[j - 1:j + 1]; return [x + (y - x) * (d - a) / (b - a) for x, y in zip(u, v)]
 def helpers(arm):
     """Drive rig.py's helper bones from the pose: a joint helper turns halfway between the upper and the lower limb, the
@@ -136,7 +136,7 @@ def helpers(arm):
                 if h[0] == 'S': k = 1 + SWELL * f; pb.scale = (k, k, k); continue      # and swells as the joint folds: keeps its volume
                 q = qb @ qa.inverted(); ax = Vector((q.x, q.y, q.z)); rl = pb.bone.matrix_local.to_quaternion(); out = rest_dir(arm, sd + up) - (qa.inverted() @ qb) @ rest_dir(arm, sd + lo)
                 if ax.length < 1e-4 or out.length < 1e-4: pb.scale = (1, 1, 1); pb.location = (0, 0, 0); continue
-                ax = rl.inverted() @ (qa.inverted() @ ax.normalized()); w = 1 - ax.y * ax.y; k, o = fold(math.degrees(bend))
+                ax = rl.inverted() @ (qa.inverted() @ ax.normalized()); w = 1 - ax.y * ax.y; k, o = fold(math.degrees(2 * math.acos(min(1, abs(q.w)))))
                 pb.scale = (1 + k * w * (1 - ax.x * ax.x), 1, 1 + k * w * (1 - ax.z * ax.z)); pb.location = rl.inverted() @ out.normalized() * (o * w * pb.bone.length)      # elbow and knee: across the fold, never along the hinge. Skin shared by two bones cuts the corner: the point of the joint comes out, the crook gives way
         t = sd + 'ForearmTwist'
         if t in arm.pose.bones:
