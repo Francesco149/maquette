@@ -39,7 +39,7 @@ def fit(F, S, Q, foc, px, kind, mid, n=120, deg=None, loose=False):
         O, t = turned(*P, foc, W, c, d, n); ys, xs = np.flatnonzero(t.any(1)), np.flatnonzero(t.any(0)); s = (slice(ys[0], ys[-1] + 1), slice(xs[0], xs[-1] + 1)); return headshot.features(O, 1.)[1:][(slice(None), *s)], nd.gaussian_filter(t, 1.)[s] * (O[s][..., 3] > 127), s
     G = headshot.features(small(S, n / S.shape[0]), 1.)[1:]; side = []
     for c in np.arange(.7, 2.5, .1): T, t, s = view(c, 90); side.append((float(headshot.misfit(T, t, G[(slice(None), *s)], 0)[0, 0]), c))      # her own side picture says how fast
-    top = np.flatnonzero((Q[..., 3] > 127).any(1))[0]; c0 = min(min(side)[1], 1.5)
+    top = np.flatnonzero((Q[..., 3] > 127).any(1))[0]; c0 = min(min(side)[1], 1.5); cut = top < 2 and (Q[top, :, 3] > 127).sum() > .03 * px      # the picture's upper edge goes through her head: its crown lies somewhere above
     def go(degs, sizes, falls):
         for k in sizes:
             G = headshot.features(small(Q, ppx / (px * k)), 1.)[1:]
@@ -49,7 +49,7 @@ def fit(F, S, Q, foc, px, kind, mid, n=120, deg=None, loose=False):
                     seen.add((d, k, c)); T, t, s = view(c, d)
                     if t.shape[0] > G.shape[1] or t.shape[1] > G.shape[2]: continue
                     M = headshot.misfit(T, t, G, 0); y = (np.arange(M.shape[0]) - s[0].start + n / 2) * px * k / ppx; x = (np.arange(M.shape[1]) - s[1].start + n / 2) * px * k / ppx
-                    M = M + 9 * (abs(y - top - (1 - foc[2]) * px * k) > .02 * px)[:, None]      # her head is at the top of the picture, whatever else is in it
+                    o = y - top - (1 - foc[2]) * px * k; M = M + 9 * ((o > .02 * px) | (o < (-.8 * (1 - foc[2]) if cut else -.02) * px))[:, None]      # her head is at the top of the picture, whatever else is in it
                     if None not in mid:              # a head's outline turns round its middle: where that lies is known from front and side
                         q = middle(Q, y[M.min(1).argmin()] - (1.02 - foc[2]) * px * k, y[M.min(1).argmin()]); M = M + (0 if q is None else ((q - x) / (px * k) - (mid[0] - foc[0]) * np.cos(np.radians(d)) - (mid[1] - foc[1]) * np.sin(np.radians(d))) ** 2 / (.35 * W) ** 2)
                     j, i = np.unravel_index(M.argmin(), M.shape); best.append((float(M[j, i]) + (5 if loose else 20) * (k - 1) ** 2 + .1 * (c / c0 - 1) ** 2, d, k, c, float(x[i]), float(y[j])))
