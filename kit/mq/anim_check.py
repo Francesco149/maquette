@@ -21,7 +21,7 @@ The checks:
   through   cloth does not pass through other cloth: no more of a sleeve sits inside the robe, sash or skirt than at rest (an early rig had half a bag in
             the hakama with every other check green), nor does the hanging hair
   hang      a wide sleeve has weight: its lowest corner does not stay above the wrist for more than a third of a second
-  inside    arm and hand vertices must not go deeper into the torso or head than at rest (the hulls clip.py measures)
+  inside    arm and hand vertices must not go deeper into the torso or head than at rest (the hulls clip.py measures), bare skin or clothes
   feet      a planted foot does not slide (> 1.5 mm a frame), sink or float; no foot below the ground
   floor     no cloth goes into the ground (6 mm): a hem in a crouch spreads or bunches
   pops      no bone turns much faster in one frame than its usual pace (20 deg; a leg 26 while its foot is off the ground), no sleeve's corner jerks; a loop's last
@@ -37,7 +37,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from bpy_extras.object_utils import world_to_camera_view
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
-from mq import shots, flicker, prop, fall
+from mq import shots, flicker, prop, fall, soft
 import mq.clip as C
 
 A = sys.argv[sys.argv.index('--') + 1:]; WS = os.path.abspath(A[0]); DRAW = [int(x) for x in A[A.index('--draw') + 1].split('/')] if '--draw' in A else None
@@ -270,15 +270,27 @@ def exposed(cov, raw=False):
     return out
 
 SHOES = [o for o in meshes if cls.get(o.name) == 'shoe']
+BARE = {}
+def bare():
+    """Her trunk's own skin where it is now (soft.trunk): (tree, which of its faces are clear of neck and armholes)."""
+    o = bpy.data.objects.get('body')
+    if o is None: return None
+    if 'F' not in BARE: BARE['F'], BARE['ok'] = soft.trunk(o)
+    k = (arm.animation_data.action.name if arm.animation_data and arm.animation_data.action else None, sc.frame_current)
+    if BARE.get('k') != k: BARE['k'] = k; BARE['t'] = BVHTree.FromPolygons(posed(o)[0].tolist(), BARE['F'])
+    return BARE['t'], BARE['ok']
+def in_skin(p, far=.06):
+    """How deep this point is under the skin of her trunk (0: outside, or too near an armhole to say)."""
+    T = bare(); h = T[0].find_nearest(Vector(p), far) if T else (None,); return max(0., -(Vector(p) - h[0]).dot(h[1])) if h[0] is not None and T[1][h[2]] else 0.
 TRUNKS = [o for o in meshes if cls.get(o.name) in ('cloth', 'band', 'skirt') and max(o.dimensions) >= .1]; LOOSE = [o for o in meshes if cls.get(o.name) == 'sleeve' and judged(o.name)]; THRU = {}
 def deep_in(rest=False):
     """{sleeve: (share of its surface inside the trunk's clothes, how deep, the points)}: a point is inside when the nearest cloth's outside looks away from it
-    and a level ray outward meets that cloth again. What already was inside at rest (the armhole) does not count."""
+    and a level ray outward meets that cloth again; or under her bare skin. What already was inside at rest (the armhole) does not count."""
     out = {}; T = {g.name: tree(g) for g in TRUNKS}; ctr = arm.matrix_world @ P['hips'].head
     for o in LOOSE:
         V = posed(o)[0]; k = np.arange(0, len(V), max(1, len(V) // 400)); bad = {}
         for i in k:
-            p = Vector(V[i]); best = 0.
+            p = Vector(V[i]); best = in_skin(p)
             for t in T.values():
                 h = t.find_nearest(p, .06)
                 if h[0] is None or (p - h[0]).dot(h[1]) >= 0: continue
@@ -434,7 +446,7 @@ def inside(base):
         V, _, _ = posed(bpy.data.objects[n]); pen = np.array([C.hull_pen(Vector(V[i]))[0] for i in idx]) - base[n]
         m = pen > .003
         for k in np.where(m)[0]:                                          # the hull only suspects: the point must lie behind a real surface too
-            d = [(Vector(V[idx[k]]) - r[0]).dot(r[1]) for r in (tree(g).find_nearest(Vector(V[idx[k]]), .06) for g in SOLID) if r[0] is not None]; pen[k] = -min(d, default=0.); m[k] = pen[k] > .004
+            d = [(Vector(V[idx[k]]) - r[0]).dot(r[1]) for r in (tree(g).find_nearest(Vector(V[idx[k]]), .06) for g in SOLID) if r[0] is not None]; pen[k] = max(-min(d, default=0.), in_skin(V[idx[k]])); m[k] = pen[k] > .004
         if m.sum() >= 3: out[n] = (V[idx[m]], float(pen[m].max()))
     return out
 
@@ -546,7 +558,7 @@ def framing(J):
 
 def draw():
     """This process's share of the frames: every Nth, three views each."""
-    stage()
+    stage(); shots.ink()
     for name, J in AJ.items():
         use(name); n = J['frames'] + (0 if J['loop'] else 1); os.makedirs(f'{OUT}/anim/{name}', exist_ok=True); sc.frame_set(2); high, wide = framing(J)
         for f in [f for f in range(1, n + 1) if f % DRAW[1] == DRAW[0]]:
@@ -692,7 +704,7 @@ def run():
             if k == 'floor': faults.append(('floor', f'{name}: {part} goes into the ground, frames {fr[0][0]}-{fr[-1][0]}, up to {max(p for _, p in fr) * 1000:.0f} mm', [x for x, _ in fr]))
             if k == 'sleeve': faults.append(('sleeve', f'{name}: the arm shows through {part}, frames {fr[0][0]}-{fr[-1][0]} ({len(fr)} frames), worst at {max(fr, key=lambda x: x[1])[0]}', [x for x, _ in fr]))
             if k == 'lining' and len(fr) > 2: faults.append(('lining', f'{name}: one looks through {part}: her clothes or the air show where its lining should, or its lining shows outside, frames {fr[0][0]}-{fr[-1][0]} ({len(fr)} frames), worst at {max(fr, key=lambda x: x[1])[0]}', [x for x, _ in fr]))
-            if k == 'through': faults.append(('through', f'{name}: {part} passes through the robe, sash or skirt, frames {fr[0][0]}-{fr[-1][0]} ({len(fr)} frames), worst at {max(fr, key=lambda x: x[1])[0]}: {max(x[1] for x in fr) * 100:.0f}% of it, up to {max(x[2] for x in fr) * 1000:.0f} mm deep', [x[0] for x in fr]))
+            if k == 'through': faults.append(('through', f'{name}: {part} passes through her, the robe, sash or skirt, frames {fr[0][0]}-{fr[-1][0]} ({len(fr)} frames), worst at {max(fr, key=lambda x: x[1])[0]}: {max(x[1] for x in fr) * 100:.0f}% of it, up to {max(x[2] for x in fr) * 1000:.0f} mm deep', [x[0] for x in fr]))
             if k == 'hang' and len(fr) > 10: faults.append(('hang', f'{name}: {part} does not hang, frames {fr[0][0]}-{fr[-1][0]} ({len(fr)} frames), up to {max(x[1] for x in fr):.0f} deg off straight down', [x[0] for x in fr]))
             if k == 'inside': faults.append(('inside', f'{name}: {part} goes into the body or head, frames {fr[0][0]}-{fr[-1][0]}, up to {max(p for _, p in fr) * 1000:.0f} mm', [x for x, _ in fr]))
             if k == 'stretch': faults.append(('stretch', f'{name}: {part} stretches {max(r for _, r in fr):.1f}x, frames {fr[0][0]}-{fr[-1][0]}', [x for x, _ in fr]))
