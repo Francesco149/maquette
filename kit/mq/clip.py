@@ -679,7 +679,7 @@ def bake(c, conf, springs=True, data=None):
         if data is not None:
             upd() if c.marks else None; data.append(dict(frame=i + 1, marks=prop.marks(NS, c, i), fix=info['fix'], contact={sd: bool(info['plant'][sd]) if sd in info.get('plant', {}) else bool(cl.get(sd) and cl[sd][1] >= .99) for sd in SIDES},
                              down=info.get('down'), ankle={sd: list(wpos(SIDES[sd][0] + 'LowerLeg', 'tail')) for sd in SIDES}, toe={sd: list(wpos(SIDES[sd][0] + 'Toes', 'tail')) for sd in SIDES},
-                             root=list(wpos('hips')), rot={pb.name: list(pb.rotation_quaternion) for pb in P if not pb.name.startswith(('hair', 'skirt', 'sleeve', 'tail_')) and not pb.name.endswith(soft.SUF)}))
+                             root=list(wpos('hips')), top=max((arm.matrix_world @ q).z for pb in P if pb.name in ('leftHand', 'rightHand') or pb.name.startswith('prop_') for q in (pb.head, pb.tail)), rot={pb.name: list(pb.rotation_quaternion) for pb in P if not pb.name.startswith(('hair', 'skirt', 'sleeve', 'tail_')) and not pb.name.endswith(soft.SUF)}))
     if lent: MS = [MS[i % c.frames if c.loop else 0] for i in range(-pre, 0)] + MS if MS else MS      # as long a run-up as in a full bake: the cloth remembers it
     if c.loop and springs and not lent:                                # the springs' last frames ease into the first: a seamless loop
         K = min(6, len(REC) // 3)

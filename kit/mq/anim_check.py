@@ -540,15 +540,19 @@ def stage():
         if o.type == 'MESH' and o.get('face_mode') == 'swap': o.hide_render = True
     ground()
 
+def framing(J):
+    """The middle's height and the width of a clip's whole-figure pictures, one for all its frames: a racket swung high in a leap stays in the picture."""
+    t = max(d.get('top', 0) for d in J['data']) + .07; w = max(1.4, t + .16); return (.5, 1.4) if t < 1.2 else (t - w / 2, w)
+
 def draw():
     """This process's share of the frames: every Nth, three views each."""
     stage()
     for name, J in AJ.items():
-        use(name); n = J['frames'] + (0 if J['loop'] else 1); os.makedirs(f'{OUT}/anim/{name}', exist_ok=True); sc.frame_set(2)
+        use(name); n = J['frames'] + (0 if J['loop'] else 1); os.makedirs(f'{OUT}/anim/{name}', exist_ok=True); sc.frame_set(2); high, wide = framing(J)
         for f in [f for f in range(1, n + 1) if f % DRAW[1] == DRAW[0]]:
             sc.frame_set(f); bpy.context.view_layer.update(); c = Vector(J['data'][f - 1]['root']); c = Vector((c.x, c.y, .5))
             near = [c.x, c.y, J['data'][f - 1]['root'][2] + (.68 - C.B['hips'].head_local.z if TALL else .11), .66]; at = lambda v: f'{OUT}/anim/{name}/{v}_{f:04d}.png'
-            shots.many({at(v): (a, [c.x, c.y, c.z, 1.4]) for v, a in VIEW3.items()} | {at(v): (a, near) for v, a in CLOSE.items() if v != 'e' or f in {round(1 + i * (n - 1) / 11) for i in range(12)}}, 520)      # close to: both sides in every frame (CLIP_close.mp4: what flickers is small), dead ahead for the sheet
+            shots.many({at(v): (a, [c.x, c.y, high, wide]) for v, a in VIEW3.items()} | {at(v): (a, near) for v, a in CLOSE.items() if v != 'e' or f in {round(1 + i * (n - 1) / 11) for i in range(12)}}, 520)      # close to: both sides in every frame (CLIP_close.mp4: what flickers is small), dead ahead for the sheet
 
 CLOTH = {}
 def drawn(p, d, part, skip=8):
@@ -634,7 +638,7 @@ def run():
         return LAST[fn]
     for name, J in AJ.items():
         if WANT and name not in WANT: continue
-        use(name); FL = flicker.Flicker(sys.modules['__main__']); n = J['frames'] + (0 if J['loop'] else 1); D = J['data']; os.makedirs(f'{OUT}/anim/{name}', exist_ok=True)
+        use(name); FL = flicker.Flicker(sys.modules['__main__']); FL.frame = framing(J); n = J['frames'] + (0 if J['loop'] else 1); D = J['data']; os.makedirs(f'{OUT}/anim/{name}', exist_ok=True)
         faults, notes = motion_checks(name, J); per = {}; worst = []; tips = []
         for f in range(1, n + 1):
             sc.frame_set(f); bpy.context.view_layer.update(); pts = []
