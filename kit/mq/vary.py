@@ -375,7 +375,7 @@ if not both:
     print(f"the two best together: L {word(best['L'])}, R {word(best['R'])}", flush=True); n = len(ROWS); work([{s: best[s] for s in 'LR' if best[s]}], not draft); both = ROWS[-1] if len(ROWS) > n else None
     if both: both['final'] = True
 total = lambda s: (both or rank[s][0])['m'][s]['score']
-json.dump(dict(best=best, score=dict(now={s: r0['m'][s]['score'] for s in 'LR'}, best={s: total(s) for s in 'LR'}), rows=[dict(plan=r['plan'], cloth=r['cloth'], secs=r['secs'], dir=r['dir'], m=r['m'], faults=[f[:3] for f in r['faults']]) for r in ROWS]), open(TAB, 'w'), indent=1, default=float)
+json.dump(dict(best=best, score=dict(draft=draft, now={s: r0['m'][s]['score'] for s in 'LR'}, best={s: total(s) for s in 'LR'}), rows=[dict(plan=r['plan'], cloth=r['cloth'], secs=r['secs'], dir=r['dir'], m=r['m'], faults=[f[:3] for f in r['faults']]) for r in ROWS]), open(TAB, 'w'), indent=1, default=float)
 for s in SHOW:
     print(f"\n{SIDE[s]} (lower is better; place and bare in thousandths of her height, outline of arm and sleeve, and of the hand alone, in % other than the film's; points: its middle, seen from the wrist)\n  score  place outline  hand points  bare twist  candidate")
     for r in rank[s][:12]: m = r['m'][s]; z = lambda k, f: format(m[k], f) if FILM and np.isfinite(m.get(k, np.nan)) else '-'; print(f"  {m['score']:5.1f}  {z('off', '4.0f'):>5} {z('shape', '5.0f'):>7} {z('hand', '4.0f'):>5} {z('way', '4.0f'):>6} {z('bare', '+4.0f'):>5} {m['twist']:5.0f}  {word(r['plan'].get(s, []))}" + (': ' + '; '.join(m['why']) if m['why'] else ''))

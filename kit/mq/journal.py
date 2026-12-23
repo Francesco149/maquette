@@ -125,10 +125,10 @@ def budget(R):
     c = C[0]; real = lambda a, b: is_(a) == what and names(a, b) == C and (b.get('score') if what == 'vary' else c in b.get('red', {})); Q = [(a, b) for a, b in done if real(a, b)]
     if len(Q) < 3 or Q[-1][0] is not s: return ''
     if what == 'vary':
-        V = [b['score'] for _, b in Q]; was, now = (sum(v['best'].values()) for v in V[-2:]); out = f"BUDGET (ANIM.md: two): round {len(Q)} of vary for {c}, {mins(Q)}. The best pair: " + ' -> '.join(f"{sum(v['best'].values()):.0f}" for v in V[-4:]) + '. '
-        k = min(range(len(V)), key=lambda i: sum(V[i]['best'].values())); low = sum(V[k]['best'].values())
-        if low < .9 * now: return out + f"Round {k + 1} had it better ({low:.0f}): it has got worse since. Its clip and candidates: ./mq.sh journal restore {Q[k][0]['id']} DIR. Take that one, bake it once, and stop."
-        return out + ('Less than a tenth gained: take the best (--take best, if the sheet agrees), bake it once, and write what is left into NOTES.md.' if now > .9 * was else 'If the sheet reads like the film, take it and stop; else name the ONE thing still wrong and try only that.')
+        V = [(i + 1, a['id'], sum(b['score']['best'].values())) for i, (a, b) in enumerate(Q) if b['score'].get('draft') == Q[-1][1]['score'].get('draft')]; now = V[-1][2]; n, i, low = min(V, key=lambda v: v[2])      # drafts and cloth are measured by different scales
+        out = f"BUDGET (ANIM.md: two): round {len(Q)} of vary for {c}, {mins(Q)}. The best pair: " + ' -> '.join(f'{v[2]:.0f}' for v in V[-4:]) + '. '
+        if low < .9 * now: return out + f'Round {n} had it better ({low:.0f}): it has got worse since. Its clip and candidates: ./mq.sh journal restore {i} DIR. Take that one, bake it once, and stop.'
+        return out + ('Less than a tenth gained: take the best (--take best, if the sheet agrees), bake it once, and write what is left into NOTES.md.' if len(V) > 1 and now >= .9 * V[-2][2] else 'If the sheet reads like the film, take it and stop; else name the ONE thing still wrong and try only that.')
     L, M = Q[-1][1]['red'][c], Q[-2][1]['red'][c]; k = next((i for i, (_, b) in enumerate(reversed(Q)) if b['red'][c] != L), len(Q)); out = f"BUDGET (ANIM.md: two): bake {len(Q)} of {c} with cloth, {mins(Q)}. "
     if not L: return out + 'Every check passes: watch it once and stop.'
     gone = [x for x in M if x not in L]; new = [x for x in L if x not in M]; out += (f'Green since the last: {few(gone)}. ' if gone else '') + (f'NEW red: {few(new)}. ' if new else '') + f'Still red: {few([x for x in L if x not in new] or L)}' + (f', the same for {k} bakes: that cure does not work. Look at the frame it names: a fault nobody can see goes into NOTES.md, else try another cause' if k > 2 else ': mend that ONE thing on a --draft') + '. Then stop.'
