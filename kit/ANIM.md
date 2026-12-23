@@ -12,12 +12,12 @@ Best start is a **film of her**, read back onto her bones; then a library clip, 
 ./mq.sh vary wave                     # 2. what is usually wrong, measured against the film and tried: one sheet, a table, the best of each side together. 10 minutes, in the background
 ./mq.sh vary wave --take best         #    or --take L=soft+crook_a*1.6 R=path, whatever the SHEET says
 ./mq.sh anim wave                     # 3. once in full, with every check and picture
-./mq.sh watch wave                    # 4. once all through; then done
+./mq.sh look out/look_touch_wave_*.jpg out/look_close_wave_*.jpg; ./mq.sh watch wave      # 4. cell by cell, then once all through; done
 ```
 **1. Look at the beats** (each pose she rests in, the fastest moment on the way, each landing) and write one line for each into `NOTES.md`: shape of each hand, which way the palm faces, what it touches, face; film against clip. The film can be wrong (six fingers, a melting hand): then do what it means.
 Set right by hand only what `vary` cannot know, a line each: the **shape** of a hand `moves.shape(c, 15, 70, 'R', 'fist')` (fist point v pinch thumbup flat open unfurl cup soft; holding: grip penhold pinch_ball palm_ball), the palm `moves.facing(c, 'R', [(15, (0, 1, 0)), (70, (0, 1, 0))])` (the back of the hand looks back, so the palm to the viewer), a **touch** (the line `eye` prints), the face `c.key(f, {'face.laugh': .8})` on top of the film's. Body, head, feet, timing are the film's: do not re-key them.
 
-**2. Candidates, not tries.** Never bake one idea after the other: an idea about an arm, hand or cuff is a function in `vary/CLIP.py`, and eight are baked side by side: as drafts, the best three of each side with cloth. The first call writes that file for you from what the clip shows; read the sheet, add what you see is missing, call it again (what is baked already is not baked twice).
+**2. Candidates, not tries.** Never bake one idea after the other: an idea about an arm, hand or cuff is a function in `vary/CLIP.py`, and eight are baked side by side: as drafts, the best three of each side with cloth. The first call writes that file from what the clip shows; read the sheet, add what is missing, call it again (nothing is baked twice).
 ```python
 def soft(c, s, k=1.):                                   # s: 'L' or 'R', it is called for both; k: how much, so that it can be made stronger and weaker by itself; only='L': one side
     moves.offset(c, s, [(20, dict(elbow=9 * k)), (30, dict(elbow=9 * k)), (40, dict(elbow=0))])
@@ -46,6 +46,7 @@ Every call re-reads your whole context: one look per question, one sheet per loo
 | `./mq.sh hand CLIP FILM L [arm] [FRAMES]` | one hand followed through the clip under the film's, and on its own from four sides; in words where wrist or fingers go too far, how far it is from the film. FRAMES: `12`, `20,24,28` or `20-60` |
 | `./mq.sh beside CLIP FILM [body \| face \| handL \| handR] [FRAMES]` | the film above, your clip below, through the film's cameras, large |
 | `./mq.sh eye CLIP FRAME [handL \| handR \| face \| a bone]` | that part at that moment from six sides, and the facts: palm, fingers, what each fingertip touches, and the line that would bring it there. `eye CLIP all`: what each hand touches through the whole clip |
+| `./mq.sh touch CLIP` | the places where two parts cross, worst moment, best side, large: `out/look_touch_CLIP_1.jpg`, `_2` (a full bake makes them, and `look_close_CLIP_*`). **Whole-body sheets show poses, not faults**: say of each cell what is cut, swallowed, torn, not gripped, or fine |
 | `./mq.sh watch CLIP [close] [START END]` | the clip as one picture: 12 frames over it, or every frame from START to END seconds (at most 12); `close`: sleeves and hair from both sides |
 | `./mq.sh lab [FILE]` | many poses in one picture, before anything is keyed: `BASE = ('walk', 12)`, `TRY = {'name': {'armL.out': 40, ...}, ...}`, optional `FOCUS = [x, y, z, width]`, `VIEWS` |
 | `./mq.sh study [CLIP ...]`, `hands`, `look FILE...` | the library, or a clip of it as one picture; her hand in every shape and with what she holds; pictures at a size you can read |
