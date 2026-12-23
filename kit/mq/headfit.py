@@ -248,10 +248,11 @@ def shapes(f):
     if I.shape[2] < 4: return None, []
     n, _, st, _ = cv2.connectedComponentsWithStats((I[..., 3] > 127).astype('u1')); a = I[..., 3:] / 255; return (I[..., :3] * a + 150 * (1 - a)).astype('u1'), sorted([st[i, :4].tolist() for i in range(1, n) if st[i, 4] > .2 * st[1:, 4].max()])
 
-def bald(ws, H, turns=None):
+def bald(ws, H, turns=None, drawn=False):
     """ref/look_bald.png, front, (three quarters,) side: the one drawing in which no hair covers cheek and jaw, held against the model without its hair. Its size is found in its front view.
     turns: how far each figure is turned, when they are the frames of one film (task.json "bald", from refs turn): one head by nature, so they count as much as a three-quarter drawing."""
-    f = ws + '/ref/look_bald.png'
+    f = ws + '/ref/look_bald.png'; g = ws + '/out/drawn/turn.json'
+    if not drawn and os.path.exists(g): f = ws + '/out/drawn/bald_turn.png'; turns = json.load(open(g))['turns']      # ./mq.sh film-head
     if not os.path.exists(f): return []
     I, S = shapes(f); out = []; B = H.bare()
     Y = turns if turns and len(turns) == len(S) else {2: (0, 90), 3: (0, 40, 90)}.get(len(S))
@@ -261,7 +262,7 @@ def bald(ws, H, turns=None):
     for k in (.8, .9, 1., 1.1, 1.25):
         px = k * h / (1.05 * (1 - H.chin)); v = dict(px=px, az=0, el=0); q = find(B, I, v, (x + w / 2, y + h * .62), [0], 0)
         if q is None: continue
-        z = H.res / (H.W * px); J, q = close(cv2.resize(I, None, fx=z, fy=z, interpolation=cv2.INTER_AREA), q * [1, 1, 1, z, z, z], H.W); q, g, l = pose(B, B.P, np.r_[0, 0, 0, q[3:]], labf(J), np.array([2, 4, 2, .2, .5, .5]))
+        z = H.res / (H.W * px); J, q = close(cv2.resize(I, None, fx=z, fy=z, interpolation=cv2.INTER_AREA), q * [1, 1, 1, z, z, z], H.W); q, g, l = pose(B, B.P, np.r_[0, 0, 0, q[3:]], labf(J), np.array([2, 1, 2, .2, .5, .5]))
         if best is None or g - 6 * l > best[0]: best = (g - 6 * l, q[3] / z, g, l)
     if best is None or best[2] < .4: return []
     px = best[1]; z = H.res / (H.W * px); I = cv2.resize(I, None, fx=z, fy=z, interpolation=cv2.INTER_AREA)
@@ -269,8 +270,8 @@ def bald(ws, H, turns=None):
         n = 'front' if yaw < 8 else 'side' if yaw > 80 else f'q{yaw:.0f}' if film else 'q'; q_ = n[0] == 'q'; wt = {'f': .4, 's': .5 if film else .15}.get(n[0], (2.5 if film else 1.) / max(mids, 1))
         v = dict(px=px * z, az=yaw, el=0); q = find(B, I, v, ((x + w / 2) * z, (y + h * .62) * z), [yaw + d for d in ((-10, 0, 10) if q_ and not film else (0,))], 0)
         if q is None: continue
-        J, q = close(I, q, H.W); F = labf(J); far = np.array([6 if film else 15, 4, 4, .04, .5, .5] if q_ else [3, 4, 4, .04, .5, .5]); q1, g, l = pose(B, B.P, np.r_[q[0], 0, 0, q[3:]], F, far)
-        if g > .4 and max(abs(q1[1:3])) < 10: out.append(dict(name='bald_' + n, src='drawing bald', F=F, I=J, q=q1, q0=np.r_[q1[0], 0, 0, px * z, q1[4:]], far=far, weight=wt, good=g, off=l, bare=True))
+        at = q; J, q = close(I, q, H.W); at = at[4:] - q[4:]; F = labf(J); far = np.array([6 if film else 15, 4, 4, .04, .5, .5] if q_ else [3, 1, 2, .04, .5, .5]); q1, g, l = pose(B, B.P, np.r_[q[0], 0, 0, q[3:]], F, far)
+        if g > .4 and max(abs(q1[1:3])) < 10: out.append(dict(name='bald_' + n, src='film' if film and q_ else 'drawing bald', F=F, I=J, q=q1, q0=np.r_[q1[0], 0, 0, px * z, q1[4:]], far=far, weight=wt, good=g, off=l, bare=True, whole=np.r_[q1[:3], q1[3] / z, (q1[4:] + at) / z]))
     return out
 
 def wider(H, v):
@@ -327,7 +328,8 @@ def main():
     say = {}; zero = np.zeros(NC); copy = lambda G: [dict(v) for v in G]
     for v in D: say[v['name']] = at_places(solve(H, copy([v]), zero))
     if len(films) > 2: say[f'film ({len(films)} frames)'] = at_places(solve(H, copy(films), zero, rounds=8))
-    c = solve(H, V, zero); X0, bad0 = form(H, ws, zero); share, new = next((t, b) for t in (1., .8, .6, .4, .2, 0.) for b in [form(H, ws, t * c)[1] - bad0] if not b or not t); why = form(H, ws, c)[1] - bad0; c = share * c; [v.update(q=pose(G, G.bent(c), v['q'], v['F'], v['far'] * .3, film=v['src'] == 'film')[0]) for v in V for G in [H.bare() if v.get('bare') else H]]; X1, bad1 = form(H, ws, c); say['together'] = at_places(c); before = [left(H, zero, dict(v, q=pose(*(lambda G: (G, G.P))(H.bare() if v.get('bare') else H), v['q'], v['F'], v['far'] * .3, film=v['src'] == 'film')[0])) for v in V]; after = [left(H, c, v) for v in V]
+    c = solve(H, V, zero); much = max(map(abs, at_places(c).values())) > .1 if any(v['src'] == 'film' for v in V) else np.abs(c).max() > .04      # a film of a head that is right still wants a cheek .09 nearer
+    X0, bad0 = form(H, ws, zero); share, new = next((t, b) for t in np.arange(20, -1, -1) / 20 for b in [form(H, ws, t * c)[1] - bad0] if not b or not t); why = form(H, ws, c)[1] - bad0; c = share * c; [v.update(q=pose(G, G.bent(c), v['q'], v['F'], v['far'] * .3, film=v['src'] == 'film')[0]) for v in V for G in [H.bare() if v.get('bare') else H]]; X1, bad1 = form(H, ws, c); say['together'] = at_places(c); before = [left(H, zero, dict(v, q=pose(*(lambda G: (G, G.P))(H.bare() if v.get('bare') else H), v['q'], v['F'], v['far'] * .3, film=v['src'] == 'film')[0])) for v in V]; after = [left(H, c, v) for v in V]
     for v in front: W_ = wider(H, v); print('without hair, from the front, her face is drawn wider (+) than yours by, each side: ' + ', '.join(f'{x:+.2f} at height {h}' for h, x in W_.items()) + ('   <- outline= of Face: what the hair hides was guessed too narrow or too wide' if max(map(abs, W_.values()), default=0) > .06 else ''))
     print('how much deeper (+) or nearer (-) each picture wants the places of her face, in half face widths:'); print(' ' * 22 + ''.join(f'{n:>8}' for n in PLACES))
     for n, d in say.items(): print(f'  {n:20}' + ''.join(f'{x:+8.2f}' for x in d.values()))
@@ -340,5 +342,5 @@ def main():
     size = lambda b: max((abs(x) for x, _ in b.values()), default=0); o = sorted(range(len(V)), key=lambda i: -size(before[i])); print('off by, in half face widths, before -> after:')
     for i in o[:10]: print(f"  {V[i]['name']:22} {V[i]['q'][0]:4.0f} deg  " + ', '.join(f'{n} {x:+.2f} -> {after[i].get(n, (0, 0))[0]:+.2f}' for n, (x, _) in before[i].items()))
     C = c.reshape(len(HN), len(AN)); rows_ = [(round(float(h), 2), *[round(float(x), 3) for x in r]) for h, r in zip(HN, C)]; json.dump(dict(say=say, reform=rows_, pictures=[dict(name=v['name'], pose=np.round(v['q'], 2).tolist(), good=v['good'], before=before[i], after=after[i]) for i, v in enumerate(V)]), open(ws + '/out/head.json', 'w'), indent=1, default=float); sheet(H, [V[i] for i in o], c, ws + '/out/look_head.jpg')
-    print('out/look_head.jpg'); print(f'FACE.reform({rows_})\n  right behind FACE = Face(...). If hair stands already: the last line of the last part file, so that all goes along; lines painted at places in the room stay behind, look for them' if np.abs(c).max() > .04 else 'nothing to reform')
+    print('out/look_head.jpg'); print(f'FACE.reform({rows_})\n  right behind FACE = Face(...). If hair stands already: the last line of the last part file, so that all goes along; lines painted at places in the room stay behind, look for them' if much else 'nothing to reform')
 if __name__ == '__main__': main()

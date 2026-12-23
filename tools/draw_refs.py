@@ -50,6 +50,7 @@ STY = LOOK.replace('Transparent background if you can, else one flat colour that
 for k, w in (('front', 'exact FRONT view'), ('side', 'exact 90 degree side profile, her LEFT side, nose to the LEFT edge of the picture'), ('back', 'exact BACK view')): P[k] = (VIEW + w + ', orthographic, level, hands empty. ' + AGAIN + a.note + ' ' + STY, '2:3', f'the bent {k} view, the drawing')
 for k, w in (('front', 'the head from exactly in FRONT'), ('side', 'the head in exact side profile, nose to the LEFT edge'), ('q', 'the head ' + TURN)): P['head_' + k] = (HEAD + w + '. ' + AGAIN + EYES + a.note + ' ' + STY, '1:1', f"in_{k}.png of refs crop, {'the drawing' if k == 'front' else 'the finished head_front'}")
 
+def kit(): sys.path.insert(1, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'kit', 'mq')); import headfilm; return headfilm
 def call(kind, pics, out, tag):
     T = os.environ.get('MQ_IMAGE') or sys.exit('MQ_IMAGE is not set (config.env, docs/models.md). Without it: draw_refs.py prompts ' + kind + ', and draw with any image tool you have')
     prompt, aspect, _ = P[kind]; f = f'{out}/{tag}.png'; cmd = []
@@ -79,12 +80,9 @@ elif a.cmd == 'draw' and a.a[0] == 'heads' and len(a.a) == 6:
 elif a.cmd == 'bend' and len(a.a) >= 5: import layout; layout.bend(a.a[:3], ' '.join(a.a[4:]), a.a[3])
 elif a.cmd == 'crop' and len(a.a) == 4: import layout; layout.crops(dict(zip(('front', 'side', 'q'), a.a)), float(a.heads), a.a[3])
 elif a.cmd == 'compare' and len(a.a) >= 3: import proportions; proportions.compare(*a.a[:2], ' '.join(a.a[3:]), a.a[2])
-elif a.cmd == 'onehead' and a.turn: import headfilm; sys.exit(headfilm.against(a.turn, a.a))
+elif a.cmd == 'onehead' and a.turn: sys.exit(kit().against(a.turn, a.a, alpha))
 elif a.cmd == 'onehead': import onehead; sys.exit(onehead.main(' '.join(a.a)))
-elif a.cmd == 'turn' and len(a.a) >= 6:
-    import headfilm
-    def shoot(pic, text, f): r = subprocess.run([w.replace('{image}', pic).replace('{last}', pic).replace('{prompt}', text).replace('{out}', f) for w in shlex.split(os.environ['MQ_VIDEO'])]); r.returncode and sys.exit('no film')
-    headfilm.main(a.a[0], a.a[1], a.a[2:], a.kind, a.film, a.note, a.bg, shoot if os.environ.get('MQ_VIDEO') else None)
+elif a.cmd == 'turn' and len(a.a) >= 6: headfilm = kit(); headfilm.turn(alpha(a.a[0], a.bg), headfilm.marks(a.a[2:]), a.a[1], a.kind, a.film, a.note)
 elif a.cmd == 'cut':
     p, out, *names = a.a; os.makedirs(out, exist_ok=True); I = clean(alpha(p, a.bg), a.bg); col, al = I[..., :3], I[..., 3] / 255; m = nd.binary_opening(al > .5, iterations=2); l, n = nd.label(nd.binary_dilation(m, iterations=6))
     size = nd.sum(m, l, range(1, n + 1)); keep = sorted(np.argsort(size)[::-1][:len(names)] + 1, key=lambda k: np.where((l == k).any(0))[0][0])

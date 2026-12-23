@@ -1,9 +1,14 @@
-"""One head from every angle before any modelling (refs turn, refs onehead --film). Heads drawn one by one never agree on how deep a cheek lies; a film that begins with the front drawing and in which the head only turns is one head by nature.
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy", "pillow", "scipy", "opencv-python-headless"]
+# ///
+"""One head from every angle, before any modelling: ./maquette refs turn, refs onehead --turn; for a task without it ./mq.sh film-head.   headfilm.py WORKSPACE [FILM]
+ Heads drawn one by one never agree on how deep a cheek lies; a film that begins with the front drawing and in which the head only turns is one head by nature.
 The front drawing is laid on a face of the kit's average depth, and the kit's own reader of turned heads (kit/mq/headfit.py) says how much deeper or nearer a film, or a turned drawing, has eye, cheek, mouth and jaw: the same numbers ./mq.sh head gives for a finished model.
 Best without hair, which hides cheek and jaw."""
-import json, os, sys
+import json, os, shlex, subprocess, sys
 os.environ.setdefault('OMP_NUM_THREADS', '1'); os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')
-K = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'kit'); sys.path[1:1] = [K, K + '/mq']
+K = os.path.dirname(os.path.abspath(__file__)); sys.path[1:1] = [os.path.dirname(K), K]
 import cv2, numpy as np
 from scipy import ndimage as nd
 import headfit as hf
@@ -35,7 +40,9 @@ class Flat(hf.Head):
         s.eye = odd & np.any([(abs(s.a - p[0]) < .42) & (abs(s.P[:, 2] - p[1]) < .30) for p in s.pupils.values()], 0); s.fly = ~s.eye & odd & (s.h > 1.1); s.acts = s.fly | (abs(s.a) < .6) & (s.h < .66) & (s.h > .22); s.B = s.fade(s.P).astype('f4'); s.iris = {}; s.naked = 1
         for t, p in s.pupils.items():
             i = np.flatnonzero(s.eye & (np.hypot(s.a - p[0], s.P[:, 2] - p[1]) < .16)); q, c = np.unique(np.round(s.L[i] / 9), axis=0, return_counts=True); q = q[c > .06 * c.sum()] * 9; q = q[(np.linalg.norm(q - skin, axis=1) > 24) & (q[:, 0] > 22) & (np.hypot(q[:, 1], q[:, 2]) > 14)]
-            if len(q): s.iris[t] = (int(np.linalg.norm(s.P - [p[0], s.F.y(p[0], p[1]), p[1]], axis=1).argmin()), q, len(i) / (1.6 * res) ** 2)
+            if not len(q): continue
+            i = np.flatnonzero(s.eye & (np.hypot(s.a - p[0], s.P[:, 2] - p[1]) < .3)); c = np.hypot(s.L[i, 1], s.L[i, 2]); u = np.hypot(q[:, 1], q[:, 2]); i = i[(s.L[i, 1:] @ q[:, 1:].T > .965 * c[:, None] * u).any(1) & (c > .5 * u.max()) & (s.L[i, 0] > 22)]      # as headfit.irises finds it in a picture: its middle is seldom the pupil
+            if len(i): m = s.P[i].mean(0); s.iris[t] = (int(np.linalg.norm(s.P - [m[0], s.F.y(m[0], m[2]), m[2]], axis=1).argmin()), q, len(i) / (1.6 * res) ** 2)
     def bare(s): return s
 
 def frames(film):
@@ -74,8 +81,8 @@ def turned(H, film, q0):
 KEYS = {'green': (0, 200, 60), 'magenta': (230, 0, 200), 'blue': (30, 60, 230)}
 def start(I, M, out, size=(832, 640)):
     """The front head (RGBA, its background gone) on a flat colour she has not got, small enough to turn in the frame: (the colour's name, her marks there)."""
-    a = I[..., 3] > 127; l, n = nd.label(a); k = l[int(M['nose'][1] + 4), int(M['nose'][0])]; m = l == k; y, x = np.where(m); s = min(.78 * size[1] / np.ptp(y), .7 * size[0] / np.ptp(x)); C = np.unique((I[m][::7, :3] // 24).astype(int), axis=0) * 24. + 12; lab = lambda c: hf.labf(np.uint8([[c[::-1]]]))[0, 0]
-    L = np.array([lab(c) for c in C.astype('u1')]); name = max(KEYS, key=lambda n: np.linalg.norm(L - lab(KEYS[n]), axis=1).min()); e = (M['right'][0] + M['left'][0]) / 2; T = np.array([[s, 0, size[0] / 2 - s * e], [0, s, size[1] / 2 - s * (y[0] + y[-1]) / 2]])
+    a = I[..., 3] > 127; l, n = nd.label(a); k = l[int(M['nose'][1] + 4), int(M['nose'][0])]; m = l == k; y, x = np.where(m); s = min(.78 * size[1] / np.ptp(y), .7 * size[0] / np.ptp(x)); C = np.unique((I[m][::7, :3] // 24).astype(int), axis=0) * 24. + 12
+    name = max(KEYS, key=lambda n: np.linalg.norm(C - KEYS[n], axis=1).min()); e = (M['right'][0] + M['left'][0]) / 2; T = np.array([[s, 0, size[0] / 2 - s * e], [0, s, size[1] / 2 - s * (y[0] + y[-1]) / 2]])
     A = np.dstack([I[..., :3] * (m[..., None] * (I[..., 3:] / 255.)), m * I[..., 3] / 255.]).astype('f4'); A = cv2.warpAffine(cv2.GaussianBlur(A, (0, 0), max(.01, .42 / s)) if s < 1 else A, T, size, flags=cv2.INTER_CUBIC).clip(0, 255); al = A[..., 3:].clip(0, 1); O = A[..., :3] + np.array(KEYS[name]) * (1 - al); cv2.imwrite(out, O[..., ::-1].clip(0, 255).astype('u1')); return name, {k: T[:, :2] @ p + T[:, 2] for k, p in M.items()}
 SAY = ('A turntable video of the head of one finished anime game character model: flat cel-shaded colours without shading or shadows, clean thin lines, plain flat {bg} background, the camera is locked and never moves or zooms. The head is a rigid sculpture on a stand that rotates very slowly and evenly about its upright axis. '
        'Nothing on it moves by itself: eyes wide open and always looking straight ahead where the nose points, brows, mouth and expression frozen, hair and ears stiff as if carved. It is the same solid head from every angle, with one nose. '
@@ -88,15 +95,17 @@ def drawn(H, I, px, yaw, name, c=None):
     J, q = hf.close(J, q, 1.); F = hf.labf(J); far = np.array([15, 4, 4, .05, .5, .5] if 10 < yaw < 80 else [1, 2, 2, .05, .5, .5]); P = H.P if c is None else H.bent(c); q, g, l = hf.pose(H, P, np.r_[q[0], 0, 0, q[3:]], F, far); return dict(name=name, at=name, src='drawing', F=F, I=J, q=q, q0=np.r_[q[0], 0, 0, H.res, q[4:]], far=far, weight=1., good=g, off=l)
 
 WANT = (0, 20, 40, 60, 90)
-def stills(A, B, G, bg):
+def stills(A, B, G):
     """Of a film read from both ends the frames at WANT degrees, cut out: [(turn, RGBA)]. At its middle she stands in profile: the frames between that hardly change."""
-    from cutout import alpha, clean
     V = A + B; t = np.array([abs(v['q'][0]) for v in V]); a, b = max(v['at'] for v in A), min(v['at'] for v in B); small = [cv2.resize(g, None, fx=.25, fy=.25, interpolation=cv2.INTER_AREA).astype(int) for g in G[a:b + 1]]; still = a + 1 + int(np.argmin([abs(small[i + 1] - small[i - 1]).mean() for i in range(1, len(small) - 1)])) if b - a > 2 else (a + b) // 2; out = []
     for w in WANT:
         i = int(abs(t - w).argmin()); n, y = (still, 90) if w == 90 else (V[i]['at'], t[i])
         if w not in (0, 90) and (abs(y - w) > 9 or any(abs(y - z) < 9 for z, _ in out)): continue
-        f = f'{os.environ.get("TMPDIR", "/tmp")}/turn_{os.getpid()}.png'; cv2.imwrite(f, G[n]); out.append((0 if w == 0 else round(float(y)), clean(alpha(f, bg), bg).round().clip(0, 255).astype('u1'))); os.remove(f)
+        out.append((0 if w == 0 else round(float(y)), key(G[n])))
     return out
+def key(I):
+    """A film's frame (BGR) without its flat background, whose colour a film shifts a little: RGBA."""
+    c = np.median(np.r_[I[:12].reshape(-1, 3), I[-12:].reshape(-1, 3)], 0); a = np.clip((np.linalg.norm(I - c, axis=-1) - 30) / 110, 0, 1); a = np.where(nd.binary_dilation(a < .1, iterations=3), a, 1.); l, n = nd.label(a > .5); a = a * nd.binary_dilation(l == 1 + np.argmax(nd.sum(a > .5, l, range(1, n + 1))), iterations=2); k = np.clip(a, .15, 1)[..., None]; O = np.clip((I - c * (1 - k)) / k, 0, 255)[..., ::-1]; return np.dstack([O, a * 255]).round().astype('u1')
 
 def pose0(H, M): e = (M['right'] + M['left']) / 2; q = np.array([0, 0, 0, H.px, 0, 0.]); q[4:] = e - hf.project(np.array([[0, H.F.y(0, H.H), H.H]]), H.at, q)[0][0]; return q
 def say(c): return ' '.join(f'{n} {x:+.2f}' for n, x in hf.at_places(c).items())
@@ -106,34 +115,38 @@ def look(H, V, c, path, n=300):
     for v in V: a = cv2.resize(v['I'], (n, n), interpolation=cv2.INTER_AREA); k = len(v['I']); I, _ = hf.draw(H, H.bent(v.get('c', c)), v['q'], (k, k)); b = cv2.resize(np.where((I >= 0)[..., None], H.C[I][..., ::-1], 150).astype('u1'), (n, n)); cv2.putText(a, f"{v['name']}  {abs(v['q'][0]):.0f}", (8, 22), 0, .6, (0, 0, 220), 2, cv2.LINE_AA); C.append(np.vstack([a, b]))
     cv2.imwrite(path, np.hstack(C), [cv2.IMWRITE_JPEG_QUALITY, 90])
 
-def main(head, out, words, kind='chibi', film=None, note='', bg='', shoot=None):
-    """refs turn: from the bald front head to a film to one head in five views."""
-    from cutout import alpha
-    from PIL import Image
-    os.makedirs(out, exist_ok=True); M = marks(words); name, M1 = start(alpha(head, bg), M, out + '/turn_start.png'); f = out + '/turn.mp4'; text = SAY.format(bg=name) + (' ' + note if note else '')
-    if film: import shutil; os.path.abspath(film) == os.path.abspath(f) or shutil.copy(film, f)
-    elif not (os.path.exists(f) and os.path.getmtime(f) > os.path.getmtime(head)):
-        if not shoot: sys.exit(f'MQ_VIDEO is not set (config.env, docs/models.md). Make the film yourself: first and last frame {out}/turn_start.png, 5 seconds, then again with --film FILE. The text:\n  {text}')
-        shoot(out + '/turn_start.png', text, f)
-    return measure(out, M1, kind, name)
+def turn(I, M, out, kind='chibi', film=None, note=''):
+    """From the bald front head (RGBA) and its marks to a film, and to one head in five views."""
+    os.makedirs(out, exist_ok=True); name, M = start(I, M, out + '/turn_start.png'); f = out + '/turn.mp4'; text = SAY.format(bg=name) + (' ' + note if note else ''); T = os.environ.get('MQ_VIDEO'); p = out + '/turn_start.png'
+    if film: open(f + '.part', 'wb').write(open(film, 'rb').read()); os.replace(f + '.part', f)
+    elif not T: sys.exit(f'MQ_VIDEO is not set (docs/models.md). Make the film yourself: first and last frame {p}, 5 seconds, then the same command with that film. The text:\n  {text}')
+    elif subprocess.run([w.replace('{image}', p).replace('{last}', p).replace('{prompt}', text).replace('{out}', f) for w in shlex.split(T)]).returncode: sys.exit('no film')
+    return measure(out, M, kind, name)
 
 def measure(out, M, kind, name):
     from PIL import Image
     I = cv2.imread(out + '/turn_start.png'); a = (np.linalg.norm(I - np.array(KEYS[name][::-1], float), axis=-1) > 80).astype('u1') * 255; H = Flat(np.dstack([I, a]), M, kind); c, each, A, B, G = turned(H, out + '/turn.mp4', pose0(H, M)); far = [max(abs(v['q'][0]) for v in V) for V in (A, B)]; gap = max(abs(x - y) for x, y in zip(*[hf.at_places(e).values() for e in each]))
     print(f'followed to {min(far):.0f} degrees; deeper (+) or nearer (-) than an average face, in half face widths: {say(c)}; there and back differ by {gap:.2f}' + ('   <- the head did not stay one: another take (MQ_SEED=12)' if gap > .08 or min(far) < 35 else ''))
-    S = stills(A, B, G, '#%02x%02x%02x' % KEYS[name]); h = max(np.ptp(np.flatnonzero((p[..., 3] > 127).any(1))) for _, p in S) + 24; cells = []
+    S = stills(A, B, G); h = max(np.ptp(np.flatnonzero((p[..., 3] > 127).any(1))) for _, p in S) + 24; cells = []
     for _, p in S: y, x = np.where(p[..., 3] > 127); cells.append(cv2.copyMakeBorder(p[max(0, y.min() - 2):y.max() + 3, x.min() - 2 if x.min() > 1 else 0:x.max() + 3], 0, h - (y.max() + 3 - max(0, y.min() - 2)), 30, 30, cv2.BORDER_CONSTANT, value=(0, 0, 0, 0)))
     Image.fromarray(np.hstack(cells)).save(out + '/bald_turn.png'); T = [t for t, _ in S]; json.dump(dict(turns=T, field=c.tolist(), marks={k: v.tolist() for k, v in M.items()}, bg=name, kind=kind), open(out + '/turn.json', 'w')); K = pick(A)[::2] + pick(B)[::2]; look(H, K, c, out + '/look_turn.jpg'); print(f'{out}/look_turn.jpg: the film above, her front drawing bent to it below. {out}/bald_turn.png: one head at {", ".join(map(str, T))} degrees, for task --bald-turn {out}'); return H, c
 
 FAR = {'eye': .12, 'cheek': .2}                                          # the film's own frames, read one by one, stay within .05 and .16
-def against(out, pics):
+def against(out, pics, alpha):
     """refs onehead --turn OUT NAME:TURN:PUPILS=FILE ...: which drawn heads are the film's head? Each says how far it wants her places from where the film has them (what it does not show stays); more than .12 is another head. TURN: about how far; PUPILS: from pupil to pupil in the front head of its own set, in its pixels (that says its size)."""
-    from cutout import alpha
     T = json.load(open(out + '/turn.json')); M = {k: np.array(v) for k, v in T['marks'].items()}; I = cv2.imread(out + '/turn_start.png'); a = (np.linalg.norm(I - np.array(KEYS[T['bg']][::-1], float), axis=-1) > 80).astype('u1') * 255; H = Flat(np.dstack([I, a]), M, T['kind']); c = np.array(T['field']); F = hf.at_places(c); bad = []; V = []
     print(' ' * 14 + ''.join(f'{n:>8}' for n in F) + '\n  ' + f'{"the film":12}' + ''.join(f'{x:+8.2f}' for x in F.values()))
     for w in pics:
         n, f = w.split('=', 1); n, y, d = n.split(':'); P = alpha(f).round().clip(0, 255).astype('u1')[..., [2, 1, 0, 3]]; v = drawn(H, P, float(d) * H.px / abs(M['left'][0] - M['right'][0]), float(y), n, c)
-        if v is None or v['good'] < .45: print(f'  {n:12} her face is not found in it: is TURN right, and PUPILS?'); continue
+        if v is None or v['good'] < .4: print(f'  {n:12} her face is not found in it: is TURN right, and PUPILS?'); continue
         v['c'] = deep(H, [v], c); D = hf.at_places(v['c']); o = [k for k, m in FAR.items() if abs(D[k] - F[k]) > m]; bad += [n] * bool(o); V.append(v); print(f'  {n:12}' + ''.join(f'{x:+8.2f}' for x in D.values()) + f"   found {v['good']:.0%}" + ('   another head: ' + ', '.join(o) if o else ''))
     if V: look(H, V, c, out + '/look_against.jpg'); print(out + '/look_against.jpg')
     print('NOT ONE HEAD: throw away ' + ', '.join(bad) + '; take the film\'s frame instead, or draw it again over that' if bad else 'ONE HEAD'); return 2 if bad else 0
+
+def main():
+    """In a workspace whose task has no such film: the bald front of ref/look_bald.png, its marks taken from the model that is laid over it."""
+    ws = os.path.abspath(sys.argv[1]); B = json.load(open(ws + '/out/build.json'))['face']; T = json.load(open(ws + '/ref/task.json')); H = hf.Head(ws, B); D = [v for v in hf.bald(ws, H, drawn=True) if v['name'] == 'bald_front']
+    if not D: sys.exit('ref/look_bald.png is missing, or its front view does not look like her: nothing to film')
+    q = D[0]['whole']; h = H.bare(); at = lambda P: hf.project(np.array([P]), H.at, q)[0][0]; M = {n: at(h.P[h.iris[g][0]]) for n, g in (('right', -1), ('left', 1))}; n = h.P[abs(h.P[:, 0] - H.cx) < .05 * H.W]; M['nose'] = at(n[n[:, 1].argmin()]); M['chin'] = at([H.cx, H.ny + .3 * H.W, H.chin])
+    I = cv2.imread(ws + '/ref/look_bald.png', cv2.IMREAD_UNCHANGED)[..., [2, 1, 0, 3]]; turn(I, M, ws + '/out/drawn', T.get('kind', 'chibi'), *sys.argv[2:3])
+if __name__ == '__main__': main()
