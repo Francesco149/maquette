@@ -579,16 +579,17 @@ def drawn(p, d, part, skip=8):
     return None
 
 MOUTH = {}; SHOWS = 1.5e-4                                                 # lining outside: so much of it in one patch, square body heights as the camera sees it, is a fault (40 pixels, 6 x 7, of a figure 520 high)
-def in_mouth(n, V, d, Q):
+def in_mouth(n, V, d, Q, behind=False):
     """Which of the points Q (lining, or the arm), all of which show from direction d, one sees through the sleeve's open edge. As the camera has it, the edge goes round such a point; one it does not go round lies outside: its wall has come out
-    through another. (An edge folded over itself may go round it once each way: then what is spanned by the edge lies in front of it.) Within 3 mm of the edge it counts as in."""
+    through another. (An edge folded over itself may go round it once each way: then what is spanned by the edge lies in front of it.) Within 3 mm of the edge it counts as in.
+    behind: only what lies behind the opening, seen through it."""
     if n not in MOUTH: pin = set(TUBES[n]['pins']); MOUTH[n] = [L for L in C.sleeve.loops_of(TUBES[n]['quads']) if not set(L) & pin]
     r = Vector((0, 0, 1)).cross(d).normalized(); B = np.array([r, d.cross(r)]).T; q = Q @ B; turns = np.zeros(len(Q), int); near = np.full(len(Q), 9.); front = np.zeros(len(Q), bool)
     for L in MOUTH[n]:
         P_ = V[L]; a = (P_ @ B)[None] - q[:, None]; b = np.roll(a, -1, 1); e = b - a; x = a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]; up, dn = (a[..., 1] <= 0) & (b[..., 1] > 0) & (x > 0), (a[..., 1] > 0) & (b[..., 1] <= 0) & (x < 0); turns += up.sum(1) - dn.sum(1)
         near = np.minimum(near, np.linalg.norm(a + e * np.clip(-(a * e).sum(2) / np.maximum((e * e).sum(2), 1e-12), 0, 1)[..., None], axis=2).min(1)); T = BVHTree.FromPolygons(P_.tolist() + [P_.mean(0).tolist()], [(i, (i + 1) % len(L), len(L)) for i in range(len(L))])
         front |= np.array([T.ray_cast(Vector(p), d, 3.)[0] is not None for p in Q])
-    return (turns != 0) | front | (near < .003)
+    return front & (turns != 0) & (near > .003) if behind else (turns != 0) | front | (near < .003)
 
 def patch(X, A):
     """The largest patch among points that show, each standing for an area: (its area, its points)."""
@@ -600,13 +601,13 @@ def patch(X, A):
 def see_through():
     """Where one can look through a wide sleeve (its material is one-sided: the back of cloth or lining is not drawn). From each camera, at places where the cloth shows its back: there must be lining, or
     more of the sleeve, or the arm in it; never her clothes, her hair or the air behind. And lining shows through the open edge only: a patch of it anywhere else is a wall that has come out through another."""
-    out = {}; dirs = [Vector((math.sin(math.radians(a)) * math.cos(math.radians(e)), -math.cos(math.radians(a)) * math.cos(math.radians(e)), math.sin(math.radians(e)))) for a, e in CAMS]; visible([])
+    out = {}; TUCK.clear(); dirs = [Vector((math.sin(math.radians(a)) * math.cos(math.radians(e)), -math.cos(math.radians(a)) * math.cos(math.radians(e)), math.sin(math.radians(e)))) for a, e in CAMS]; visible([])
     for n, sh in [q for q in TUBES.items() if judged(q[0])]:
         o = bpy.data.objects[n]; m = sh['cloth']; W = np.array(posed(o)[0]); V = W[:m]
         if n not in CLOTH:
             K = C.sleeve.Cloth(np.array([v.co for v in o.data.vertices])[:m], [list(f) for f in sh['quads']], np.array(sh['pins'], int)); I = np.array([p.vertices[:] for p in o.data.polygons if min(p.vertices) >= m], int).reshape(-1, 3); pit = C.sleeve.DEEP * np.percentile(K.along, 98)
             CLOTH[n] = K, I[K.along[I - m].mean(1) > pit]                 # the lining that is painted as such (by the armhole it is painted like the cloth: sleeve.DEEP)
-        K, I = CLOTH[n]; fc = V[K.F].mean(1); fn = C.sleeve.nrm(np.cross(V[K.F[:, 2]] - V[K.F[:, 0]], V[K.F[:, 3]] - V[K.F[:, 1]])); deep = K.along[K.F].min(1); bad = []
+        K, I = CLOTH[n]; fc = V[K.F].mean(1); fn = np.cross(V[K.F[:, 2]] - V[K.F[:, 0]], V[K.F[:, 3]] - V[K.F[:, 1]]); fa = np.linalg.norm(fn, axis=1) / 2; fn = C.sleeve.nrm(fn); deep = K.along[K.F].min(1); bad = []
         T_ = W[I]; mid = (T_ + np.roll(T_, -1, 1)) / 2; T_ = np.concatenate([np.stack([T_[:, i], mid[:, i], mid[:, i - 1]], 1) for i in range(3)] + [mid]); ln = np.cross(T_[:, 1] - T_[:, 0], T_[:, 2] - T_[:, 0]) / 2; lc = T_.mean(1)      # each of its triangles in four
         for d in dirs:
             look = fn @ np.array(d); one = []
@@ -620,10 +621,13 @@ def see_through():
             if len(k):
                 w, X = patch(lc[k], ar[k]); SIZE[n] = max(SIZE.get(n, 0.), w)
                 if w >= SHOWS: bad += [Vector(x) for x in X]
+            ar = fn @ np.array(d) * fa; k = np.flatnonzero(ar > 0); k = k[in_mouth(n, V, d, fc[k], True)] if len(k) else k; k = k[[clear_to(fc[i], d) for i in k]] if len(k) else k      # the cloth's own outside in there: the wall by her side has folded into the mouth
+            if len(k):
+                TUCK[n] = max(TUCK.get(n, 0.), patch(fc[k], ar[k])[0])
         if bad: out[n] = np.array(bad)
     return out
 
-SIZE = {}
+SIZE = {}; TUCK = {}; TUCKED = 3.2e-4                                    # a note, no gate: clips nobody minded have up to 3.0 of it (the best under 1.7), a short sleeve that puckers 3.4 to 4.1
 def clear_to(p, d):
     """Does the camera see this point? What a one-sided sleeve turns its back to it with is not in the way."""
     T, own = SEEN['t'], SEEN['of']; q = Vector(p) + d * 2e-5
@@ -651,7 +655,7 @@ def run():
     for name, J in AJ.items():
         if WANT and name not in WANT: continue
         use(name); FL = flicker.Flicker(sys.modules['__main__']); FL.frame = framing(J); n = J['frames'] + (0 if J['loop'] else 1); D = J['data']; os.makedirs(f'{OUT}/anim/{name}', exist_ok=True)
-        faults, notes = motion_checks(name, J); per = {}; worst = []; tips = []
+        faults, notes = motion_checks(name, J); per = {}; worst = []; tips = []; tucked = {}; TUCK.clear()
         for f in range(1, n + 1):
             sc.frame_set(f); bpy.context.view_layer.update(); pts = []
             if f == 1: sc.frame_set(2); sc.frame_set(1); bpy.context.view_layer.update()   # a fresh action evaluates late once
@@ -665,6 +669,8 @@ def run():
             for part, (sh_, dp, bad) in half(f, deep_in).items():
                 if sh_ > .03 or dp > .02 and len(bad) > 2: per.setdefault(('through', part), []).append((f, sh_, dp)); pts += list(bad)
             for part, bad in half(f, see_through).items() if SL else []: per.setdefault(('lining', part), []).append((f, len(bad))); pts += list(bad)
+            for part, a_ in TUCK.items():
+                if a_ >= TUCKED: tucked.setdefault(part, []).append((a_, f))
             for part, a_ in [q for q in hanging().items() if judged(q[0])]:
                 if a_ > max(105, rest_lean(part) + 60): per.setdefault(('hang', part), []).append((f, a_))
             for (a, part), (ar, bad) in half(f, seen_now).items(): per.setdefault(('seen', f'{part} from {a} deg'), []).append((f, ar)); pts += bad
@@ -709,6 +715,7 @@ def run():
             if k == 'hang' and len(fr) > 10: faults.append(('hang', f'{name}: {part} does not hang, frames {fr[0][0]}-{fr[-1][0]} ({len(fr)} frames), up to {max(x[1] for x in fr):.0f} deg off straight down', [x[0] for x in fr]))
             if k == 'inside': faults.append(('inside', f'{name}: {part} goes into the body or head, frames {fr[0][0]}-{fr[-1][0]}, up to {max(p for _, p in fr) * 1000:.0f} mm', [x for x, _ in fr]))
             if k == 'stretch': faults.append(('stretch', f'{name}: {part} stretches {max(r for _, r in fr):.1f}x, frames {fr[0][0]}-{fr[-1][0]}', [x for x, _ in fr]))
+        notes += [f"{name}: in the mouth of {p_} one sees the sleeve's own outside: its wall beside her has folded in, {len(v)} frames, most at {max(v)[1]}. Look; more room under that arm (out), or another fall" for p_, v in tucked.items() if len(v) > 2]
         if ONLY: faults = [f for f in faults if ONLY in f[1]]
         json.dump(faults, open(f'{OUT}/anim/{TO or name}.faults.json', 'w'), default=int)
         if ONLY: return
