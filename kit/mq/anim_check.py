@@ -13,10 +13,11 @@ The checks:
   seen      the legs a skirt hides at rest (2.5 cm in from its edges), and the tail of a robe tucked into it, must not come into sight: rays from
             them to eight cameras round her in every frame, so a crossing nobody can see is no fault and one seen only from dead ahead is
   covered   the same judged on the surface (vertices and face points out through the garment over them): says where
-  sleeve    the arm does not come through its sleeve (a lining faces the arm, so `covered` cannot tell); a wide sleeve may slide down a raised arm and bare it
+  sleeve    the arm does not come through its sleeve (a lining faces the arm, so `covered` cannot tell), other than through its open edge; a wide sleeve may slide down a raised arm and bare it
             and no skin (a thumb, a forearm, the other hand) crosses the cloth of a wide sleeve away from its open edge, where one sees it, for more than three frames: that a hand has left by the opening
             and lies on the cloth is right, that its surface goes through the cloth never is. Three frames or less are a note
-  lining    nowhere round her does one look through a wide sleeve: where its back would show there is lining or the arm, not her clothes or the air; and no lining shows outside
+  lining    nowhere round her does one look through a wide sleeve: where its back would show there is lining or the arm, not her clothes or the air; and no lining shows
+            outside but through its open edge
   through   cloth does not pass through other cloth: no more of a sleeve sits inside the robe, sash or skirt than at rest (an early rig had half a bag in
             the hakama with every other check green), nor does the hanging hair
   hang      a wide sleeve has weight: its lowest corner does not stay above the wrist for more than a third of a second
@@ -345,6 +346,12 @@ def out_of_sleeve():
             if g not in loose or not at_hem(g, V[i]) and round_arm(T[g], Vector(V[i]), loose[g]['side']): bad.setdefault(g, []).append(V[i])
     for g, v in bad.items():
         if len(v) >= 2: v = visible(v)
+        if len(v) >= 2 and g in TUBES:                                   # a short wide sleeve is open to the shoulder: the arm one sees through its open edge is where it belongs
+            X = np.array(v); W = posed(bpy.data.objects[g])[0]; on = np.zeros(len(X), bool)
+            for a, e in CAMS:
+                d = ray_dir(a, e); k = np.flatnonzero([not on[i] and SEEN['t'].ray_cast(Vector(p) + d * .0006, d, 3.)[0] is None for i, p in enumerate(X)])
+                if len(k): on[k[~in_mouth(g, W, d, X[k])]] = True
+            v = X[on]
         if len(v) >= 2: out[g] = np.array(v)
     return out
 
@@ -555,28 +562,61 @@ def drawn(p, d, part, skip=8):
         q = h[0] - d * 1e-5
     return None
 
+MOUTH = {}; SHOWS = 1.5e-4                                                 # lining outside: so much of it in one patch, square body heights as the camera sees it, is a fault (40 pixels, 6 x 7, of a figure 520 high)
+def in_mouth(n, V, d, Q):
+    """Which of the points Q (lining, or the arm), all of which show from direction d, one sees through the sleeve's open edge. As the camera has it, the edge goes round such a point; one it does not go round lies outside: its wall has come out
+    through another. (An edge folded over itself may go round it once each way: then what is spanned by the edge lies in front of it.) Within 3 mm of the edge it counts as in."""
+    if n not in MOUTH: pin = set(TUBES[n]['pins']); MOUTH[n] = [L for L in C.sleeve.loops_of(TUBES[n]['quads']) if not set(L) & pin]
+    r = Vector((0, 0, 1)).cross(d).normalized(); B = np.array([r, d.cross(r)]).T; q = Q @ B; turns = np.zeros(len(Q), int); near = np.full(len(Q), 9.); front = np.zeros(len(Q), bool)
+    for L in MOUTH[n]:
+        P_ = V[L]; a = (P_ @ B)[None] - q[:, None]; b = np.roll(a, -1, 1); e = b - a; x = a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]; up, dn = (a[..., 1] <= 0) & (b[..., 1] > 0) & (x > 0), (a[..., 1] > 0) & (b[..., 1] <= 0) & (x < 0); turns += up.sum(1) - dn.sum(1)
+        near = np.minimum(near, np.linalg.norm(a + e * np.clip(-(a * e).sum(2) / np.maximum((e * e).sum(2), 1e-12), 0, 1)[..., None], axis=2).min(1)); T = BVHTree.FromPolygons(P_.tolist() + [P_.mean(0).tolist()], [(i, (i + 1) % len(L), len(L)) for i in range(len(L))])
+        front |= np.array([T.ray_cast(Vector(p), d, 3.)[0] is not None for p in Q])
+    return (turns != 0) | front | (near < .003)
+
+def patch(X, A):
+    """The largest patch among points that show, each standing for an area: (its area, its points)."""
+    from scipy.spatial import cKDTree
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    k = cKDTree(X).query_pairs(.009, output_type='ndarray'); lab = connected_components(coo_matrix((np.ones(len(k)), (k[:, 0], k[:, 1])), shape=(len(X),) * 2), directed=False)[1]; w = np.bincount(lab, A); i = int(w.argmax()); return w[i], X[lab == i]
+
 def see_through():
     """Where one can look through a wide sleeve (its material is one-sided: the back of cloth or lining is not drawn). From each camera, at places where the cloth shows its back: there must be lining, or
-    more of the sleeve, or the arm in it; never her clothes, her hair or the air behind. And the cloth seen from outside must be cloth: no lining out on the wrong side of a wall."""
+    more of the sleeve, or the arm in it; never her clothes, her hair or the air behind. And lining shows through the open edge only: a patch of it anywhere else is a wall that has come out through another."""
     out = {}; dirs = [Vector((math.sin(math.radians(a)) * math.cos(math.radians(e)), -math.cos(math.radians(a)) * math.cos(math.radians(e)), math.sin(math.radians(e)))) for a, e in CAMS]; visible([])
     for n, sh in [q for q in TUBES.items() if judged(q[0])]:
-        o = bpy.data.objects[n]; m = sh['cloth']; V = np.array(posed(o)[0])[:m]
-        if n not in CLOTH: CLOTH[n] = C.sleeve.Cloth(np.array([v.co for v in o.data.vertices])[:m], [list(f) for f in sh['quads']], np.array(sh['pins'], int))
-        K = CLOTH[n]; fc = V[K.F].mean(1); fn = C.sleeve.nrm(np.cross(V[K.F[:, 2]] - V[K.F[:, 0]], V[K.F[:, 3]] - V[K.F[:, 1]])); deep = K.along[K.F].min(1); pit = C.sleeve.DEEP * np.percentile(K.along, 98); bad = []
+        o = bpy.data.objects[n]; m = sh['cloth']; W = np.array(posed(o)[0]); V = W[:m]
+        if n not in CLOTH:
+            K = C.sleeve.Cloth(np.array([v.co for v in o.data.vertices])[:m], [list(f) for f in sh['quads']], np.array(sh['pins'], int)); I = np.array([p.vertices[:] for p in o.data.polygons if min(p.vertices) >= m], int).reshape(-1, 3); pit = C.sleeve.DEEP * np.percentile(K.along, 98)
+            CLOTH[n] = K, I[K.along[I - m].mean(1) > pit]                 # the lining that is painted as such (by the armhole it is painted like the cloth: sleeve.DEEP)
+        K, I = CLOTH[n]; fc = V[K.F].mean(1); fn = C.sleeve.nrm(np.cross(V[K.F[:, 2]] - V[K.F[:, 0]], V[K.F[:, 3]] - V[K.F[:, 1]])); deep = K.along[K.F].min(1); bad = []
+        T_ = W[I]; mid = (T_ + np.roll(T_, -1, 1)) / 2; T_ = np.concatenate([np.stack([T_[:, i], mid[:, i], mid[:, i - 1]], 1) for i in range(3)] + [mid]); ln = np.cross(T_[:, 1] - T_[:, 0], T_[:, 2] - T_[:, 0]) / 2; lc = T_.mean(1)      # each of its triangles in four
         for d in dirs:
             look = fn @ np.array(d); one = []
-            for i in np.flatnonzero((np.abs(look) > .3) & (deep > .02)):
+            for i in np.flatnonzero((look < -.3) & (deep > .02)):         # the cloth's back: what shows here?
                 s_ = drawn(fc[i], d, n)
-                if look[i] < 0:                                          # its back: what shows here?
-                    if s_ is None or not (s_[0] == n or cls.get(s_[0]) == 'skin'):
-                        h = SEEN['t'].ray_cast(Vector(fc[i]) + d * .0004, d, 3.)          # in front of it nothing else, or it does not matter
-                        if h[0] is None: one.append(Vector(fc[i]))
-                elif s_ and s_[0] == n and deep[i] > pit and min(bpy.data.objects[n].data.polygons[s_[1]].vertices) >= m:      # its face: if lining shows here, it must not be this wall's own (by the armhole it is painted like the cloth: sleeve.DEEP)
-                    h = SEEN['t'].ray_cast(Vector(fc[i]) + d * 3., -d, 6.); q = np.array(h[0]) if h[0] is not None else fc[i]
-                    if np.linalg.norm(q - fc[i]) < .006: one.append(Vector(fc[i]))
+                if s_ is None or not (s_[0] == n or cls.get(s_[0]) == 'skin'):
+                    h = SEEN['t'].ray_cast(Vector(fc[i]) + d * .0004, d, 3.)          # in front of it nothing else, or it does not matter
+                    if h[0] is None: one.append(Vector(fc[i]))
             if len(one) >= 6: bad += one                                # a hole one sees is several faces wide from one place; a single one is a silhouette
+            ar = ln @ np.array(d); k = np.flatnonzero(ar > 0); k = k[[clear_to(lc[i], d) for i in k]] if len(k) else k; k = k[~in_mouth(n, V, d, lc[k])] if len(k) else k
+            if len(k):
+                w, X = patch(lc[k], ar[k]); SIZE[n] = max(SIZE.get(n, 0.), w)
+                if w >= SHOWS: bad += [Vector(x) for x in X]
         if bad: out[n] = np.array(bad)
     return out
+
+SIZE = {}
+def clear_to(p, d):
+    """Does the camera see this point? What a one-sided sleeve turns its back to it with is not in the way."""
+    T, own = SEEN['t'], SEEN['of']; q = Vector(p) + d * 2e-5
+    for _ in range(8):
+        h = T.ray_cast(q, d, 3.)
+        if h[0] is None: return True
+        if own[h[2]][0] not in TUBES or h[1].dot(d) > 0: return False
+        q = h[0] + d * 1e-5
+    return False
 
 def rest_lean(n):
     """How far from straight down it was modelled (a shawl spread over the arms is not a bag)."""
