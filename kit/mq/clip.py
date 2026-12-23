@@ -541,7 +541,7 @@ def face(c, t, objs):
 
 # ------------------------------------------------------------ springs
 SPR = {'hair': dict(stiff=.05, damp=.1, grav=1., pad=.008, limit=35), 'sleeve': dict(stiff=.1, damp=.12, grav=.8, pad=.018, limit=50), 'skirt': dict(stiff=.3, damp=.2, grav=.5, pad=.006, limit=25),
-       'tail': dict(stiff=.09, damp=.12, grav=.12, pad=.006, limit=32)}      # a tail and a long ear hold their shape and trail behind
+       'tail': dict(stiff=.052, damp=.11, grav=0., pad=.006, limit=30, wag=1.3)}      # a tail and a long ear: each bone follows the one before it (Springs.trail), so they bend along their length; wag: how much a tail sways by itself (degrees more at every bone); limit: of each joint
 LED = .55                                                                    # how far a third of a frame takes hair and skirt to where the film has them
 DRESSED = .034                                                               # a sleeve round an arm, for the hair
 def kind_of(ch): return 'skirt' if ch.startswith('skirt') else ch.split('_')[0]
@@ -553,7 +553,18 @@ def chains():
     return {k: sorted(v) for k, v in out.items()}
 
 class Springs:
-    def __init__(s, conf, film=None): s.film = film; s.x = {}; s.p = {}; s.low = {}; s.conf = {k: dict(v, **conf.get(k, {})) for k, v in SPR.items()}
+    def __init__(s, conf, film=None, frames=75, loop=False): s.film = film; s.beat = 2 * math.pi / (frames / max(1, round(frames / 75)) if loop else 75.); s.x = {}; s.p = {}; s.low = {}; s.conf = {k: dict(v, **conf.get(k, {})) for k, v in SPR.items()}
+    def trail(s, c, bs, X, Xp, cf, t, g):
+        """One step of a tail. Every joint pulls its bone back to its rest place on the bone BEFORE it, as that is now, not to where a stiff tail would have it: what the hips do runs down it as a wave, later and larger toward the tip (a professional's tail: the tip bends 2 to 5 times as much as the root, 4 to 9 frames later).
+        And it is never quite still: a slow sway of its own, later at every joint. Ears only trail."""
+        p = P[bs[0]].parent.name; Q = delta(p); n = len(bs); own = cf['wag'] if p != 'head' else 0.; a = s.beat * t + (1.1 if c.endswith('.R') else 0.); out = [X[0]]
+        for i, b in enumerate(bs):
+            d = Q @ rest_dir(arm, b); u = (i + .5) / n; side = d.cross(Vector((1, 0, 0)))
+            if own and side.length > .1: d = Quaternion(side, math.radians(own * (1.6 + 3.2 * u) * math.sin(a - 2.6 * u))) @ d
+            L = B[b].length; tg = X[i] + d * L; nx = X[i + 1] + (X[i + 1] - Xp[i + 1]) * (1 - cf['damp']) + g; nx = nx.lerp(tg, cf['stiff'] * (1.25 - .6 * u)); Xp[i + 1] = X[i + 1]
+            dd = (nx - X[i]).normalized(); a_ = d.angle(dd, 0.); lim = math.radians(cf['limit']) * (.6 + .4 * u); soft_ = lim * math.tanh(a_ / lim)      # no stop to hit: ever stiffer toward the limit
+            if a_ > 1e-4: dd = d.slerp(dd, soft_ / a_)
+            X[i + 1] = X[i] + dd * L; Q = (Q @ rest_dir(arm, b)).rotation_difference(dd) @ Q
     def step(s, dt, t=0.):
         g = Vector((0, 0, -9.8))
         legs = [(wpos(SIDES[sd][0] + b), wpos(SIDES[sd][0] + b, 'tail'), cap_of(SIDES[sd][0] + b)) for sd in SIDES for b in ('UpperLeg', 'LowerLeg')]
@@ -571,12 +582,13 @@ class Springs:
                 tg = r
             if c not in s.x: s.x[c] = [q.copy() for q in tg]; s.p[c] = [q.copy() for q in tg]
             X, Xp = s.x[c], s.p[c]; X[0] = tg[0]
-            for i in range(1, len(X)):
+            if k == 'tail': s.trail(c, bs, X, Xp, cf, t, g * cf['grav'] * dt * dt)
+            for i in range(1, len(X)) if k != 'tail' else ():
                 nx = X[i] + (X[i] - Xp[i]) * (1 - cf['damp']) + g * cf['grav'] * dt * dt; nx = nx.lerp(tg[i], max(LED * led[i - 1][1] if led else 0., cf['stiff'] * (1. if i == 1 else .7))); Xp[i] = X[i]; X[i] = nx
             for _ in range(2):
                 for i in range(1, len(X)):
                     L = (tg[i] - tg[i - 1]).length; d = X[i] - X[i - 1]
-                    if d.length > 1e-9:                               # inside a cone round where the body carries the bone
+                    if d.length > 1e-9 and k != 'tail':               # inside a cone round where the body carries the bone
                         td = (tg[i] - tg[i - 1]).normalized(); dd = d.normalized(); a_ = td.angle(dd, 0.); lim = math.radians(cf['limit'])
                         if a_ > lim: dd = td.slerp(dd, lim / a_)
                         X[i] = X[i - 1] + dd.normalized() * L
@@ -661,7 +673,7 @@ def steady_chains(c, D, UP):
 
 def bake(c, conf, springs=True, data=None):
     name = c.name + ('' if springs else '_lod'); arm.animation_data_create(); arm.animation_data.action = None   # no action while simulating: it would be played back over the pose
-    film = c.take if getattr(c, 'take', None) and c.take.cloth and 'free' not in c.springs else None; lent = Lent.of(c, c.frames + (0 if c.loop else 1)) if springs else None; sp = Springs(conf.get('springs', {}) | {k: v for k, v in c.springs.items() if k not in ('free', 'soft')}, film); flesh = soft.Swing(NS, RIGI, c.springs.get('soft')) if springs else None; LOCKS.clear(); sub = 3; n = c.frames + (0 if c.loop else 1)
+    film = c.take if getattr(c, 'take', None) and c.take.cloth and 'free' not in c.springs else None; lent = Lent.of(c, c.frames + (0 if c.loop else 1)) if springs else None; sp = Springs(conf.get('springs', {}) | {k: v for k, v in c.springs.items() if k not in ('free', 'soft')}, film, c.frames, c.loop); flesh = soft.Swing(NS, RIGI, c.springs.get('soft')) if springs else None; LOCKS.clear(); sub = 3; n = c.frames + (0 if c.loop else 1)
     pre = c.frames * (1 if c.frames >= 120 else 2) if c.loop else 12; faces = face_parts(); MS = []; HIPS, UPS = [], []; SK = [b.name for b in B if b.name.startswith(('skirt', 'hair', 'tail_')) and '.' in b.name and P[b.name].parent]; rest_i = {b.name: b.matrix_local.inverted() for b in B}
     for i in range(-pre if springs and not lent else 0, n):      # nothing in the simple version remembers a run-up
         f = i % c.frames if c.loop else max(i, 0); CYCLE[0] = i // c.frames if c.loop else 0

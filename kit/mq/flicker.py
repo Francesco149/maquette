@@ -15,7 +15,7 @@ import bpy
 from mathutils import Vector
 
 VIEWS = {'q': (35, 8), 'f': (0, 5), 's': (90, 0), 'r': (-60, 8)}; RES = 440; WIDE = 1.15          # 383 pixels a body height
-SNAP = dict(sleeve=9., hair=15., skirt=15.); OWN = .25; TONE = 24.; TWITCH = dict(body=3., loose=3.5); NEAR = 6; SMALL = 26; GAP = .02                           # mm a frame, each frame, and on top this share of the carrier's own; degrees; pixels: how far off counts as the same place, the smallest patch that counts; body heights: further behind what is round it, it is seen through a gap
+SNAP = dict(sleeve=9., hair=15., skirt=15., tail=27.); OWN = .25; TONE = 24.; TWITCH = dict(body=3., loose=3.5); NEAR = 6; SMALL = 26; GAP = .02                           # mm a frame, each frame, and on top this share of the carrier's own; degrees; pixels: how far off counts as the same place, the smallest patch that counts; body heights: further behind what is round it, it is seen through a gap
 
 def axes(v):
     a, e = math.radians(v[0]), math.radians(v[1]); d = np.array([math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)]); r = np.array([math.cos(a), math.sin(a), 0.]); return r, np.cross(d, r), d
@@ -120,7 +120,7 @@ class Flicker:
             N = np.array(s.N[nm]); A = two(np.array(s.V[nm]) - hip[:, None]) * ok[:, None, None]; Bs = [np.zeros_like(A)] + [two(q - hip[:, None]) * ok[:, None, None] for q in np.array(s.Q[nm]).transpose(1, 0, 2, 3)]; a = np.full(A.shape[:2], 1e9)
             hung = [np.zeros_like(A)] + [np.broadcast_to(two(np.array(s.J[j]) - hip)[:, None] * ok[:, None, None], A.shape) for j in s.joints(nm)]      # stiff on a bone, or hanging from a point of the arm between two joints: both are ways of being carried
             for B0, B in [*zip(Bs, Bs[1:]), *zip(hung, hung[1:])]: k = np.clip(np.einsum('fvi,fvi->fv', A - B0, B - B0) / np.maximum(np.einsum('fvi,fvi->fv', B - B0, B - B0), 1e-9), 0, 1); a = np.minimum(a, np.linalg.norm(A - B0 - k[..., None] * (B - B0), axis=2))
-            p = np.percentile(a, 97, axis=1); own = np.percentile(np.linalg.norm(B, axis=2), 90, axis=1); own = np.maximum.reduce([own, own[pv], own[nx]]); lim = SNAP[s.K.cls[nm]] * s.big + OWN * own; pace[nm] = (p, lim)      # what is left of its change of pace when a share between two neighbours of that chain is taken away
+            p = np.percentile(a, 97, axis=1); own = np.percentile(np.linalg.norm(B, axis=2), 90, axis=1); own = np.maximum.reduce([own, own[pv], own[nx]]); kd = (s.K.info.get('kinds') or {}); tl_ = kd.get(nm, '').startswith('tail') or kd.get(kd.get(nm, '').partition(':')[2], '').startswith('tail'); lim = SNAP['tail' if tl_ else s.K.cls[nm]] * s.big + OWN * own; pace[nm] = (p, lim)      # what is left of its change of pace when a share between two neighbours of that chain is taken away. (A tail that bends is quick at its tip: a professional's 9 in a walk, 16 to 25 in reactions, 34 in a run. What is there for one frame `twitch` finds)
             t = np.degrees(np.arccos(np.clip(np.einsum('fvi,fvi->fv', N, (lambda q: q / np.maximum(np.linalg.norm(q, axis=2, keepdims=True), 1e-9))(N[pv] + N[nx])), -1, 1))) * ok[:, None]; tp = np.percentile(t, 92, axis=1); tl = TONE + OWN * own
             for what, x, l, arr, unit in (('snap', p, lim, a, 'mm a frame, each frame'), ('tone', tp, tl, t, 'degrees off its neighbours')):
                 bad = np.flatnonzero(x > l); r = x / l
