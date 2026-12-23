@@ -73,7 +73,7 @@ if not PART:
     sc.frame_set(1); bpy.ops.wm.save_as_mainfile(filepath=f'{OUT}/{NAME}.blend', copy=True)
     open(OUT + '/reel.txt', 'w').write('\n'.join(f'{s} {n}' for n, k, s in T if k == 0)); print(f'DELIVERED out/play/{NAME}.glb, {NAME}.blend: ' + ', '.join(f'{n} {length(n)}' for n in order) + f'; reel {end} frames')
 else:
-    shots.mode('tex'); sc.render.film_transparent = False; sc.world = sc.world or bpy.data.worlds.new('w'); sc.world.color = (.36, .42, .48); sc.render.image_settings.color_mode = 'RGB'
+    shots.mode('tex'); shots.ink(); sc.render.film_transparent = False; sc.world = sc.world or bpy.data.worlds.new('w'); sc.world.color = (.36, .42, .48); sc.render.image_settings.color_mode = 'RGB'
     me = bpy.data.meshes.new('floor'); N = 30; S = .12; me.from_pydata([((i - N / 2) * S, (j - N / 2) * S, -.0008) for i in range(N + 1) for j in range(N + 1)], [], [(i * (N + 1) + j, (i + 1) * (N + 1) + j, (i + 1) * (N + 1) + j + 1, i * (N + 1) + j + 1) for i in range(N) for j in range(N)])
     fl = bpy.data.objects.new('floor', me); sc.collection.objects.link(fl)
     for k, c in enumerate(((.60, .66, .70, 1), (.55, .61, .66, 1))): m = bpy.data.materials.new(f'fl{k}'); m.diffuse_color = c; me.materials.append(m)
