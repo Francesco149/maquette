@@ -39,6 +39,7 @@ Bones: hips spine chest upperChest neck head, left/right + Shoulder UpperArm Low
 - **pulled**: it passes a hand or a leg it does not belong to: `tail` if it swings, `on:` if it is stiff, else `paint` that patch to the trunk.
 - **skin**: first the words of both parts. Then `smooth`. If it stays, the garment lies too close there: more room in `model.py` (3 to 6 thousandths, or slimmer skin where nobody sees it), then `./mq.sh check` and `./mq.sh rig`.
 - **stretch**: two ends of one part go with two bones. `smooth`; if it is really two things (a glove with its cuff, a bag with its strap), split it in `model.py`.
+- **limb**: her own arm or leg is pinched, straight or folded: look at `look_body.jpg`; no `paint` across that joint, else its shape in `model.py`.
 - **chain**: the part is not where it is rooted: `tail:BONE`, or build its root into her in `model.py`.
 
 ## Done when

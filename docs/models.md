@@ -74,5 +74,5 @@ Without it the kit says which picture and which text to use, and you make the fi
 
 ## Blender on another machine
 
-`MQ_REMOTE` in `config.env` names a command of yours; every heavy `./mq.sh` command becomes `$MQ_REMOTE WORKSPACE COMMAND ...`. It copies the workspace over (without `journal/`), runs the same `./mq.sh COMMAND ...` there with `MQ_FAR=1`, copies `out/`, `clips/`, `motion/` and `vary/` back and returns its exit status.
+`MQ_REMOTE` in `config.env` names a command of yours; every heavy `./mq.sh` command becomes `$MQ_REMOTE WORKSPACE COMMAND ...`. It copies the workspace over (without `journal/`), runs the same `./mq.sh COMMAND ...` there with `MQ_FAR=1`, copies `out/`, `clips/`, `motion/` and `vary/` back (deleting nothing here: a film may be on its way in `out/drawn/`) and returns its exit status.
 Films and point tracking stay on this side, and so does the journal; a line `REMOTE wait=SECONDS transfer=SECONDS` from your command is booked there as time that was not work (time spent waiting for a slot over there is reported by itself: count only your own queue).

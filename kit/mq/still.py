@@ -19,7 +19,7 @@ if hold:                                                                 # she h
     g = -1 if hold[1]['hand'] == 'R' else 1; VIEWS = [('front', 20 * g, 5, 640, 896), ('side', 90 * g, 5, 560, 896), ('face', 12 * g, 2, 400, 896)]
 if arm: h = P['hips'].head.copy(); hd = (P['head'].head + P['head'].tail) / 2; r = (P['head'].tail - P['head'].head).length / 2
 else: f = bpy.data.objects['face']; chin = min((f.matrix_world @ v.co).z for v in f.data.vertices); r = (1 - chin) / 2; h = Vector((0, 0, .5)); hd = Vector((0, 0, 1 - r))      # not rigged yet: as she was built (film-look)
-J = dict(clip=clip, views=[]); x = 0
+J = dict(clip=clip, views=[], at_rest={k.name: round(k.value, 3) for o in bpy.data.objects if o.type == 'MESH' and o.data.shape_keys for k in o.data.shape_keys.key_blocks[1:] if k.name != 'fit' and abs(k.value) > .01}); x = 0      # at_rest: the face she starts with: all that is read off the film is read from there
 if hold: J['prop'] = prop.for_film(hold, OUT, lambda p: (shots.camera([VIEWS[0][1], 5], 400, [h.x, h.y, .5, 1.3]), setattr(sc.render, 'filepath', p), bpy.ops.render.render(write_still=True)))      # its two sides in colours nothing else of her has
 for n, az, el, W, H in VIEWS:
     face = n == 'face'; tall = (4.2 if hold else 3.1) * r * H / W if face else 1.5 if hold else 1.22; c = [hd.x, hd.y, hd.z - .12 * r] if face else [h.x, h.y, .67 if hold else .5]; shots.camera([az, el], H, [*c, tall]); sc.render.resolution_x, sc.render.resolution_y = W, H

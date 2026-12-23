@@ -15,13 +15,15 @@ WRIST = ((.187, .180), (.143, .121))                                       # hal
 
 UPPER = [(.09, 1.60, 1.86), (.33, 1.44, 1.70), (.67, 1.25, 1.56), (.88, 1.10, 1.42), (1., 1.08, 1.37)]      # along the upper arm: how much thicker than the wrist, chibi and full size
 FORE = [(.12, 1.155, 1.43), (.30, 1.25, 1.55), (.56, 1.19, 1.36), (.80, 1.085, 1.12), (.92, 1.025, 1.035), (1., 1., 1.)]
-def arm(shoulder, elbow, wrist, heads=2.7, wide=1.0, size=None):
-    """HER LEFT arm as rings for body(), from the trunk outwards: the three joints (x, y, z), how many heads tall she is, `wide` how full the arm is above the wrist, size the hand's length if it is not the usual one."""
-    S, E, W = (A(p)[:3] for p in (shoulder, elbow, wrist)); t = tall(heads); w, d = mix(*WRIST, t) * (size or hand_size(heads)); out = []
+def upper(thigh, heads): return float(np.clip(1 + .35 * (thigh / .041 - 1) * np.clip(tall(heads) * 2, 0, 1), .9, 1.5))      # the upper arm goes with the thigh, a third as much: thigh = its half width and half depth halfway to the knee, their mean; .041 is a slender one's
+def arm(shoulder, elbow, wrist, heads=2.7, wide=1.0, size=None, thigh=None):
+    """HER LEFT arm as rings for body(), from the trunk outwards: the three joints (x, y, z), how many heads tall she is, `wide` how full the arm is above the wrist, size the hand's length if it is not the usual one,
+    thigh how thick hers is halfway to the knee (a radius): a sleeve hides the upper arm, the thigh says how full it is."""
+    S, E, W = (A(p)[:3] for p in (shoulder, elbow, wrist)); t = tall(heads); w, d = mix(*WRIST, t) * (size or hand_size(heads)); full = upper(thigh, heads) if thigh else 1.; out = []
     for up, P, Q, T in ((True, S, E, UPPER), (False, E, W, FORE)):
         f = G.table([(u, mix(a, b, t)) for u, a, b in T]); us = sorted([r[0] for r in T] + (([.5] if up else [.43, .68]) if t > .4 else []))      # a long limb needs a ring more to stay round
         for x in us:
-            k = float(f(x)); k = 1 + (k - 1) * wide; c = P + (Q - P) * x; r = w * k; e = (w if up else w + (d - w) * x) * k; deep = 1.12 if up and x < .2 else 1.03      # as deep as wide; only the wrist of a full-size figure is a little flat
+            k = float(f(x)); k = 1 + (k - 1) * wide; c = P + (Q - P) * x; k *= 1 + (full - 1) * float(np.interp(x, (.7, 1.), (1., .5)) if up else np.interp(x, (0, .45), (.5, 0))); r = w * k; e = (w if up else w + (d - w) * x) * k; deep = 1.12 if up and x < .2 else 1.03      # as deep as wide; only the wrist of a full-size figure is a little flat
             out.append((c[0], c[1] - (0 if up else .05 * w * np.sin(np.pi * x)), c[2], r, e * deep, e * deep))
     return [tuple(float(v) for v in r) for r in out]
 

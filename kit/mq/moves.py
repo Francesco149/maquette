@@ -102,15 +102,27 @@ def cut(c, a, b, *what):
             for f in [f for f in K if a < f < b]: del K[f]
     return c
 
-def play(name, clip=None, frames=None, speed=1., amount=1., stride=1., out=None, stance=1., carriage=None, mirror=False, start=0, end=None, blink=True, happy=.15, ws=None, time=None):
+def breathe(c, k=1.):
+    """Where a played clip stands she breathes, and her weight goes slowly from one foot to the other: chest, then shoulders, then head and elbows, as large as a professional's idle, and nothing where she acts. Whole breaths to a loop."""
+    from mq.library import pace, sm
+    K = c.take; n = c.frames; s = pace(K.T) * K.rate; w = 1 - sm((K.blur(np.r_[s, s[-1:]][:, None], 4.)[:, 0] - 6.) / 14.); w = np.interp(np.arange(n + 1) * K.rate, np.arange(len(w) + 1), np.r_[w, w[0] if c.loop else w[-1]])
+    if w.max() < .1: return c
+    A = 2 * math.pi * max(1, round(n / 84)) / n; B = 2 * math.pi * max(1, round(n / 170)) / n; l = c.layer('breath'); full = 1 - .35 * min(1., max(0., (BODY['leg'] - .33) / .13))      # a grown figure: smaller
+    for f in list(range(0, n, 3)) + ([] if c.loop else [n]):
+        a, b, g = A * f, B * f, k * full * float(w[f]); l.key(f, {'chest.bend': -2.2 * g * math.sin(a), 'upperChest.bend': -1.1 * g * math.sin(a - .3), 'root.z': -.0035 * g * (1 - math.sin(a - .2)) * .7, 'root.x': .006 * g * math.sin(b), 'hips.side': 1.3 * g * math.sin(b), 'chest.side': -1.1 * g * math.sin(b - .3),
+            'head.bend': 1.8 * g * math.sin(a - .8), 'head.side': 1.7 * g * math.sin(b - .8), **{ch + sd: q * g * math.sin(a - d - (.35 if sd == 'R' else 0)) for sd in 'LR' for ch, q, d in (('elbow', 2.2, .9),)}, **{f'shoulder{sd}.up': 2.4 * g * math.sin(a - .4 - (.2 if sd == 'R' else 0)) for sd in 'LR'}})
+    return c
+
+def play(name, clip=None, frames=None, speed=1., amount=1., stride=1., out=None, stance=1., carriage=None, mirror=False, start=0, end=None, blink=True, happy=.15, ws=None, time=None, whole=False, breath=1.):
     """Motion made by people, on her (mq/library.py; what there is: ./mq.sh library). play('talk', 'idle_talking'). speed or frames: its time; amount: larger or smaller about its mean pose; stride: of the steps; out: the arms further
-    from the body (deg; by itself 7 in wide sleeves); stance: how wide she stands; carriage: how far she holds herself as herself (1) or as the one who made it (0; by itself .85, and 0 for a clip kept from one of ours, whose stance is hers already); start, end: a part of a one-shot; time=[(0, 0), (12, 40), (17, 52), (50, 154)]: frame here, frame there, a curve through them: a stroke filmed slowly, played at its real pace. Then make it hers: every channel keyed on it is an offset, hand_ik and the face as always."""
+    from the body (deg; by itself 7 in wide sleeves); stance: how wide she stands; carriage: how far she holds herself as herself (1) or as the one who made it (0; by itself .85, and 0 for a clip kept from one of ours, whose stance is hers already); start, end: a part of a one-shot; time=[(0, 0), (12, 40), (17, 52), (50, 154)]: frame here, frame there, a curve through them: a stroke filmed slowly, played at its real pace. A film's dead end is cut off (whole=True: it is not), and where she stands she breathes (breath: how much). Then make it hers: every channel keyed on it is an offset, hand_ik and the face as always."""
     from mq import library
-    K = library.Take(library.find(clip or name, ws or WS or '.'), frames, speed, amount, mirror, start, end, time); L = BODY['leg']; step = math.hypot(*K.go) * K.n / 2.
+    K = library.Take(library.find(clip or name, ws or WS or '.'), frames, speed, amount, mirror, start, end, time, whole); L = BODY['leg']; step = math.hypot(*K.go) * K.n / 2.
     K.carry((0. if K.own else .85) if carriage is None else carriage); K.stride = stride * (min(1., .205 / L / max(step, 1e-6)) if BODY.get('hem', .3) < .1 and step > 0 else 1.); K.out, K.stance = (7. if BODY.get('wide') and not K.own else 0.) if out is None else out, stance      # a floor-length skirt has only so much cloth
     c = Clip(name, K.frames, loop=K.loop, travel=(K.go[0] * K.n * L * K.stride, K.go[1] * K.n * L * K.stride, 0) if K.loop else (0, 0, 0)); c.take = K; n = K.frames
     if K.face:                                                           # a clip of ours brings its face
         for f in range(n + (0 if K.loop else 1)): x = f * K.rate; c.key(f, {'face.' + k: float(np.interp(x, np.arange(len(a)), a)) for k, a in K.face.items()})
+        if K.film and breath: breathe(c, breath)
         return c
     c.key(0, {'face.happy': happy})
     if blink:

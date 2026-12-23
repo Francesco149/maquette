@@ -207,6 +207,14 @@ class Rig:
             d = np.minimum(d, np.linalg.norm(X - p - t[:, None] * (q - p), axis=1))
         return d
 
+    def arm_round(s, sx):
+        """The arm as the cloth feels it: three radii (shoulder, elbow, wrist) with straight walls between them, as marked and never less than her skin and 3 thousandths of air: a full arm in a cloth that knows only a slim one comes through it."""
+        sh, el, wr = s.R['shoulder' + sx] * 1.08, s.R['elbow' + sx] * .96, s.R['wrist' + sx] * 1.4; X = s.V('body'); sd = side(sx); r = {}
+        for b, T in (('UpperArm', (.4, .55, .7, .85, 1.)), ('LowerArm', (.12, .3, .45))):
+            p, q = (np.array(v) for v in s.bones[sd + b][:2]); t = (X - p) @ (q - p) / ((q - p) @ (q - p)); d = np.linalg.norm(X - p - t[:, None] * (q - p), axis=1)
+            for u in T: m = (np.abs(t - u) < .09) & (d < 2.2 * s.R['elbow' + sx]); r[b, u] = float(np.percentile(d[m], 80)) + .003 if m.sum() > 5 else 0.
+        el = max(el, r['UpperArm', 1.], *((v - u * wr) / (1 - u) for (b, u), v in r.items() if b == 'LowerArm')); sh = max(sh, *(min((v - u * el) / (1 - u), sh * 1.3) for (b, u), v in r.items() if b == 'UpperArm' and u < .8)); return [sh, el, wr]
+
     def sew(s, n, top):
         """A wide sleeve's cloth made ready to move (on rig.blend; the model keeps its own): one layer fine enough to fold, its lining the same points a hair further in, a hem (sleeve.py)."""
         o = s.ob[n]; me = o.data; V = s.V(n); P_ = me.polygons; F = [list(p.vertices) for p in P_]; uv = me.uv_layers.active; UV = [[tuple(uv.data[i].uv) if uv else (0., 0.) for i in p.loop_indices] for p in P_]; k = int(o.get('shell', 0))
@@ -226,7 +234,7 @@ class Rig:
             X, F, hole, tube = s.sew(n, a0); at, D = SL.bones(X, F, hole, int(s.conf.get('cloth', {}).get('bones', SL.K_BONES))); nm = f'sleeve_{sd}' + ('' if not any(v['side'] == sd for v in s.sheets.values()) else 'b'); y, z = SL.frame(X, F, at); names = [f'{nm}{k + 1:02d}' for k in range(len(at))]
             for k, i in enumerate(at): p = Vector(X[i]); near = lambda q, r: (p - q - (r - q) * max(0., min(1., (p - q).dot(r - q) / (r - q).length_squared))).length; s.add(names[k], p, p + Vector(y[k]) * .025, sd + ('UpperArm' if near(a0, el) < near(el, wr) else 'LowerArm'), Vector(z[k]))
             edge = [i for L in SL.loops_of(F) if not set(L) & set(hole) for i in L] or list(range(len(X))); s.chains[nm] = names; s.sheet_w[n] = SL.weights(D); s.sheet_D[n] = D; s.sheets[n] = dict(side=sd, name=nm, tube=tube, bones=names, cloth=len(X), quads=F, pins=list(hole), corner=int(min(edge, key=lambda i: X[i][2])), cuff=int(max(edge, key=lambda i: X[i][2])), watch=[int(i) for i in sorted(edge)[::max(1, len(edge) // 12)]] + [int(i) for i in at[::3]],
-                arm=[s.R['shoulder' + sx] * 1.08, s.R['elbow' + sx] * .96, s.R['wrist' + sx] * 1.4])
+                arm=s.arm_round(sx))
 
     def skirt_chains(s, N=8):
         s.skirt = {}
@@ -822,7 +830,7 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
             cuff = np.percentile((V - a0) @ ax, 97); neck = np.percentile((V - a0) @ ax, 3)
             for b in (sd + 'UpperArm', sd + 'LowerArm'):
                 m = np.array([names[d] == b for d in dom]); p, q = np.array(s.bones[b][0]), np.array(s.bones[b][1]); d = q - p; t = np.clip((X[m] - p) @ d / (d @ d), 0, 1); C = p + t[:, None] * d; u = (X[m] - a0) @ ax; mine = np.linalg.norm(X[m] - C, axis=1) < s.R['elbow' + sl['side']] * 1.5 if n not in getattr(s, 'sheets', {}) else np.ones(m.sum(), bool)      # her ribs are nearer to a long arm than to the spine: drawn toward it they would come out at the side
-                g = np.clip((cuff - .045 - u) / fade, 0, 1) * np.clip((u - max(neck, 0) - .01) / .025, 0, 1) * mine; g = g * g * (3 - 2 * g); sm_ = lambda x: np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1)); k_ = keep - .04 if not getattr(s, 'sheets', None) else .84 - .16 * sm_((t - .55) / .4) if b.endswith('UpperArm') else .68 + .32 * sm_(t / .5); Y[m] = C + (X[m] - C) * (1 - (1 - k_) * g)[:, None]      # a simulated sleeve slides back when the arm goes up: from the middle of the forearm on she is as she was modelled; slimmer only round the elbow, where bones cannot fold cloth as sharply as it bends
+                g = np.clip((cuff - .045 - u) / fade, 0, 1) * np.clip((u - max(neck, 0) - .01) / .025, 0, 1) * mine; g = g * g * (3 - 2 * g); sm_ = lambda x: np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1)); k_ = keep - .04 if not getattr(s, 'sheets', None) else .90 + .07 * sm_((t - .2) / .3) - .07 * sm_((t - .55) / .4) if b.endswith('UpperArm') else .90 + .10 * sm_(t / .5); Y[m] = C + (X[m] - C) * (1 - (1 - k_) * g)[:, None]      # a simulated sleeve slides back when the arm goes up: from the middle of the forearm on she is as she was modelled; a little slimmer round the elbow, where bones cannot fold cloth as sharply as it bends, and no more: it bares the upper arm too, and at two thirds the elbow was thinner than the wrist
         shown = np.ones(len(X))                                            # a slit or a wrap shows the leg above the hem: there, and close to it, she keeps her shape
         if getattr(s, 'skirt', None):
             T = [BVHTree.FromPolygons([tuple(v) for v in s.V(n)], [tuple(p.vertices) for p in s.ob[n].data.polygons]) for n in s.skirt]; c0 = s.bones['hips'][0]; leg = np.array(['Leg' in names[d] for d in dom]) & (X[:, 2] > hem) & (X[:, 2] < s.J['hip.L'].z); bare = []
@@ -866,25 +874,30 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
         """Helper bones against skinning collapse (motion.helpers drives them): at the elbow and knee a bone that turns half as
         far as the lower limb holds the joint's ring open; in the forearm a bone that takes half the wrist's twist stops the
         candy-wrapper. They take a share of the weights the limb's own bones had, never from other parts."""
-        J, R = s.J, s.R; add = []
+        J, R = s.J, s.R; add = []; X = s.V('body')
         for sx in '.L', '.R':
             sd = side(sx)
             for up, lo, jn, nm in (('Shoulder', 'UpperArm', 'shoulder', 'Shoulder'), ('UpperArm', 'LowerArm', 'elbow', 'Elbow'), ('UpperLeg', 'LowerLeg', 'knee', 'Knee')):
                 h = Vector(J[jn + sx]); d = (s.bones[sd + up][1] - s.bones[sd + up][0]).normalized()
                 src = (sd + up, sd + lo) + (('upperChest',) if nm == 'Shoulder' else ())
-                s.add(sd + nm + 'Helper', h, h + d * R[jn + sx], sd + up, s.bones[sd + up][2]); add.append((sd + nm + 'Helper', 'joint', h, R[jn + sx] * 1.6, src))
+                v = X - np.array(h); u = v @ np.array(d); r = np.linalg.norm(v - u[:, None] * np.array(d), axis=1); m = (np.abs(u) < R[jn + sx] * .5) & (r < R[jn + sx] * 2) & (X[:, 0] * h.x > 0); r = min(R[jn + sx], float(np.percentile(r[m], 80))) if nm != 'Shoulder' and m.sum() > 5 else R[jn + sx]      # an elbow or a knee: as thick as the skin is, whatever was marked: by that its point comes out
+                s.add(sd + nm + 'Helper', h, h + d * r, sd + up, s.bones[sd + up][2]); add.append((sd + nm + 'Helper', 'joint', h, R[jn + sx] * 1.6, src))
             a, b = s.bones[sd + 'LowerArm'][0], s.bones[sd + 'LowerArm'][1]
             s.add(sd + 'ForearmTwist', a.lerp(b, .5), b, sd + 'LowerArm', s.bones[sd + 'LowerArm'][2]); add.append((sd + 'ForearmTwist', 'twist', a, b, (sd + 'LowerArm',)))
         s.helper_spec = add
 
     def helper_weights(s):
+        rest = lambda b: np.array(sum(((s.bones[k][1] - s.bones[k][0]).normalized() for k in (b.replace('ElbowHelper', 'UpperArm').replace('KneeHelper', 'UpperLeg'), b.replace('ElbowHelper', 'LowerArm').replace('KneeHelper', 'LowerLeg'))), Vector()).normalized())
         for hb, kind, p, q, src in s.helper_spec:
             for n, (names, W) in list(s.weights.items()):
                 cols = [names.index(b) for b in src if b in names]
                 if not cols: continue
                 X = s.V(n); own = W[:, cols].sum(1)
                 if kind == 'joint':
-                    f = np.clip(1 - np.linalg.norm(X - np.array(p), axis=1) / q, 0, 1); f = f * f * (3 - 2 * f) * .5
+                    if hb.endswith('ShoulderHelper'): d, top = np.linalg.norm(X - np.array(p), axis=1), .5
+                    else:                                              # an elbow or a knee: by how far along the limb (the skin is a radius from the joint: by the straight way it got a fifth of the bone and folded flat), much of it on the point of the joint, little in the crook, which closes
+                        a = rest(hb); v = X - np.array(p); d = np.abs(v @ a); v = v - (v @ a)[:, None] * a; b = np.array((0, 1. if 'Elbow' in hb else -1., 0)); b = b - a * (a @ b); top = .52 + .28 * (v @ b) / (np.linalg.norm(v, axis=1) * np.linalg.norm(b) + 1e-9)
+                    f = np.clip(1 - d / q, 0, 1); f = f * f * (3 - 2 * f) * top
                 else:
                     d = np.array(q - p); t = np.clip((X - np.array(p)) @ d / (d @ d), 0, 1); f = np.clip((t - .25) / .75, 0, 1) * .5
                 take = own * f

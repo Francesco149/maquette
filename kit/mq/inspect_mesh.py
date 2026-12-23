@@ -10,7 +10,7 @@ a = sys.argv[sys.argv.index('--') + 1:]; WS = os.path.abspath(a[0]); src = a[1] 
 OUT = WS + '/out/check'; os.makedirs(OUT, exist_ok=True); task = json.load(open(WS + '/ref/task.json'))
 info = json.load(open(WS + '/out/build.json')) if os.path.exists(WS + '/out/build.json') else {'joints': {}, 'face': None, 'parts': {}}
 shots.load(src); ob = [o for o in bpy.data.objects if o.type == 'MESH']; rep = {'parts': {}, 'faults': []}
-FULL = task.get('kind') == 'full'; fault = lambda p, t, n=1: rep['faults'].append([p, t, n])
+FULL = task.get('kind') == 'full'; QUICK = bool(os.environ.get('MQ_QUICK')); fault = lambda p, t, n=1: rep['faults'].append([p, t, n])
 
 def mesh_faults():
     tris = 0
@@ -201,7 +201,7 @@ def bend():
         if w > 3.2: fault(n, f'bend test: worst 1% of edges stretch {w}x (limit 3.2)')
     shots.run(None, OUT + '/bend_clay', dict(mode='clay', res=700, views={'front': [0, 0], 'q': [40, 10], 'side': [90, 0]})); shots.run(None, OUT + '/bend_tex', dict(mode='tex', res=700, views={'q': [40, 10]}))
 
-mesh_faults(); cloud(); ob = [o for o in ob if not o.get('held')]; symmetry(); loops(); arms(); folds(); face_numbers(); rep['face'] and rep['face']['form'].update(eye_numbers()); details()
+mesh_faults(); QUICK or cloud(); ob = [o for o in ob if not o.get('held')]; symmetry(); loops(); arms(); folds(); face_numbers(); rep['face'] and rep['face']['form'].update(eye_numbers()); QUICK or details()
 V4 = {'front': [0, 0], 'side': [90, 0], 'back': [180, 0]}
 if 'q' in task['views']: V4['q'] = task['views']['q']
 fc = task['face_focus']
@@ -213,15 +213,14 @@ bf = [*fc[:3], fc[3] * .8] if not rep['face'] else [rep['face']['cx'], info['fac
 shots.run(None, OUT + '/faceclay', dict(mode='clay', res=700, focus=bf, views={'front': [0, 0], 'q': [40, 0], 'side': [90, 0], 'low': [25, -25]})); shots.run(None, OUT + '/bare', dict(mode='tex', res=768, focus=bf, views={'q': [40, 0], 'far': [55, 0], 'low': [-25, -25]})); rep['bare'] = bf
 for o in hidden: o.hide_render = False
 TURN = {f'{i:02d}': [i * 30, 0] for i in range(12)}; TURN.update({'hi': [35, 35], 'lo': [-35, -20]})
-shots.run(None, OUT + '/turn', dict(mode='tex', res=420, views=TURN))
-if FULL: shots.run(None, OUT + '/upper', dict(mode='tex', res=560, focus=[0, 0, .78, .50], views={f'{i}': [i * 45, 6] for i in range(8)}))
+if not QUICK: shots.run(None, OUT + '/turn', dict(mode='tex', res=420, views=TURN))
+if FULL and not QUICK: shots.run(None, OUT + '/upper', dict(mode='tex', res=560, focus=[0, 0, .78, .50], views={f'{i}': [i * 45, 6] for i in range(8)}))
 for m in ('id', 'cull'):
     for k, o in enumerate(ob): k += 1; o.color = ((k % 11) / 11 * .9 + .1, (k // 11 % 11) / 11 * .9 + .1, (k * 7 % 13) / 13 * .9 + .1, 1)
     shots.run(None, OUT + '/' + m, dict(mode=m, res=700, views={'front': [0, 0], 'q': [40, 0], 'side': [90, 0], 'back': [180, 0], 'ql': [-40, 0]}))
-shots.mode('wire'); tmp = list(bpy.data.objects); shots.run(None, OUT + '/wire', dict(mode='wire', res=900, views={'q': [35, 0]})); bpy.context.scene.render.resolution_x = 900
-shots.run(None, OUT + '/facewire', dict(mode='id', res=10, views={}))
-shots.mode('wire'); bpy.context.scene.display.shading.color_type = 'OBJECT'
-for n, v in (('front', [0, 0]), ('q', [40, 0])): shots.camera(v, 900, fc); bpy.context.scene.render.filepath = f'{OUT}/facewire_{n}.png'; bpy.ops.render.render(write_still=True)
+tmp = list(bpy.data.objects)
+if not QUICK: shots.mode('wire'); shots.run(None, OUT + '/wire', dict(mode='wire', res=900, views={'q': [35, 0]})); bpy.context.scene.render.resolution_x = 900; shots.run(None, OUT + '/facewire', dict(mode='id', res=10, views={})); shots.mode('wire'); bpy.context.scene.display.shading.color_type = 'OBJECT'
+for n, v in () if QUICK else (('front', [0, 0]), ('q', [40, 0])): shots.camera(v, 900, fc); bpy.context.scene.render.filepath = f'{OUT}/facewire_{n}.png'; bpy.ops.render.render(write_still=True)
 for o in list(bpy.data.objects):
     if o not in tmp or o.type != 'MESH': bpy.data.objects.remove(o) if o.type == 'MESH' else None
 ob = [o for o in bpy.data.objects if o.type == 'MESH' and not o.get('held')]; bend();      # what she holds bends with nobody

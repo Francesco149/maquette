@@ -75,9 +75,34 @@ def warp(K):
     if (d < 0).any() or len(x) < 2: raise TypeError('time=: at least two pairs (frame here, frame there), both rising')
     m = np.r_[d[0], [0. if a * b <= 0 else (2 * h1 + h0 + h1 + 2 * h0) / ((2 * h1 + h0) / a + (h1 + 2 * h0) / b) for a, b, h0, h1 in zip(d, d[1:], h, h[1:])], d[-1]]; t = np.arange(int(round(x[0])), int(round(x[-1])) + 1); i = np.clip(np.searchsorted(x, t, 'right') - 1, 0, len(h) - 1); u = (t - x[i]) / h[i]
     return (1 + 2 * u) * (1 - u) ** 2 * y[i] + u * (1 - u) ** 2 * h[i] * m[i] + u * u * (3 - 2 * u) * y[i + 1] + u * u * (u - 1) * h[i] * m[i + 1]
+def pace(T):
+    """How much trunk, head and arms turn from frame to frame (degrees, summed), over five frames: 0.3 is a still, a professional's idle some 5, acting 20 and more."""
+    s = 0.
+    for k in ('hips', 'chest', 'head', 'armL', 'armR'):
+        v = np.array(T[k], float)[:, :6]; v = v * np.sign((v * v[:1]).sum(1, keepdims=True) + 1e-9) if k[0] != 'a' else v; s = s + np.degrees(np.linalg.norm(np.diff(v, axis=0), axis=1)) * (2 if k[0] != 'a' else 1)
+    return np.convolve(np.pad(s, 2, mode='edge'), np.ones(5) / 5, 'valid')
+def lively(c):
+    """How much she acts at each frame of a played clip, 0 to 1, slowly rising and falling."""
+    K = c.take; s = pace(K.T) * K.rate; w = K.blur(np.r_[s, s[-1:]][:, None], 7.)[:, 0]; return np.interp(np.arange(c.frames + 1) * K.rate, np.arange(len(w) + 1), np.r_[w, w[0] if K.loop else w[-1]]).clip(3, 18) / 15 - .2
+STANCE = ('ready', 'idle', 'stance', 'wait', 'walk', 'run'); STILL, REST = 2.2, 12
+def cut(T, name):
+    """The part of a film that is worth playing: (first frame, end, frames over which the end runs into the beginning). A film ends in its first picture, comes back to it early and stands there like a photograph for a second and a half: of that REST frames stay.
+    A stance that repeats itself (bounces, sways) is cut from one beat to a later one, so that it never stops at all."""
+    s = pace(T); n = len(s) + 1; last = lambda lim: np.flatnonzero(s[:n - 10] > lim)[[0, -1]] + (0, 1)      # (the last frames jump to that first picture: no acting)
+    if s[:n - 10].max() < 11: return (0, int(last(STILL)[1]) + REST, 9) if s.max() > STILL and last(STILL)[1] + REST < n - 12 else None
+    a, e = last(11.); E = int(last(STILL)[1])
+    if name.startswith(STANCE) and e - a > 40:
+        X = np.hstack([np.array(T[k], float)[:, :6] * (1. if k[0] == 'a' else 2.) for k in ('hips', 'chest', 'head', 'armL', 'armR')] + [np.array(T[k], float)[:, :3] * 4 for k in ('p', 'footL', 'footR')]); Y = np.hstack([X, np.gradient(X, axis=0) * 4]); far = np.median(np.linalg.norm(Y[a:e] - Y[a:e].mean(0), axis=1)); best = None
+        for i in range(max(a, 6), e - 30):
+            for j in range(max(i + 30, i + (e - a) // 2), min(e, n - 9)):
+                c = np.linalg.norm(Y[i] - Y[j]) / far + .5 * (1 - (j - i) / (e - a))
+                if best is None or c < best[0]: best = (c, i, j)
+        if best and best[0] < .75: return best[1], best[2], 7
+    return (0, E + REST, 9) if E + REST < n - 12 else None
+
 class Take:
     """A library clip on a time of its own: at(t) is its pose at frame t of the clip it plays in."""
-    def __init__(s, path, frames=None, speed=1., amount=1., mirror=False, start=0., end=None, time=None):
+    def __init__(s, path, frames=None, speed=1., amount=1., mirror=False, start=0., end=None, time=None, whole=False):
         J = json.load(gzip.open(path, 'rt')); s.name, s.loop, s.src = J['name'], J['loop'] and not time, path; s.own = bool(J.get('own')); s.face = {k: np.array(v, float) for k, v in J.get('face', {}).items()}; T = {k: np.array([r if r is not None else 0. for r in v], float) if v[0] is not None and not isinstance(v[0], list) else np.array([r for r in v], float) if v[0] is not None else None for k, v in J['tracks'].items()}; n0 = J['frames']; s.ankle = J['ankle']; s.arm = J['arm']; s.a = int(start); s.mirror = bool(mirror); s.cloth = {k: np.array(v, float) for k, v in J.get('cloth', {}).items()}; s.sure = {k: np.array(v, float) for k, v in J.get('sure', {}).items()}
         for x, y in [J['at']] if 'at' in J else []:                          # a film of her begins where she stood, not at the middle of the floor
             for k in ('p', 'footL', 'footR'): T[k] = T[k].copy(); T[k][:, :2] += (x, y)
@@ -92,7 +117,16 @@ class Take:
                     if v[i] @ v[i - 1] < 0: v[i] *= -1
         if s.face: s.face = {k: v[:-1] if s.loop else v[a:b] for k, v in s.face.items()}
         s.cloth, s.sure = ({k: v[:-1] if s.loop else v[a:b] for k, v in q.items()} for q in (s.cloth, s.sure))
-        s.tm = None
+        s.tm = None; s.film = bool(J.get('film'))
+        if s.film and s.loop and not whole and not start and end is None and (c := cut(T, s.name)):
+            i, j, w = c; m = j - i; k = np.arange(-w, w + 1 if i else 0); u = sm((k + w + .5) / (2 * w + 1 if i else w))      # from one beat to the next either side of the seam; or the still end into the first frame, before it
+            def part(v):
+                v = np.array(v); o = v[i:j].astype(float).copy()
+                for p, x in zip(k, u):
+                    y, z = v[min(j + p, len(v) - 1)].astype(float), v[i + p if i else 0].astype(float); z = -z if np.ndim(y) and len(y) == 4 and y @ z < 0 else z; o[p % m] = y * (1 - x) + z * x
+                return o > .5 if v.dtype == bool else o
+            T = {k_: None if v is None else part(v) for k_, v in T.items()}; s.down, s.face, s.cloth, s.sure = ({k_: part(v) for k_, v in q.items()} for q in (s.down, s.face or {}, s.cloth, s.sure)); s.n = m; s.tm = np.arange(m) * 1. + i
+            print(f'NOTE {s.name}: of the film\'s {n0} frames (30 a second) {i} to {j} are played, ' + ('from beat to beat' if i else 'after that she stands still') + '. moves.play(..., whole=True): all of it')
         if time:                                                         # its own time laid out anew: [(frame here, frame there), ...]
             s.tm = warp(time); f = np.clip(s.tm - a, 0, s.n - 1.); at = lambda v: np.stack([np.interp(f, np.arange(len(v)), x) for x in v.reshape(len(v), -1).T], 1).reshape(len(f), *v.shape[1:])
             T = {k: None if v is None else at(v) for k, v in T.items()}; s.down = {k: at(v.astype(float)) > .5 for k, v in s.down.items()}; s.face = {k: at(v) for k, v in s.face.items()}; s.cloth = {k: at(v) for k, v in s.cloth.items()}; s.sure = {k: at(v) for k, v in s.sure.items()}; s.n = len(f)

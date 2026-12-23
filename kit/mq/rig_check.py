@@ -184,7 +184,7 @@ class Check:
     def add(s, gate, part, pose, much, text, cure): s.rows.append(dict(gate=gate, part=part, pose=pose, much=round(float(much), 1), text=text, cure=cure))
 
 def report(ws, info, rows):
-    gates = ('behind', 'pulled', 'floats', 'skin', 'stretch', 'chain'); best = {}; kinds = info.get('kinds') or info['classes']
+    gates = ('behind', 'pulled', 'floats', 'skin', 'stretch', 'chain', 'limb'); best = {}; kinds = info.get('kinds') or info['classes']
     for r in rows:
         k = (r['gate'], r['part']); b = best.get(k)
         if b is None or r['much'] > b['much']: best[k] = dict(r, poses=(b or {}).get('poses', 0) + 1)

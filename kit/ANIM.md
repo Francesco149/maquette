@@ -12,12 +12,12 @@ Best start is a **film of her**, read back onto her bones; then a library clip, 
 ./mq.sh vary wave                     # 2. what is usually wrong, measured against the film and tried: one sheet, a table, the best of each side together. 10 minutes, in the background
 ./mq.sh vary wave --take best         #    or --take L=soft+crook_a*1.6 R=path, whatever the SHEET says
 ./mq.sh anim wave                     # 3. once in full, with every check and picture
-./mq.sh watch wave                    # 4. once all through; then done
+./mq.sh look out/look_touch_wave_*.jpg out/look_close_wave_*.jpg; ./mq.sh watch wave      # 4. cell by cell, then once all through; done
 ```
 **1. Look at the beats** (each pose she rests in, the fastest moment on the way, each landing) and write one line for each into `NOTES.md`: shape of each hand, which way the palm faces, what it touches, face; film against clip. The film can be wrong (six fingers, a melting hand): then do what it means.
-Set right by hand only what `vary` cannot know, a line each: the **shape** of a hand `moves.shape(c, 15, 70, 'R', 'fist')` (fist point v pinch thumbup flat open unfurl cup soft; holding: grip penhold pinch_ball palm_ball), the palm `moves.facing(c, 'R', [(15, (0, 1, 0)), (70, (0, 1, 0))])` (the back of the hand looks back, so the palm to the viewer), a **touch** (the line `eye` prints), the face `c.key(f, {'face.laugh': .8})` on top of the film's. Body, head, feet, timing are the film's: do not re-key them.
+Set right by hand only what `vary` cannot know, a line each: the **shape** of a hand `moves.shape(c, 15, 70, 'R', 'fist')` (fist point v pinch thumbup flat open unfurl cup soft; holding: grip penhold pinch_ball palm_ball), the palm `moves.facing(c, 'R', [(15, (0, 1, 0)), (70, (0, 1, 0))])` (the back of the hand looks back, so the palm to the viewer), a **touch** (the line `eye` prints), the face `c.key(f, {'face.laugh': .8})` on top of the film's. Body, head, feet, timing are the film's: do not re-key them. Its dead end is cut off, a repeating `ready` or `idle` runs from beat to beat, and where she stands she breathes: all by itself (`moves.play(..., whole=True, breath=0)`: not).
 
-**2. Candidates, not tries.** Never bake one idea after the other: an idea about an arm, hand or cuff is a function in `vary/CLIP.py`, and eight are baked side by side: as drafts, the best three of each side with cloth. The first call writes that file for you from what the clip shows; read the sheet, add what you see is missing, call it again (what is baked already is not baked twice).
+**2. Candidates, not tries.** Never bake one idea after the other: an idea about an arm, hand or cuff is a function in `vary/CLIP.py`, and eight are baked side by side: as drafts, the best three of each side with cloth. The first call writes that file from what the clip shows; read the sheet, add what is missing, call it again (nothing is baked twice).
 ```python
 def soft(c, s, k=1.):                                   # s: 'L' or 'R', it is called for both; k: how much, so that it can be made stronger and weaker by itself; only='L': one side
     moves.offset(c, s, [(20, dict(elbow=9 * k)), (30, dict(elbow=9 * k)), (40, dict(elbow=0))])
@@ -46,6 +46,7 @@ Every call re-reads your whole context: one look per question, one sheet per loo
 | `./mq.sh hand CLIP FILM L [arm] [FRAMES]` | one hand followed through the clip under the film's, and on its own from four sides; in words where wrist or fingers go too far, how far it is from the film. FRAMES: `12`, `20,24,28` or `20-60` |
 | `./mq.sh beside CLIP FILM [body \| face \| handL \| handR] [FRAMES]` | the film above, your clip below, through the film's cameras, large |
 | `./mq.sh eye CLIP FRAME [handL \| handR \| face \| a bone]` | that part at that moment from six sides, and the facts: palm, fingers, what each fingertip touches, and the line that would bring it there. `eye CLIP all`: what each hand touches through the whole clip |
+| `./mq.sh touch CLIP` | the places where two parts cross, worst moment, best side, large: `out/look_touch_CLIP_1.jpg`, `_2` (a full bake makes them, and `look_close_CLIP_*`). **Whole-body sheets show poses, not faults**: say of each cell what is cut, swallowed, torn, not gripped, or fine |
 | `./mq.sh watch CLIP [close] [START END]` | the clip as one picture: 12 frames over it, or every frame from START to END seconds (at most 12); `close`: sleeves and hair from both sides |
 | `./mq.sh lab [FILE]` | many poses in one picture, before anything is keyed: `BASE = ('walk', 12)`, `TRY = {'name': {'armL.out': 40, ...}, ...}`, optional `FOCUS = [x, y, z, width]`, `VIEWS` |
 | `./mq.sh study [CLIP ...]`, `hands`, `look FILE...` | the library, or a clip of it as one picture; her hand in every shape and with what she holds; pictures at a size you can read |
@@ -59,7 +60,7 @@ A clip you are happy with goes into the library for every other character: `./ma
 A racket, a fan, a slipper is modelled apart (`mq/prop.py`), lies on a bone under her hand, and is there only in clips that say so.
 ```python
 c = moves.play('forehand', 'forehand', time=[(0, 0), (14, 45), (19, 62), (24, 74), (60, 154)])      # filmed slowly, played at its real pace: (frame here, frame there)
-c.hold('racket')                             # all through, fingers closed on it; hold('ball', end=20): let go at 20
+c.hold('racket')                             # all through, fingers closed on it as it is (HELD in out/rig.log: which stands off); hold('ball', end=20): let go at 20
 c.mark('hit', 19)                            # a moment the game needs: goes out with the clip, with the racket's middle and facing
 ```
 - **The hit is the fastest frame of what she holds**, and the free arm is the slower one (gate `hit`; measured frame by frame, also in a draft). Blind reviewers called every stroke that broke this "lifted, not struck". It is timing: unwind later, keep the arm open through the hit, fold it after.
@@ -132,7 +133,7 @@ in an idle; hands reach the crown and cross on the chest, and go round the bust,
   hands and head rest for more than half of a gesture.
 - **Nothing is sudden.** No part of her gets anywhere in fewer than 4-5 frames, and what rests does not twitch: the check holds every bone to what a professional clip does (`twitch`, under 3). Keys are rounded by about a frame for you.
 - **Overlap and follow-through.** Hips lead, chest 1 frame later, head 2-3, arms 1-3,
-  hair and sleeves by the springs. Use `drag` and keys offset by a frame or two. A body part that arrives overshoots and
+  hair, sleeves, ears and tail by the springs (a tail bends along its length and sways a little; more: `c.spring('tail', wag=2, stiff=.035)`). Use `drag` and keys offset by a frame or two. A body part that arrives overshoots and
   settles back (one extra key, 3-6 frames later, a few degrees past and back).
 - **Arcs.** Hands, head and feet travel on curves.
 - **Squash and stretch [chibi: strong; full size: a third of it].** The body has no scale: squash with `root.z` down, knees bent, spine bent and head dipped;

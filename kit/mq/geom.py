@@ -106,7 +106,7 @@ def body(name, torso, arm, leg, mat='body', seg=20, shoulder=(1, 4), texel=1.0, 
     rings shoulder[0] and shoulder[1] counted from the top (a 4-cell-wide hole), the legs split at the crotch:
     no seam or cut anywhere a joint bends. arm=None: the kit's own arm through the marked joints, for a figure of so many heads (limbs.py); hand('hand.L', BODY) then grows out of it
     (two torso rows open, as in shoulder=(4, 6), make the arm twelve-sided like the hand). joints = {'elbow.L': (x,y,z,radius), ...} marks what the deform gate bends."""
-    if arm is None: arm = limbs.arm(*(joints[k + '.L'] for k in ('shoulder', 'elbow', 'wrist')), heads)
+    if arm is None: kn = (joints.get('knee.L') or leg[len(leg) // 2])[2]; t = min(leg, key=lambda r: abs(r[2] - (leg[0][2] + kn) / 2)); arm = limbs.arm(*(joints[k + '.L'] for k in ('shoulder', 'elbow', 'wrist')), heads, thigh=(2 * t[3] + t[4] + t[-1]) / 4)      # what a sleeve hides follows from the thigh
     n = seg; assert n % 4 == 0; hf = n // 2; m = len(torso)
     V = [ring((0, y, z), rx, f, b, n, None, sq) for z, y, rx, f, b in torso]; V = list(np.vstack(V)); UV = []
     per = 2 * math.pi * np.mean([t[2] for t in torso])
@@ -227,6 +227,17 @@ class Face:
         g = np.clip((a / o - .72) / .28, 0, 1); edge = .20 * (1 - np.sqrt(np.maximum(1 - g * g, 0))) * np.clip(h / .35, 0, 1)                                # round into the side
         b = s.nose * np.exp(-(a / .075) ** 2 - ((h - s.nz) / .10) ** 2)
         return s.ny + s.W * (m + off + (c - m) * s.depth + d * np.exp(-(a / w) ** 2) + edge * s.depth * s.turn - b - s.full(h) * np.clip(a / .4, 0, 1) ** 2)
+    def reform(s, rows):
+        """Deeper (+) or nearer (-), in W: rows [(height 0 chin 1 eye line, change at 0, .2, .45, .7 and 1 half widths from the middle), ...], as ./mq.sh head prints them. From here on y() has it in it; eyes, lashes,
+        brows, mouth and hair that stand already go along, the back of the head stays. Nothing moves in the front picture."""
+        R = A(rows); f = [table(list(zip(R[:, 0], c))) for c in R[:, 1:].T]; N = A([0, .2, .45, .7, 1.]); y0 = s.y; cx = float(s.part.v[:, 0].min() + s.part.v[:, 0].max()) / 2
+        def d(x, z):
+            x, z = np.broadcast_arrays(A(x), A(z)); a = np.clip(abs(x - cx) / s.W, 0, 1); h = np.clip((z - s.chin) / s.H, R[0, 0], R[-1, 0]); D = np.stack([g(h) for g in f]); i = np.clip(np.searchsorted(N, a, 'right') - 1, 0, 3); t = (a - N[i]) / (N[i + 1] - N[i]); t = t * t * (3 - 2 * t) * .5 + t * .5
+            return s.W * (np.take_along_axis(D, i[None], 0)[0] * (1 - t) + np.take_along_axis(D, i[None] + 1, 0)[0] * t)
+        s.y = lambda x, z: y0(x, z) + d(x, z); up = lambda V: A(V) + np.stack([0 * V[:, 0], d(V[:, 0], V[:, 2]) * np.clip((1.25 - (V[:, 1] - s.ny) / s.W) / .5, 0, 1) * np.clip((2.1 - (V[:, 2] - s.chin) / s.H) / .6, 0, 1) * np.clip(((V[:, 2] - s.chin) / s.H + .5) / .4, 0, 1), 0 * V[:, 0]], 1)
+        for p in PARTS.values():
+            if p.name != 'body' and not p.name.startswith('hand'): p.v = up(A(p.v))
+        s.rim = up(A(s.rim)); s.rim_y = s.rim[:, 1].max(); return s
     def _S(s, u, v):
         """Grid coordinates to the surface. u: 0 middle, .8 the front outline, 1 the ear line; v: 0 jaw line, 1 hairline."""
         u, v = A(u), A(v); f = np.minimum(u / .8, 1); w = np.clip((u - .8) / .2, 0, 1)

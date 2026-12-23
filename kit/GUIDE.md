@@ -15,9 +15,10 @@ edit, never a patch on a patch. You do not place vertices by eye and you do not 
 | `./mq.sh probe front 0.72 0.70` | every colour edge along a level line, to a thousandth |
 | `./mq.sh column front 0.05`, `./mq.sh outline side 0.5 1 12` | the same down a line; the silhouette's edges |
 | `./mq.sh build` | about 5 s: a draft with quarter-size textures; tells you what is wrong in `model.py` |
-| `./mq.sh check` | about 30 s: full build, pictures, every gate. `out/report.md` says which fail and **where** |
-| `./mq.sh look FILE...` | still pictures at a size you can read: shown to you, or a path to open with your own picture tool |
-| `./mq.sh film-look` | a video model films your model as it stands, hands up, arms over the head, a wide step: how somebody who has seen a million such girls draws yours. 10 to 15 minutes |
+| `./mq.sh check` | a minute or two: full build, pictures, every gate. `out/report.md` says which fail and **where** |
+| `./mq.sh check --quick` | half of that, for steps 2 to 7: silhouette, form of the face, mesh, bend; views, face and clay to look at |
+| `./mq.sh look FILE...` | still pictures at a size you can read (a wide sheet in pieces). A sheet is for the whole; a fault is seen in a picture of one place, asked one question: is this edge one curve, this grip closed, this neck clean? |
+| `./mq.sh film-look` | a video model films your model as it stands, hands up, arms over the head: how somebody who has seen a million such girls draws yours. Go on meanwhile; run it again to see |
 | `./mq.sh review` | a fresh pair of eyes on your pictures, once the gates pass. It numbers what it finds |
 | `./mq.sh review --again` | after mending: another fresh pair looks only at those places, before and after, and closes them or not (5 minutes) |
 | `./mq.sh done` | the faults still open |
@@ -56,9 +57,11 @@ Earlier runs passed every gate after a third of their time and spent the rest po
    ankle, hem), the palette from `probe`, and what the pictures do not show and how you decided it.
 2. **Bald head.** Only `FACE = Face(...)`, eyes with their iris discs, lashes, brows, ears and `EXPR = Expr(FACE, mouth=...)`
    (CRAFT.md "Expressions"). Judge it before any hair exists: the last row of `look_face.jpg`
-   is the bare head at 40 and 55 degrees and from below, beside `look_*.png` of the same angle. Is it still her? The `face` gates must be clean except the line match, which needs the hair.
-3. **Body** with `joints` marked, bare, hands included (the kit's own arm and hand: CRAFT.md "Arm and hand"; at full size also "A full-size body"). Look at `look_bend.jpg`: knees, elbows and hips must fold like a
-   body. Model the body under the clothes too, simple; arms and legs at their full width: a sleeve slides back, a skirt swings open.
+   is the bare head at 40 and 55 degrees and from below. Is it still her? The `face` gates must be clean except the line match, which needs the hair.
+   Then **`./mq.sh head`** lays it over every turned drawing (`look_head.jpg`, worst first), says where the bald drawing is wider (`outline=`) and which drawings contradict each other, and prints `FACE.reform([...])`: that line goes right
+   behind `FACE = Face(...)`, a second one adds to it, until it says `nothing to reform` or HELD. No hair before that. After step 6 once more, with a film: `./mq.sh film-head`.
+3. **Body** with `joints` marked, bare, hands included (the kit's own arm and hand: CRAFT.md "Arm and hand"; at full size also "A full-size body"). Look at `./mq.sh bare` -> `look_body.jpg` (bare from four sides, elbow and knee at 90 and 130), now and again
+   when she is dressed: would she pass in a swimsuit? A sleeve slides back, a skirt swings open; what they hide follows from what the drawing shows of her (CRAFT.md).
 4. **Clothes**, one part per garment, inside to outside. Check after each.
 5. **Hair**: cap, back mass, then bangs, side locks, loose strands: big, medium, small.
 6. **Let somebody else draw her**: `./mq.sh film-look`, once clothes and hair stand and base colours are on; CRAFT.md "Let somebody else draw her" says how to read it. No video model set up: skip it, and say so in `NOTES.md`.

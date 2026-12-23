@@ -15,7 +15,9 @@ for o in obs:
         if k.name == 'fit': continue
         c = np.empty_like(b.ravel()); k.data.foreach_get('co', c); d = c.reshape(-1, 3) - b
         if np.abs(d).max() > 1e-6: D[f'{o.name}|{k.name}'] = d
-face = max(obs, key=lambda o: len(o.data.vertices)); face = next((o for o in obs if o.name == 'face'), face); V = [Vector(v) for v in D[face.name + '|v']]; T = BVHTree.FromPolygons(V, [tuple(p.vertices) for p in face.data.polygons]); h, t = arm.data.bones['head'].head_local, arm.data.bones['head'].tail_local; R = (t - h).length / 2; c = (h + t) / 2
+face = max(obs, key=lambda o: len(o.data.vertices)); face = next((o for o in obs if o.name == 'face'), face); skin = [face] + [o for o in obs if o.name == 'mouth_lips']; V, F_ = [], []
+for o in skin: F_ += [tuple(i + len(V) for i in p.vertices) for p in o.data.polygons]; V += [Vector(v) for v in D[o.name + '|v']]      # with her lips: the face alone is cut open there, a ray met the back of her head, and a film's mouth came out torn in two
+T = BVHTree.FromPolygons(V, F_); h, t = arm.data.bones['head'].head_local, arm.data.bones['head'].tail_local; R = (t - h).length / 2; c = (h + t) / 2
 xs = np.linspace(-1.15 * R, 1.15 * R, 47); zs = np.linspace(c.z - 1.35 * R, c.z + .6 * R, 41); Y = np.full((len(zs), len(xs)), np.nan)
 for i, z in enumerate(zs):
     for j, x in enumerate(xs):
