@@ -22,7 +22,9 @@ def check(marks):
         if len(k) < 3: return 0., ''
         a, b = np.array([H[i][n] for n in k]), np.array([H[j][n] for n in k]); f = np.polyfit(b, a, 1); r = (np.polyval(f, b) - a) / (max(a) - min(a)); n = int(abs(r).argmax()); return float(abs(r[n])), k[n].replace('left', 'eyes')
     E = {(i, j): off(i, j) for i, j in ((0, 1), (0, 2), (1, 2))}
-    for (i, j), (e, n) in E.items(): say.append(f'heights, {VIEW[i]} against {VIEW[j]}: off by {e:.0%} of eye to chin' + (f', most at the {n}' if n and e > HEIGHT else ''))
+    if len(names) < 4: say.append('heights: not checked, mouth and chin are missing')
+    else:
+        for (i, j), (e, n) in E.items(): say.append(f'heights, {VIEW[i]} against {VIEW[j]}: off by {e:.0%} of eye to chin' + (f', most at the {n}' if n and e > HEIGHT else ''))
     if max(e for e, _ in E.values()) > HEIGHT: bad.add(min(range(3), key=lambda k: next(e for p, (e, _) in E.items() if k not in p)) if sum(e > HEIGHT for e, _ in E.values()) > 1 else max(max(E, key=lambda p: E[p][0])))      # the two that agree are right; else the later one was drawn after the earlier
     size = lambda j: np.polyfit([H[j][n] for n in names if n in H[0] and n in H[j]], [H[0][n] for n in names if n in H[0] and n in H[j]], 1)[0]; s = {1: size(1) if len(H[1]) > 2 else 1., 2: size(2)}
     d = M['left'][0][0] - M['right'][0][0]; W = d / .95; c = (M['left'][2][0] - M['right'][2][0]) * s[2] / d; yaw = np.degrees(np.arccos(np.clip(c, -1, 1))); say.append(f'three quarters: turned {yaw:.0f} degrees'); x0 = (M['left'][0][0] + M['right'][0][0]) / 2
