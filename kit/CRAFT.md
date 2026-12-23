@@ -138,7 +138,7 @@ Leave them to the kit unless the design says otherwise: `BODY = body(..., arm=No
   `drape(..., edge=)`: lined, because one looks into them.
 - **The budget** is 20,000 to 28,000 triangles: the body is most of what one sees (5,000 with hands), face as for a chibi, hair 4,000-7,000, clothes 6,000-10,000. Lash, iris and ink distances follow the face's size by themselves; so do the gates' tolerances.
 - `look_upper.jpg` is head and trunk near to; judge the face in `look_face.jpg` and `look_expr.jpg`, never in the whole-body sheets.
-- **Soft parts swing** once the rig is told: `RIG = dict(soft=dict(bust=1., seat=.7, thigh=.6, belly=.4))` in `clips.py`; 0 by default. `bust` and `swell(name='seat.L')` mark the places, `mark(BODY, 'thigh.L', root, tip, r)` any other.
+- **Soft parts swing**: a bust by itself, by its size; the rest once the rig is told: `RIG = dict(soft=dict(seat=.7, thigh=.6, belly=.4))` in `clips.py`. `bust` and `swell(name='seat.L')` mark the places, `mark(BODY, 'thigh.L', root, tip, r)` any other.
 
 ## Let somebody else draw her
 
@@ -173,6 +173,7 @@ Change it when **both films, or several cells, say the same** and the reference 
 
 - Flat colours that a toon shader can light. No painted light and shade on skin beyond a blush and a soft shadow under the
   bangs; hair a gentle gradient to the tips; cloth flat with thin, darker fold and seam lines.
+- No dark shade and no crease line painted round an armhole or in an armpit: when she lifts the arm it is in the light, stretched, and reads as a tear.
 - Shadows shift in hue (skin towards red, white towards lilac), never towards grey. **A cast shadow on skin (jaw on neck, hair on brow) is one step down from the skin's tone, never ink**, also where the front cannot look: at three-quarter one sees it.
   `check` holds bare skin against the drawn tones all the way round (red in `look_face.jpg`); a mark you mean there: `meant((x, y, z), r, 'why')`.
 - Give pixels to what people look at: the eyes most, then the face, then emblems. Mirrored parts share their texture: paint both alike, or give one `own_uv = True`.
