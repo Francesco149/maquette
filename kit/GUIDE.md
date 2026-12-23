@@ -15,7 +15,8 @@ edit, never a patch on a patch. You do not place vertices by eye and you do not 
 | `./mq.sh probe front 0.72 0.70` | every colour edge along a level line, to a thousandth |
 | `./mq.sh column front 0.05`, `./mq.sh outline side 0.5 1 12` | the same down a line; the silhouette's edges |
 | `./mq.sh build` | about 5 s: a draft with quarter-size textures; tells you what is wrong in `model.py` |
-| `./mq.sh check` | about 30 s: full build, pictures, every gate. `out/report.md` says which fail and **where** |
+| `./mq.sh check` | a minute or two: full build, pictures, every gate. `out/report.md` says which fail and **where** |
+| `./mq.sh check --quick` | half of that, for steps 2 to 7: silhouette, form of the face, mesh, bend; views, face and clay to look at |
 | `./mq.sh look FILE...` | still pictures at a size you can read: shown to you, or a path to open with your own picture tool |
 | `./mq.sh film-look` | a video model films your model as it stands, hands up, arms over the head: how somebody who has seen a million such girls draws yours. Go on meanwhile; run it again to see |
 | `./mq.sh review` | a fresh pair of eyes on your pictures, once the gates pass. It numbers what it finds |

@@ -48,7 +48,7 @@ def sheet(rows, path, w=None):
 def tag(I, t): im = Image.fromarray(I.clip(0, 255).astype('uint8')); ImageDraw.Draw(im).text((8, 6), t, fill=(255, 255, 80), font_size=22); return np.asarray(im, float)
 
 def main(ws):
-    G = json.load(open(HERE + '/gates.json')); T = json.load(open(ws + '/ref/task.json')); C = ws + '/out/check/'; me = json.load(open(C + 'mesh.json')); out = []
+    G = json.load(open(HERE + '/gates.json')); T = json.load(open(ws + '/ref/task.json')); C = ws + '/out/check/'; me = json.load(open(C + 'mesh.json')); out = []; quick = bool(os.environ.get('MQ_QUICK'))      # check --quick: a draft of the colours, so nothing about them, and only what shows her form
     G = {**G, **T.get('gates', {})}; full = T.get('kind') == 'full'; G['line_tol'] *= min(1., T['face_focus'][3] / .36)      # as fine on a face a seventh of her height as on a chibi's third
     def gate(stage, name, val, lim, ok, hint=''): out.append(dict(stage=stage, name=name, value=val if isinstance(val, (str, int)) else round(val, 4), limit=lim, ok=bool(ok), hint=hint))
     rows = []
@@ -57,10 +57,10 @@ def main(ws):
         R, M = rgba(f'{ws}/ref/{v}.png', 1024), rgba(f'{C}tex_{v}.png'); px = FR / 1024; soft = T.get('soft_views', {}).get(v, 1.0)
         iou, p95, miss, extra = silhouette(R, M, px); pm, dE = paint(R, M, px)
         gate('shape', f'{v}: silhouette overlap', iou, f">= {1 - (1 - G['iou']) * soft:.3f}", iou >= 1 - (1 - G['iou']) * soft, where(R, M, v)); gate('shape', f'{v}: outline distance (95th pct, body heights)', p95, f"<= {G['p95'] * soft:.4f}", p95 <= G['p95'] * soft)
-        gate('paint', f'{v}: colours in the right place', pm, f">= {1 - (1 - G['paint']) * soft:.2f}", pm >= 1 - (1 - G['paint']) * soft)
+        if not quick: gate('paint', f'{v}: colours in the right place', pm, f">= {1 - (1 - G['paint']) * soft:.2f}", pm >= 1 - (1 - G['paint']) * soft)
         r, m = R[..., 3] > 127, M[..., 3] > 127; O = on(M) * .35 + 90; O[r & ~m] = (255, 40, 40); O[m & ~r] = (40, 90, 255); O[edge(r)] = (255, 255, 255); H = np.stack([np.clip(dE * 6, 0, 255)] * 3, -1).repeat(2, 0).repeat(2, 1)
         c = slice(90, 934); rows.append([tag(on(R)[c, c], f'{v}: reference'), tag(on(M)[c, c], 'model'), tag(O[c, c], 'red = missing, blue = too much'), tag(H[c, c], 'wrong colour')])
-    sheet(rows, ws + '/out/look_views.jpg', 1900); S, stains = unmeasured(ws, T, G, gate); rows = []; px = T['face_focus'][3] / 768; quarter = ''
+    sheet(rows, ws + '/out/look_views.jpg', 1900); S, stains = (None, []) if quick else unmeasured(ws, T, G, gate); rows = []; px = T['face_focus'][3] / 768; quarter = ''
     for v in ('front', 'q', 'side'):
         f = f'{ws}/ref/face_{v}.png'
         if not os.path.exists(f): continue
@@ -68,7 +68,7 @@ def main(ws):
         if v == 'q' and T.get('generated'):                              # one more drawing, cut off at the neck, with its own idea of hair and ears: measured where it draws at all, and never a gate (a maker frayed good hair to reach it)
             k = nd.binary_dilation(R[..., 3] > 127, iterations=max(1, round(2 * G['line_tol'] / px))); w = G['line_tol'] / px; P, Q = ((nd.distance_transform_edt(~x)[y] <= w).mean() if x.any() and y.any() else 0. for x, y in ((a, b & k), (b, a))); F = 2 * P * Q / (P + Q + 1e-9)
             quarter = f'three-quarter drawing: {F:.0%} of the lines agree (look_face.jpg, second row). Do eyes, brows, mouth and the far cheek sit as drawn? Hair and ears are another drawing there: never bend them for this number'
-        else: gate('face', f'face {v}: lines and borders match', F, f">= {1 - (1 - G['lines']) * soft:.2f}", F >= 1 - (1 - G['lines']) * soft)
+        elif not quick: gate('face', f'face {v}: lines and borders match', F, f">= {1 - (1 - G['lines']) * soft:.2f}", F >= 1 - (1 - G['lines']) * soft)
         O = np.zeros((768, 768, 3)) + 25; O[a] = (255, 80, 80); O[b] = (80, 160, 255); O[a & b] = (255, 255, 255); rows.append([tag(on(R), f'face {v}: reference'), tag(on(M), 'model'), tag(O, 'red = reference lines, blue = model')])
     raw = [(np.array(v), on(rgba(f'{C}face_round{i}.png', 576))) for i, v in enumerate(ROUND) if os.path.exists(f'{C}face_round{i}.png')]      # round about, where no drawing looks
     if raw: rows.append([tag(I, 'model, %d deg%s' % (v[0], ' from below' if v[1] else '')) for v, I in raw])
@@ -98,7 +98,7 @@ def main(ws):
         for p, t, n in me['faults']: gate('mesh', f'{p}: {t}', n, '0', False)
     else: gate('mesh', 'mesh hygiene, joints, bend test', 'clean', 'clean', True)
     arm = forearm(ws, C, me.get('arm'), gate, G)
-    t = me['tris']; own = json.load(open(C + 'expr.json')).get('tris') or 0 if os.path.exists(C + 'expr.json') else 0; lim = T.get('tris', G['tris_full' if full else 'tris'])      # what the kit cuts into the face itself is not on the modeller's account
+    t = me['tris']; own = (json.load(open(ws + '/out/build.json')).get('expr') or {}).get('tris', 0) if quick else json.load(open(C + 'expr.json')).get('tris') or 0 if os.path.exists(C + 'expr.json') else 0; lim = T.get('tris', G['tris_full' if full else 'tris'])      # what the kit cuts into the face itself is not on the modeller's account
     gate('mesh', f'triangles (without the {own} of the kit\'s mouth and sockets)', t - own, f"<= {lim}", t - own <= lim)
     bad = []
     for v in ('front', 'q', 'side', 'back', 'ql'):                     # pixels where the first thing seen is the back of a face
@@ -108,15 +108,19 @@ def main(ws):
     if not T.get('raw'):
         for need in T.get('parts', []): 
             if not any(n == need or n.startswith(need) for n in parts): gate('mesh', f'part "{need}"', 'missing', 'present', False)
-    I = lambda n: on(rgba(C + n + '.png')); turn = [I(f'turn_{i:02d}') for i in range(12)] + [I('turn_hi'), I('turn_lo')]
+    I = lambda n: on(rgba(C + n + '.png')); clay = lambda: sheet([[I(f'clay_{v}') for v in ('front', 'q', 'side', 'backq')], [I(f'faceclay_{v}') for v in ('front', 'q', 'side', 'low')]], ws + '/out/look_clay.jpg', 1900)
+    bend = lambda: sheet([[I('bend_clay_front'), I('bend_clay_q'), I('bend_clay_side'), I('bend_tex_q')]], ws + '/out/look_bend.jpg', 1900) if os.path.exists(C + 'bend_tex_q.png') and me.get('bend') is not None else None
+    if quick:
+        clay(); bend(); bad = [g for g in out if not g['ok']]; L = [f'QUICK: {len(bad)} of {len(out)} gates of shape, form and mesh fail'] + [f"  FAIL [{g['stage']}] {g['name']}: {g['value']} (want {g['limit']})" + (f"  -> {g['hint']}" if g['hint'] else '') for g in bad] + (['  look [arm] ' + arm] if arm else [])
+        print('\n'.join(L + ['new: look_views.jpg look_face.jpg look_clay.jpg look_bend.jpg, colours as a draft. Colours, lines, expressions and every other picture: ./mq.sh check'])); sys.exit(2 if bad else 0)
+    turn = [I(f'turn_{i:02d}') for i in range(12)] + [I('turn_hi'), I('turn_lo')]
     if len(stains): turn = [unseen.mark(p, S, stains, v, (0, 0, .5, FR)) for p, v in zip(turn, [(i * 30, 0) for i in range(12)] + [(35, 35), (-35, -20)])]
-    sheet([turn[:7], turn[7:]], ws + '/out/look_turn.jpg', 1900); sheet([[I(f'clay_{v}') for v in ('front', 'q', 'side', 'backq')], [I(f'faceclay_{v}') for v in ('front', 'q', 'side', 'low')]], ws + '/out/look_clay.jpg', 1900)
+    sheet([turn[:7], turn[7:]], ws + '/out/look_turn.jpg', 1900); clay(); bend()
     if full: up = [I(f'upper_{i}') for i in range(8)]; sheet([up[:4], up[4:]], ws + '/out/look_upper.jpg', 2000)      # a full-size face is 60 pixels wide in look_turn: head and trunk again, twice as near
     sheet([[I('wire_q'), I('facewire_front'), I('facewire_q')]], ws + '/out/look_wire.jpg', 1900)
     n = len(me.get('details', [])); D = [[tag(I(f'detail_{m}_{i:02d}'), me['details'][i][0] if m == 'tex' else '') for i in range(n)] for m in ('tex', 'clay')]
     if n: pad = [np.zeros_like(D[0][0])] * (-n % 7); D = [r + pad for r in D]; sheet([r[k:k + 7] for k in range(0, len(D[0]), 7) for r in D], ws + '/out/look_detail.jpg', 2400)
     sheet([[I(f'hair_{i}') for i in range(4)], [I(f'hair_{i}') for i in range(4, 8)]], ws + '/out/look_hair.jpg', 2000)
-    if os.path.exists(C + 'bend_tex_q.png') and me.get('bend') is not None: sheet([[I('bend_clay_front'), I('bend_clay_q'), I('bend_clay_side'), I('bend_tex_q')]], ws + '/out/look_bend.jpg', 1900)
     expr(ws, C, G, gate, I)
     ok = all(g['ok'] for g in out); json.dump(dict(ok=ok, gates=out), open(ws + '/out/report.json', 'w'), indent=1)
     L = [f"{'PASS' if ok else 'FAIL'}: {sum(g['ok'] for g in out)}/{len(out)} gates"]
