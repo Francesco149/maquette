@@ -96,14 +96,14 @@ class Touch:
             if len(X) < 8: continue
             X, N, W = np.array(X), np.array(N), np.array(W); c = [int(W.argmax())]; q = np.linalg.norm(X - X[c[0]], axis=1)
             while len(c) < min(90, len(X)): c.append(int(q.argmax())); q = np.minimum(q, np.linalg.norm(X - X[c[-1]], axis=1))
-            s.at[b] = dict(X=X[c], N=N[c], w=W[c], yields=ss((W[c] - .3) / .4), h=h, out=float(np.linalg.norm(t - h)), par=d['parent'], most=GIVE[d['kind']] * float(np.linalg.norm(t - h)) + .010)      # and the cloth on both
+            s.at[b] = dict(X=X[c], N=N[c], w=W[c], yields=ss((W[c] - .3) / .4), h=h, out=float(np.linalg.norm(t - h)), par=d['parent'], most=GIVE[d['kind']] * float(np.linalg.norm(t - h)) + .014)      # and the cloth on both
         if not s.at: return
         for sd, (nm, g) in C.SIDES.items():
             for b, a0, a1 in (('UpperArm', .3, 1.), ('LowerArm', 0., 1.), ('Hand', 0., 1.7)):
                 r = C.cap_of(nm + b); bn = C.B[nm + b]; p, q = np.array(bn.head_local), np.array(bn.tail_local); D = []
                 for o in O:
                     if cls.get(o.name) != 'sleeve' or b == 'Hand' or np.mean([v.co.x for v in o.data.vertices]) * g < 0: continue
-                    if o.name in sheets: r = max(r, C.cap_of(nm + b) + .006); continue      # one wall of a wide one
+                    if o.name in sheets: r = max(r, C.cap_of(nm + b) + .013); continue      # one wall of a wide one, and the room it falls in (sleeve.py pad, on both sides)
                     V = np.array([v.co for v in o.data.vertices]); u = (V - p) @ (q - p) / ((q - p) @ (q - p)); m = (u > a0) & (u < a1); D += list(np.linalg.norm(V[m] - p - u[m, None] * (q - p), axis=1))
                 s.caps.append((nm + b, p + (q - p) * a0, p + (q - p) * a1, max(r, float(np.percentile(D, 70))) if len(D) > 6 else r))
         for d in s.at.values(): d['room'] = [float(off(d['X'], p, q)[1].min()) for _, p, q, _ in s.caps]      # what lies on her as she is made presses nothing
