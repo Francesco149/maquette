@@ -53,20 +53,24 @@ def weigh(rig):
     """rig.py: its share of the weights, by place alone, the same for skin and for whatever lies over it. A skirt's columns, a head and a hand give nothing;
     nor does a sash, or anything within its height: it holds what it is tied over."""
     from scipy.spatial import cKDTree
-    held = getattr(rig, 'band', None); skin = rig.V('body'); kd = cKDTree(skin)
-    for n, (names, W) in list(rig.weights.items()):
+    held = getattr(rig, 'band', None); skin = rig.V('body'); kd = cKDTree(skin); [d.update(rests=round(float(np.clip((held['hi'] + .03 - rig.bones[b][1].z + .7 * d['r']) / .03, 0, 1)), 2)) for b, d in rig.soft.items() if held and d['kind'] == 'bust' and rig.bones[b][1].z > held['hi']]; worn = {b: [] for b in rig.soft}; on_ = []
+    for n, (names, W) in sorted(rig.weights.items(), key=lambda q: rig.cls[q[0]] == 'skin'):
         if rig.cls[n] in ('head', 'hair', 'shoe', 'band') or n.startswith('hand'): continue
-        X = rig.V(n)
+        X = rig.V(n); near = None
+        if rig.cls[n] == 'skin' and on_: q, i = cKDTree(np.vstack(on_)).query(X, 3); k = 1 / (q + .001); near = i, k / k.sum(1)[:, None], np.clip((.016 - q[:, 0]) / .007, 0, 1)      # and skin under cloth with that cloth, last
+        if rig.cls[n] == 'cloth': on_.append(X)
         if rig.cls[n] != 'skin':                                         # cloth goes with the very skin it lies over: measured where that is, or one would come through the other
             q, i = kd.query(X, 4); k = 1 / (q + .001); on = np.clip((.045 - q[:, 0]) / .02, 0, 1)[:, None]; X = X * (1 - on) + (skin[i] * k[..., None]).sum(1) / k.sum(1)[:, None] * on
         W0 = W / (W.sum(1, keepdims=True) + 1e-12); names = list(names); W = W0.copy(); used = np.zeros(len(X)); add = []
         for b, d in rig.soft.items():
             p, q = rig.bones[b][:2]; sd = 'left' if b.startswith('left') else 'right'; cols = [names.index(c) for g in GIVES[d['kind']] for c in (g, sd + g) if c in names]
-            if not cols: continue
             f = reach(X, dict(root=p, tip=q, r=d['r']))
             if held and d['kind'] == 'bust': f = f * ss((X[:, 2] - held['hi'] + .004) / .05)
             if b.startswith('left'): f = f * ss(X[:, 0] / .012 + .5)                      # the middle belongs to both sides, half each
             if b.startswith('right'): f = f * ss(-X[:, 0] / .012 + .5)
+            if rig.cls[n] == 'cloth': worn[b].append(f)
+            if near: f = f * (1 - near[2]) + (np.concatenate(worn[b])[near[0]] * near[1]).sum(1) * near[2]
+            if not cols: continue
             take = W0[:, cols] * (f * (1 - used))[:, None]; used = np.minimum(1, used + f * (1 - used))
             if take.max() > .02: W[:, cols] = np.maximum(W[:, cols] - take, 0); add.append((b, take.sum(1)))
         if add: rig.weights[n] = (names + [b for b, _ in add], np.hstack([W, np.array([t for _, t in add]).T]))
@@ -92,7 +96,7 @@ class Touch:
             if len(X) < 8: continue
             X, N, W = np.array(X), np.array(N), np.array(W); c = [int(W.argmax())]; q = np.linalg.norm(X - X[c[0]], axis=1)
             while len(c) < min(90, len(X)): c.append(int(q.argmax())); q = np.minimum(q, np.linalg.norm(X - X[c[-1]], axis=1))
-            s.at[b] = dict(X=X[c], N=N[c], w=W[c], h=h, out=float(np.linalg.norm(t - h)), par=d['parent'], most=GIVE[d['kind']] * float(np.linalg.norm(t - h)) + .010)      # and the cloth on both
+            s.at[b] = dict(X=X[c], N=N[c], w=W[c], yields=ss((W[c] - .3) / .4), h=h, out=float(np.linalg.norm(t - h)), par=d['parent'], most=GIVE[d['kind']] * float(np.linalg.norm(t - h)) + .010)      # and the cloth on both
         if not s.at: return
         for sd, (nm, g) in C.SIDES.items():
             for b, a0, a1 in (('UpperArm', .3, 1.), ('LowerArm', 0., 1.), ('Hand', 0., 1.7)):
@@ -115,11 +119,11 @@ class Touch:
         for _ in range(6):
             X = X0 + w * e; best = (.0004, None)
             for (a, q, r), room in zip(s.solid, d['room']):
-                v, l = off(X, a, q); i = int(l.argmin()); over = v[i] @ N[i] > .8 * l[i] and l[i] < .7 * d['out']; need = min(r, room) + (l[i] if over else -l[i])      # its middle already under the skin: back out the way it came
-                if need > best[0]: best = (need, (-N[i] if over else v[i] / l[i]) / d['w'][i])
+                v, l = off(X, a, q); i = int(l.argmin()); over = v[i] @ N[i] > .8 * l[i] and l[i] < .7 * d['out']; need = min(r, room) + (l[i] if over else -l[i]); need *= d['yields'][i]      # its middle already under the skin: back out the way it came
+                if need > best[0]: best = (need, -N[i] if over else v[i] / l[i])
             for V in s.dots:
-                v = V[:, None] - X[None]; l = np.linalg.norm(v, axis=2); j = l.argmin(1); k = np.arange(len(V)); dp = -np.einsum('ij,ij->i', v[k, j], N[j]) + .002; dp = np.where(l[k, j] < .6 * d['out'], dp, 0); i = int(dp.argmax())
-                if dp[i] > best[0]: best = (dp[i], -N[j[i]] / d['w'][j[i]])
+                v = V[:, None] - X[None]; l = np.linalg.norm(v, axis=2); j = l.argmin(1); k = np.arange(len(V)); dp = -np.einsum('ij,ij->i', v[k, j], N[j]) + .002; dp = np.where(l[k, j] < .6 * d['out'], dp, 0) * d['yields'][j]; i = int(dp.argmax())
+                if dp[i] > best[0]: best = (dp[i], -N[j[i]])
             if best[1] is None: break
             e = e + best[1] * best[0] * .8; l = np.linalg.norm(e)
             if l > d['most']: e *= d['most'] / l
@@ -130,7 +134,7 @@ class Swing:
     def __init__(s, C, info, more=None):
         s.C, s.B, s.x = C, {}, {}; more = more or {}
         for b, d in (info.get('soft') or {}).items():
-            amt = float(more.get(d['kind'], d['amount'])); _, hz, damp, lim = KIND[d['kind']]; bn = C.B[b]; s.B[b] = dict(amt=amt, w=2 * math.pi * hz * math.sqrt(.05 / d['r']), damp=damp, lim=lim * d['r'] * min(1.5, max(amt, .01)), par=d['parent'], tip=bn.tail_local.copy())
+            amt = float(more.get(d['kind'], d['amount'])); _, hz, damp, lim = KIND[d['kind']]; bn = C.B[b]; s.B[b] = dict(amt=amt, w=2 * math.pi * hz * math.sqrt(.05 / d['r']), damp=damp, lim=lim * d['r'] * min(1.5, max(amt, .01)), par=d['parent'], rests=d.get('rests', 0.), tip=bn.tail_local.copy())
         s.touch = Touch(C, info, info.get('soft') or {}) if s.B else None; s.e = {}; s.moved = {}; s.r = {b: d['r'] for b, d in (info.get('soft') or {}).items()}
     def bulge(s, p, out):
         """How much further out (along out) a point at her surface is than it was modelled, by what has swung or been pressed there."""
@@ -148,6 +152,7 @@ class Swing:
             v = v + (-A - u * d['w'] ** 2 - v * 2 * d['damp'] * d['w'] + (down - q @ down) * G) * dt; u = u + v * dt
             if u.length > 6 * d['lim']: u = u.normalized() * 6 * d['lim']; v = v * .5
             s.x[b] = [u, v, T, V]; o = u * d['amt'] * rest; o = o / (1 + o.length / d['lim'])      # it gives way less the further it goes: no stop one could see
+            low = q @ down; o = o - low * (max(0., o.dot(low)) * .75 * d['rests'])      # a sash right under a breast carries it: up it bounces, down it does not go through
             h = C.arm.matrix_world @ (par.matrix @ C.B[d['par']].matrix_local.inverted() @ C.B[b].head_local); r = T - h; Q = r.rotation_difference(r + o) @ q; C.set_world(C.arm, b, Q); s.moved[b] = (o, d['par'])
             if T_ and b in T_.at:                                         # pressed: at once as far as it must, and back in a fifth of a second, slowing down
                 e, ev = s.e.get(b, (np.zeros(3), np.zeros(3))); w = 11.; ev = ev + (-e * w * w - ev * 2 * w) * dt; was = e; e1 = e + ev * dt; e = T_.push(b, np.array(Q.to_matrix()), np.array(h), e1)
