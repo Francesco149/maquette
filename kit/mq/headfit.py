@@ -106,6 +106,7 @@ def rows(H, P, q, hw, F, reach, cap=900, film=False):
     if hasattr(H, 'naked') and E[5].any():
         k = E[5] & ((H.a[E[4]] * q[0] < 0) | (abs(q[0]) < 12) | (abs(H.a[E[4]]) < .12)) & (H.B[E[4]].sum(1) > .5); w[E[5]] = 0      # not the near jaw, which rises to an ear the drawing hides
         if k.any(): r[k], w[k] = skin_ends(E, F, .35 * H.W * q[3], k)
+    elif hasattr(H, 'hid'): w[E[5]] = 0                                    # a lock before the far cheek looks like its outline; the bald film knows better
     for c, i in eye.values():                                              # as much as sixty places on lines; in a film she may look aside
         for n in ((1., 0.), (0., 1.)): p = project(P[None, i], H.at, q)[0][0]; E = [np.concatenate([e, np.array([x], e.dtype).reshape((1,) + e.shape[1:])]) for e, x in zip(E, (p, n, H.L[i], H.L[i], i, False))]; r = np.r_[r, (c - p) @ n]; w = np.r_[w, (20. if film and len(eye) < 2 else 60.) * max(w.sum(), 1) / max(len(w), 1) / .6]
     X = P[E[4]]; p0, _ = project(X, H.at, q); J = np.zeros((len(r), 6))
@@ -316,7 +317,10 @@ def form(H, ws, c):
     return X, {k for k in ('room', 'mouth', 'bump', 'corner', 'curve') if X[k] == X[k] and (X[k] < L[k] + .01 if k in ('room', 'curve') else X[k] > L[k] * .93)}      # a little inside: the finished model comes out a hundredth off
 
 def main():
-    a = sys.argv[1:]; ws = os.path.abspath(a[0]); B = json.load(open(ws + '/out/build.json'))['face']; T = json.load(open(ws + '/ref/task.json')); H = Head(ws, B); D = drawings(ws, H, T, ('q', 'side')) + pictures(ws, H) + bald(ws, H, T.get('bald')); films = []
+    a = sys.argv[1:]; ws = os.path.abspath(a[0]); B = json.load(open(ws + '/out/build.json'))['face']; T = json.load(open(ws + '/ref/task.json')); H = Head(ws, B); Z = bald(ws, H, T.get('bald')); films = []
+    if any(v['src'] == 'film' for v in Z): H.hid = 1
+    D = drawings(ws, H, T, ('q', 'side')) + pictures(ws, H) + Z
+    for v in D: v['weight'] *= .3 if hasattr(H, 'hid') and not v.get('bare') else 1
     for v in D:
         if 'good' not in v: v['q'], v['good'], v['off'] = pose(H, H.P, v['q'], v['F'], v['far'])
     small = Head(ws, B, 46) if a[1:] else None
@@ -328,7 +332,7 @@ def main():
     say = {}; zero = np.zeros(NC); copy = lambda G: [dict(v) for v in G]
     for v in D: say[v['name']] = at_places(solve(H, copy([v]), zero))
     if len(films) > 2: say[f'film ({len(films)} frames)'] = at_places(solve(H, copy(films), zero, rounds=8))
-    c = solve(H, V, zero); much = max(map(abs, at_places(c).values())) > .1 if any(v['src'] == 'film' for v in V) else np.abs(c).max() > .04      # a film of a head that is right still wants a cheek .09 nearer
+    c = solve(H, V, zero); much = max(abs(at_places(c)[n]) for n in ('eye', 'cheek')) > .07 if any(v['src'] == 'film' for v in V) else np.abs(c).max() > .04      # the film of a head that is right asked for .05
     X0, bad0 = form(H, ws, zero); C = c.reshape(len(HN), len(AN)); C[:3, 1:3] = np.maximum(C[:3, 1:3], C[:3, :1] - max(0, X0['curve'] - X0['need'] - .015))      # beside the mouth the cheek must go on falling back; further out it may be as full as it is drawn
     share, new = next((t, b) for t in np.arange(20, -1, -1) / 20 for b in [form(H, ws, t * c)[1] - bad0] if not b or not t); why = form(H, ws, c)[1] - bad0; c = share * c; [v.update(q=pose(G, G.bent(c), v['q'], v['F'], v['far'] * .3, film=v['src'] == 'film')[0]) for v in V for G in [H.bare() if v.get('bare') else H]]; X1, bad1 = form(H, ws, c); say['together'] = at_places(c); before = [left(H, zero, dict(v, q=pose(*(lambda G: (G, G.P))(H.bare() if v.get('bare') else H), v['q'], v['F'], v['far'] * .3, film=v['src'] == 'film')[0])) for v in V]; after = [left(H, c, v) for v in V]
     for v in front: W_ = wider(H, v); print('without hair, from the front, her face is drawn wider (+) than yours by, each side: ' + ', '.join(f'{x:+.2f} at height {h}' for h, x in W_.items()) + ('   <- outline= of Face: what the hair hides was guessed too narrow or too wide' if max(map(abs, W_.values()), default=0) > .06 else ''))
