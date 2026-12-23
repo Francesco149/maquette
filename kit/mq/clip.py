@@ -541,7 +541,7 @@ def face(c, t, objs):
 
 # ------------------------------------------------------------ springs
 SPR = {'hair': dict(stiff=.05, damp=.1, grav=1., pad=.008, limit=35), 'sleeve': dict(stiff=.1, damp=.12, grav=.8, pad=.018, limit=50), 'skirt': dict(stiff=.3, damp=.2, grav=.5, pad=.006, limit=25),
-       'tail': dict(stiff=.052, damp=.11, grav=0., pad=.006, limit=30, wag=1.3)}      # a tail and a long ear: each bone follows the one before it (Springs.trail), so they bend along their length; wag: how much a tail sways by itself (degrees more at every bone); limit: of each joint
+       'tail': dict(stiff=.028, damp=.1, grav=0., pad=.006, limit=36, wag=1.2)}      # a tail and a long ear: each bone follows the one before it (Springs.trail), so they bend along their length; wag: how much a tail sways by itself (degrees more at every bone); limit: of each joint
 LED = .55                                                                    # how far a third of a frame takes hair and skirt to where the film has them
 DRESSED = .034                                                               # a sleeve round an arm, for the hair
 def kind_of(ch): return 'skirt' if ch.startswith('skirt') else ch.split('_')[0]
@@ -666,7 +666,7 @@ def steady_chains(c, D, UP):
     for k in ('skirt', 'hair', 'tail_'):
         q = [b for b in bs if b.startswith(k)]
         if not q: continue
-        th = [2 * math.pi * int(b[5:].split('.')[0]) / N for b in q] if k == 'skirt' else None; X = steady.ease(np.array([[list(d[b]) for b in q] for d in D]), None if th is None else np.array([(math.sin(t), -math.cos(t), 0) for t in th]), c.loop, .045 if k == 'skirt' else .08); E.update({b: X[:, i] for i, b in enumerate(q)})
+        th = [2 * math.pi * int(b[5:].split('.')[0]) / N for b in q] if k == 'skirt' else None; X = steady.ease(np.array([[list(d[b]) for b in q] for d in D]), None if th is None else np.array([(math.sin(t), -math.cos(t), 0) for t in th]), c.loop, dict(skirt=.045, hair=.08).get(k, .11)); E.update({b: X[:, i] for i, b in enumerate(q)})
     for f, r in enumerate(REC):
         Q = {b: rest_dir(arm, b).rotation_difference(Vector(e[f])) for b, e in E.items()}
         for b in E: p = P[b].parent.name; rl = B[b].matrix_local.to_3x3().to_quaternion(); r[b] = (rl.inverted() @ (Q[p] if p in Q else UP[f][b]).inverted() @ Q[b] @ rl, r[b][1])
