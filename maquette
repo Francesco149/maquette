@@ -5,7 +5,7 @@
 #   ./maquette refs prompts|draw|compare|bend|crop|cut ...   a turnaround from one drawing (tools/draw_refs.py)
 #   ./maquette task NAME --front F --side S ...     pictures become a task, checked against each other (tools/sheet_to_task.py)
 #   ./maquette new TASK LABEL [--base RUN] [--go]   a workspace runs/LABEL for the modelling agent; --go starts one in the background
-#   ./maquette rig FROM LABEL [--go]                work in progress: rig a finished model, check it, give it the ready moves; --go starts an agent that looks at the rig and finishes it
+#   ./maquette rig FROM LABEL [--go]                work in progress: rig a finished model, check it, try it in idle and walk; --go starts an agent that looks at the rig and finishes it
 #   ./maquette animate LABEL 'who she is'           work in progress: one agent per clip, side by side; from the film where there is one (./mq.sh film-make in runs/LABEL first)
 #   ./maquette join LABEL [NAME]                    their clips together, checked, as files to hand over
 #   ./maquette motion FILE [CLIP]                   your own reference animation as a picture sheet and numbers an agent can key from
@@ -80,11 +80,11 @@ new)
 rig)
   shift; GO=; A=(); for a in "$@"; do [ "$a" = --go ] && GO=1 || A+=("$a"); done; [ ${#A[@]} = 2 ] || die 'maquette rig FROM LABEL [--go]'; L=${A[1]}; name "$L"; F=$R/${A[0]}; W=$R/$L; [ -f "$F/out/model.blend" ] || die "$F has no built model"; [ -e "$W" ] && die "$W exists: pick another label"
   kit "$W" RIG.md ANIM.md; cp "$F/model.py" "$W/"; for d in ref base parts; do [ -d "$F/$d" ] && cp -R "$F/$d" "$W/$d"; done; cp "$F/out/model.blend" "$F/out/build.json" "$W/out/"; mkdir -p "$W/clips"; cp "$H/kit/clips.py" "$W/clips.py"
-  for c in idle walk jump greet; do printf "c = moves.%s('%s')\n" $c $c > "$W/clips/$c.py"; done; (cd "$W" && ./mq.sh rig && ./mq.sh anim) || true; commit "$W"; echo "workspace: $W"
+  for c in idle walk jump greet; do printf "c = moves.%s('%s')\n" $c $c > "$W/clips/$c.py"; done; (cd "$W" && ./mq.sh rig && ./mq.sh anim idle,walk --fast) || true; commit "$W"; echo "workspace: $W"
   n=$(grep -c '^- FAIL' "$W/out/rig_report.md" 2>/dev/null || true); m=$(grep -cE '^- FAIL (covered|seen|stretch|inside)' "$W/out/anim_report.md" 2>/dev/null || true); [ -f "$W/out/rig.blend" ] || echo 'NO RIG was made: out/rig.log'
-  P='Read AGENTS.md in this folder and finish the rig by it. ./mq.sh rig and ./mq.sh anim have run once: begin with out/rig_report.md, out/look_rig.jpg and out/anim_report.md. Work until it is done as AGENTS.md says. Do not ask questions: decide and note it in NOTES.md.'
+  P='Read AGENTS.md in this folder and finish the rig by it. ./mq.sh rig and ./mq.sh anim idle,walk --fast have run once: begin with out/rig_report.md, out/look_rig.jpg and out/anim_report.md. Work until it is done as AGENTS.md says. Do not ask questions: decide and note it in NOTES.md.'
   if [ -n "$GO" ]; then go "$W" "mq-$L" "$P"
-  else echo "the rig: ${n:-0} gates fail (out/rig_report.md); the ready moves: ${m:-0} faults that come from a rig (out/anim_report.md). Green or not, somebody has to look: out/look_rig.jpg, out/look_anim_*.jpg. An agent finishes it in that folder with this instruction (--go starts one):"; echo "  $P"; fi ;;
+  else echo "the rig: ${n:-0} gates fail (out/rig_report.md); idle and walk: ${m:-0} faults that come from a rig (out/anim_report.md). Green or not, somebody has to look: out/look_rig.jpg; ./mq.sh anim bakes and draws all four ready moves. An agent finishes it in that folder with this instruction (--go starts one):"; echo "  $P"; fi ;;
 animate)
   [ $# -ge 3 ] || die "maquette animate LABEL 'who she is'"; W=$R/$2; [ -f "$W/out/rig.blend" ] || die "$W is not rigged (./maquette rig)"
   for f in "$W"/clips/*.py; do c=$(basename "$f" .py); X=$W-$c; [ -e "$X" ] && { echo "$X exists, skipped"; continue; }
