@@ -155,6 +155,6 @@ class Swing:
             low = q @ down; o = o - low * (max(0., o.dot(low)) * .75 * d['rests'])      # a sash right under a breast carries it: up it bounces, down it does not go through
             h = C.arm.matrix_world @ (par.matrix @ C.B[d['par']].matrix_local.inverted() @ C.B[b].head_local); r = T - h; Q = r.rotation_difference(r + o) @ q; C.set_world(C.arm, b, Q); s.moved[b] = (o, d['par'])
             if T_ and b in T_.at:                                         # pressed: at once as far as it must, and back in a fifth of a second, slowing down
-                e, ev = s.e.get(b, (np.zeros(3), np.zeros(3))); w = 11.; ev = ev + (-e * w * w - ev * 2 * w) * dt; was = e; e1 = e + ev * dt; e = T_.push(b, np.array(Q.to_matrix()), np.array(h), e1)
+                e, ev = s.e.get(b, (np.zeros(3), np.zeros(3))); w = 11.; ev = ev + (-e * w * w - ev * 2 * w) * dt; was = e; e1 = e + ev * dt; e = T_.push(b, np.array(Q.to_matrix()), np.array(h), e1); e = e - np.array(low) * (max(0., float(e @ np.array(low))) * .75 * d['rests'])
                 if np.linalg.norm(e - e1) > 1e-5: ev = np.zeros(3)
                 s.e[b] = (e, ev); s.moved[b] = (o + Vector(e), d['par']); M = C.arm.matrix_world.to_3x3() @ par.matrix.to_3x3() @ (C.B[d['par']].matrix_local.inverted() @ C.B[b].matrix_local).to_3x3(); C.P[b].location = M.inverted() @ Vector(e); ax = np.array((Q @ (C.B[b].tail_local - C.B[b].head_local)).normalized()); k = 1 + .35 * min(1., max(0., -float(e @ ax)) / T_.at[b]['out']); C.P[b].scale = (k, 1., k)      # and it spreads
