@@ -105,7 +105,8 @@ def body(name, torso, arm, leg, mat='body', seg=20, shoulder=(1, 4), texel=1.0, 
     [(x, y, z, rx, front, back), ...] from the trunk outwards; mirrored. The arm leaves the torso grid between torso
     rings shoulder[0] and shoulder[1] counted from the top (a 4-cell-wide hole), the legs split at the crotch:
     no seam or cut anywhere a joint bends. arm=None: the kit's own arm through the marked joints, for a figure of so many heads (limbs.py); hand('hand.L', BODY) then grows out of it
-    (two torso rows open, as in shoulder=(4, 6), make the arm twelve-sided like the hand). joints = {'elbow.L': (x,y,z,radius), ...} marks what the deform gate bends."""
+    (two torso rows open, as in shoulder=(4, 6), make the arm twelve-sided like the hand). leg=None: the kit's own leg too; leg=dict(front=[(z, inner x, outer x), ...]): as wide as the front view shows it, and the side the kit's. joints = {'elbow.L': (x,y,z,radius), ...} marks what the deform gate bends."""
+    if leg is None or isinstance(leg, dict): leg = limbs.leg(*(joints[k + '.L'] for k in ('hip', 'knee', 'ankle')), **{'heads': heads, 'top': torso[0], **(leg or {})})
     if arm is None: kn = (joints.get('knee.L') or leg[len(leg) // 2])[2]; t = min(leg, key=lambda r: abs(r[2] - (leg[0][2] + kn) / 2)); arm = limbs.arm(*(joints[k + '.L'] for k in ('shoulder', 'elbow', 'wrist')), heads, thigh=(2 * t[3] + t[4] + t[-1]) / 4)      # what a sleeve hides follows from the thigh
     n = seg; assert n % 4 == 0; hf = n // 2; m = len(torso)
     V = [ring((0, y, z), rx, f, b, n, None, sq) for z, y, rx, f, b in torso]; V = list(np.vstack(V)); UV = []
@@ -452,4 +453,4 @@ def sleeve(name, hole, over, under, edge, arm, rows=9, ease=.008, gap=.005, open
     p = Part(name, V, F, uv, mat, texel=texel, kind='sleeve'); p.wrap = (N, ac[-1]); p.shell = n; p.rows = R; p.cuff = float(al_[-1]); p.around = ac; return p
 
 from . import limbs                                                    # the arm and the hand (they are made of what is above)
-from .limbs import arm, hand, weld
+from .limbs import arm, leg, hand, weld

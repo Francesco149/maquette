@@ -1,5 +1,6 @@
 """An arm and a hand that need no session of their own: what two characters' worth of looking found, as numbers relative to her size, for any figure from 2.5 to 7 heads.
   ARM = arm(shoulder, elbow, wrist, heads=2.7)      rings for body(); body(arm=None, joints=...) does it by itself
+  LEG = leg(hip, knee, ankle, heads=6.5, front=[(z, inner x, outer x), ...])     the same for the leg, from what the front view shows; body(leg=None) by itself
   hand('hand.L', BODY)                              grows out of that arm: same twelve points, same slope, where the forearm points
   apart(BODY)                                       her texture: no two places on one texel (build.py calls it)
 What was wrong before and is right here: the forearm is fullest a third below the elbow and tapers all the way; the wrist is round, not a ribbon; the heel of the hand is as deep as the wrist; the knuckles step down and in toward the little
@@ -26,6 +27,34 @@ def arm(shoulder, elbow, wrist, heads=2.7, wide=1.0, size=None, thigh=None):
             k = float(f(x)); k = 1 + (k - 1) * wide; c = P + (Q - P) * x; k *= 1 + (full - 1) * float(np.interp(x, (.7, 1.), (1., .5)) if up else np.interp(x, (0, .45), (.5, 0))); r = w * k; e = (w if up else w + (d - w) * x) * k; deep = 1.12 if up and x < .2 else 1.03      # as deep as wide; only the wrist of a full-size figure is a little flat
             out.append((c[0], c[1] - (0 if up else .05 * w * np.sin(np.pi * x)), c[2], r, e * deep, e * deep))
     return [tuple(float(v) for v in r) for r in out]
+
+# ---- a leg: its front picture gives the widths, the side comes from here. Along the thigh (0 hip, 1 knee) and the shin (0 knee, 1 ankle): how wide between the named places, how far it reaches forward and back of the bones, in its own half widths there, chibi | full size,
+# and how far its middle leans outward. The calf's belly lies high at the back, the shin before it is nearly straight, the hollow of the knee is shallow and long, the thigh is fullest under the seat.
+THIGH = [(.03, 1.04, 1.08, 1.15, 1.12, 1.34, 0), (.14, 1.06, 1.08, 1.16, 1.10, 1.32, 0), (.20, None, 1.075, 1.18, 1.08, 1.30, 0), (.26, 1.055, 1.07, 1.19, 1.06, 1.27, 0), (.39, 1.03, 1.06, 1.19, 1.03, 1.21, 0), (.52, .99, 1.05, 1.17, 1.02, 1.14, 0), (.65, None, 1.05, 1.13, 1.0, 1.06, 0), (.77, None, 1.05, 1.10, 1.0, 1.0, 0), (.87, None, 1.04, 1.10, 1.0, .985, 0), (.945, None, 1.03, 1.10, 1.0, .99, 0), (1., 1., 1.02, 1.09, 1.0, 1.01, 0)]
+SHIN = [(.06, None, 1.0, 1.03, 1.02, 1.05, .01), (.13, None, .99, .96, 1.05, 1.12, .03), (.21, .985, .98, .90, 1.07, 1.19, .03), (.30, 1., .97, .86, 1.08, 1.21, 0), (.41, .965, .97, .84, 1.07, 1.20, -.03), (.54, .85, .97, .86, 1.06, 1.20, -.03), (.68, None, .98, .92, 1.05, 1.22, -.01), (.82, None, 1.0, .99, 1.05, 1.24, 0), (.93, None, 1.02, 1.04, 1.06, 1.18, 0), (1., 1., 1.04, 1.08, 1.06, 1.13, 0)]
+def leg_widths(thigh, heads):
+    """Half widths at knee, calf and ankle that go with a thigh so wide halfway down (body heights): measured on five bodies from slender to very heavy; the ankle hardly follows."""
+    t = float(np.clip(tall(heads), 0, 1)); return tuple(float(mix(a, b, t)) for a, b in zip((.83 * thigh, .81 * thigh, .56 * thigh), (.008 + .49 * thigh, .008 + .585 * thigh, .0115 + .13 * thigh)))
+def leg(hip, knee, ankle, heads=6.5, thigh=None, front=(), top=None, foot=None):
+    """HER LEFT leg as rings for body(), hip to ankle: the three joints, how many heads tall she is, thigh = its half width halfway to the knee, front = what the FRONT picture shows of it, [(z, inner x, outer x), ...] at any heights (a slit or a hem shows a piece: that is
+    enough, the rest follows from it). No picture need say how it goes from the side. top = the trunk's lowest ring (z, y, rx, front, back): the thigh flows out of it; body(leg=None) gives it. foot = the rings below the ankle; None: two that end in a shoe."""
+    H, K, N = (A(p)[:3] for p in (hip, knee, ankle)); t = float(np.clip(tall(heads), 0, 1)); F = sorted((tuple(map(float, r)) for r in front), reverse=True); mid = H[2] + (K[2] - H[2]) * .5
+    if thigh is None: thigh = float(np.interp(mid, [r[0] for r in F[::-1]], [(r[2] - r[1]) / 2 for r in F[::-1]])) if F and F[0][0] >= mid >= F[-1][0] else float(mix(.026, .040, t))
+    k, c, n = leg_widths(thigh, heads); R = []
+    w1 = G.table([(u, r * thigh) for u, r, *_ in THIGH if r and u < 1] + [(1., k)]); w2 = G.table([(0, k)] + [(u, c * r) for u, r, *_ in SHIN if r and u < 1] + [(1., n)])
+    for P, Q, T, w in ((H, K, THIGH, w1), (K, N, SHIN, w2)):
+        for u, _, fc, ff, bc, bf, lean in T:
+            C = P + (Q - P) * u; r = float(w(u)); f, b = float(mix(fc, ff, t)), float(mix(bc, bf, t)); R.append([C[0] + lean * t * r, C[1], C[2], r, f, b])
+    R = A(R); z = R[:, 2]
+    if F:                                                              # the picture's edges where it has them; above and below them the nearest one's share more or less than usual
+        zf = A([r[0] for r in F])[::-1]; hw = A([(r[2] - r[1]) / 2 for r in F])[::-1]; mx = A([(r[2] + r[1]) / 2 for r in F])[::-1]; base = lambda j: np.interp(zf, z[::-1], R[::-1, j]); R[:, 3] *= np.interp(z, zf, hw / base(3)); R[:, 0] += np.interp(z, zf, mx - base(0))
+    R[:, 4:] *= R[:, 3:4]; j = np.abs(z - K[2]); s = (H[2] - N[2]) * .06; q = np.clip(1 - j / s, 0, 1); bow = A([np.interp(z, (N[2], K[2], H[2]), (N[i], K[i], H[i])) for i in (0, 1)]).T; line = (H[:2] + N[:2]) / 2; R[:, :2] += (q ** 2 * .12)[:, None] * (line - bow)      # no corner where the two bones meet
+    if top is not None:                                                # out of the trunk: outer edge, belly side and seat side of its last ring run into the thigh's over the first third
+        zt, yt, rx, ft, bt = (float(v) for v in top); g = np.clip(1 - (zt - z) / ((zt - K[2]) * .42), 0, 1); g = g * g * (3 - 2 * g) * .8; e = [R[:, 0] + R[:, 3], R[:, 1] - R[:, 4], R[:, 1] + R[:, 5]]; e = [a + (b - a) * g for a, b in zip(e, (rx * .985, yt - ft * .93, yt + bt * .97))]
+        inner = np.maximum(R[:, 0] - R[:, 3], .0012); inner = inner + (.0012 - inner) * g; R[:, 0] = (e[0] + inner) / 2; R[:, 3] = (e[0] - inner) / 2; y = R[:, 1].copy(); y += g * (yt - y); R[:, 1] = y; R[:, 4] = y - e[1]; R[:, 5] = e[2] - y; R = R[z < zt - .33 * rx]      # below the crotch, which hangs a third of the hip's half width under that ring
+    gap = np.maximum(.0012 - (R[:, 0] - R[:, 3]), 0); R[:, 0] += gap     # two legs, not one: full thighs touch and go outward
+    if foot is None: foot = [(N[0], N[1] - .002 * (1 - u), N[2] * u, n * a, n * b, n * 1.14) for u, a, b in ((.80, 1.04, 1.20), (.60, 1.08, 1.30))]
+    return [tuple(float(v) for v in r) for r in (*R, *foot)]
 
 # ---- the hand's chart, in hand lengths: along the hand, across toward the thumb, out of its back. Four rings of twelve from the thumb's edge of the back round by the little finger to the palm.
 PALM = A([[(.001, .167, .087), (.004, .099, .153), (.005, .003, .178), (.005, -.093, .157), (.004, -.162, .094), (.002, -.189, .006), (0, -.166, -.088), (-.003, -.098, -.152), (-.005, -.005, -.175), (-.005, .092, -.155), (-.004, .162, -.093), (-.002, .189, -.006)],
