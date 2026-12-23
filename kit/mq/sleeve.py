@@ -190,7 +190,7 @@ class Cloth:
                 c = max((x for x in ns if x != a and frozenset((a, x)) not in fs), key=lambda x: -(nrm(X[a] - X[b]) @ nrm(X[x] - X[b])), default=None)
                 if c is not None and nrm(X[a] - X[b]) @ nrm(X[c] - X[b]) < -.3: B.add((min(a, c), max(a, c)))
         s.sets = [(s.batches(E), 0.), (s.batches(D), 'shear'), (s.batches(np.array(sorted(B))), 'bend')]; s.E = E; s.along = dijkstra(G, directed=False, indices=pins).min(0) if len(pins) else X[:, 2].copy()      # how far down the sleeve a point is
-        s.tw = s.partners(); M = (X + X[s.tw]) / 2; s.thick = np.einsum('ij,ij->i', X[s.wall] - X[s.tw[s.wall]], s.normal(M)[s.wall]); Bq = np.array(sorted(B)).reshape(-1, 2); l = np.linalg.norm(M[Bq[:, 0]] - M[Bq[:, 1]], axis=1); k = l > .6 * np.linalg.norm(X[Bq[:, 0]] - X[Bq[:, 1]], axis=1); s.fold = (Bq[k, 0], Bq[k, 1], l[k])
+        s.tw = s.partners(); M = (X + X[s.tw]) / 2; s.thick = np.einsum('ij,ij->i', X[s.wall] - X[s.tw[s.wall]], s.normal(M)[s.wall]); q = s.thick > .002; s.wall, s.thick = s.wall[q], s.thick[q]; Bq = np.array(sorted(B)).reshape(-1, 2); l = np.linalg.norm(M[Bq[:, 0]] - M[Bq[:, 1]], axis=1); k = l > .6 * np.linalg.norm(X[Bq[:, 0]] - X[Bq[:, 1]], axis=1); s.fold = (Bq[k, 0], Bq[k, 1], l[k])
     def batches(s, P):
         col = []; out = []
         for a, b in P.tolist():
@@ -210,7 +210,7 @@ class Cloth:
                 g = d * (c / l)[:, None]; P[a] += g * wa[:, None]; P[b] -= g * wb[:, None]
     def partners(s):
         """The point straight across on the other wall, for every point of the hanging cloth (itself on the fold over the arm and on the seam below). Across: level, square to the way the arm points."""
-        X = s.X; N = s.normal(X); h = X[s.along > np.percentile(s.along, 80)].mean(0) - X[s.pins].mean(0) if len(s.pins) else np.array([1., 0, 0]); h[2] = 0; e = nrm(np.cross(h, [0, 0, 1.])); side = N @ e; U = X - (X @ e)[:, None] * e; tw = np.arange(s.n)
+        X = s.X; N = s.normal(X); h = X[s.along > np.percentile(s.along, 80)].mean(0) - X[s.pins].mean(0) if len(s.pins) else np.array([1., 0, 0]); h[2] = 0; e = nrm(np.cross(h, [0, 0, 1.])); side = s.side = N @ e; U = X - (X @ e)[:, None] * e; tw = np.arange(s.n)
         for v in np.flatnonzero(np.abs(side) > .2):
             c = np.flatnonzero((np.sign(side) != np.sign(side[v])) & (np.abs(side) > .2)); d = np.linalg.norm(U[c] - U[v], axis=1); k = int(d.argmin())
             if d[k] < .012: tw[v] = c[k]

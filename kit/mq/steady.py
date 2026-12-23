@@ -15,6 +15,7 @@ PACE = .006; LOOSE = .12; SWEEPS = 70; TIE = .9; REACH = .022; MOST = .007; PITS
 # a bone's tie to itself in the frames beside (against its cloth); the size of a bone for that; the furthest the fit is pushed off the cloth to clear a contact; how far from the armhole the
 # cloth is kept fair; degrees a bone may turn in a frame before it counts as having changed its mind;
 # how far into an arm (of its thickness) cloth may be pressed by the body behind it, from how straight behind on, and fully from where
+CLOSE = .014; APART = .0035; BULGE = .002; NEARS = 4.; GAIN = 2.2; WIDE = .012; TAUT = 1.4      # lining to lining (Film.meet): how near counts, how far apart they stay, how far what lies between two sides of a crease bulges out; in the fit: how much more such points count, how hard and how far they are pushed, and how long that may draw a thread
 
 def press(dn, r, most, give, lo, hi):
     """How far her clothes may push cloth that lies on a capsule of her arm (r: where it lies, dn: the push against the way out of the arm). Between an arm and the body there is less room than cloth and pads need: behind the arm it gives into it a little, beside that it stays
@@ -64,6 +65,41 @@ class Film:
         a, b, l0 = C.fold
         if len(a):
             d = M[b] - M[a]; l = np.linalg.norm(d, axis=-1) + 1e-12; e = np.clip(.8 * l0[:, None] - l, 0, most); k = s.by(abs(s.B), (e > 0)[..., None] * 1.); P += s.by(s.B, d * (e / l * .5)[..., None]) / np.maximum(k, 1) * s.free
+
+    def meet(s, P, all=True):
+        """Where two pieces of the sleeve lie on each other lining to lining, whichever points these are (front and back, or the two sides of a crease): cloth slides, and the pairs of `curtain` say nothing by the armhole or between the threads. Every face in nine
+        points, each with the nearest that looks the other way in its frame. Lining to lining, and not cloth to cloth as in a tuck, tells what lies between the two along the cloth: it bulges outward.
+        all: look everywhere; else only where anything was near the last time."""
+        from scipy.spatial import cKDTree
+        F, n = s.C.F, s.n; m = 9 * len(F)
+        if not hasattr(s, 'V9'):
+            u = (np.arange(3) + .5) / 3; a, b = (x.ravel() for x in np.meshgrid(u, u)); s.G = np.stack([(1 - a) * (1 - b), a * (1 - b), a * b, (1 - a) * b], 1); s.V9 = np.einsum('gk,fki->fgi', s.G, s.L['V'][F]).reshape(-1, 3); s.V_ = cKDTree(s.L['V']); s.lr = np.repeat(s.C.side[F].mean(1), 9)
+        X = np.einsum('gk,fkni->fgni', s.G, P[F]).reshape(m, n, 3); N = np.repeat(nrm(np.cross(P[F[:, 2]] - P[F[:, 0]], P[F[:, 3]] - P[F[:, 1]])), 9, 0) * CLOSE; ks = []
+        if all: s.hot = [np.arange(m)] * n
+        for f in range(0, n, 2):                                          # (after the first look only what was anywhere near; what is found in one frame is tried in the next as well)
+            h = s.hot[f]; A = np.hstack([X[h, f], N[h, f]]); d, j = cKDTree(A, balanced_tree=False, compact_nodes=False).query(A * (1, 1, 1, -1, -1, -1), distance_upper_bound=CLOSE * (1.6 if all else 1)); i = np.flatnonzero(d < CLOSE); ks.append(np.stack([h[i], h[j[i]], np.full(len(i), f)]))
+            if all: near = np.zeros(m, bool); i = np.flatnonzero(np.isfinite(d)); near[i] = near[j[i]] = True; s.hot[f] = np.flatnonzero(near)
+        i, j, f = np.concatenate(ks, 1); rest = np.linalg.norm(s.V9[i] - s.V9[j], axis=1); k = rest > .01; i, j, f, rest = i[k], j[k], f[k], rest[k]; r = s.V_.query((s.V9[i] + s.V9[j]) / 2)[1]
+        walls = (s.lr[i] * s.lr[j] < 0) & (np.minimum(abs(s.lr[i]), abs(s.lr[j])) > .1); k = walls | (dot(s.normal(P)[r, f], P[r, f] - (X[i, f] + X[j, f]) / 2) > BULGE); i, j, f, rest = i[k], j[k], f[k], rest[k]; k = f + 1 < n; i, j, f, rest = np.r_[i, i[k]], np.r_[j, j[k]], np.r_[f, f[k] + 1], np.r_[rest, rest[k]]
+        return F[i // 9] * n + f[:, None], F[j // 9] * n + f[:, None], s.G[i % 9], s.G[j % 9], np.minimum(APART, .5 * rest)[:, None]
+
+    def often(s, met):
+        """The share of the frames in which a point lies there."""
+        c = np.zeros(s.C.n * s.n); c[np.r_[met[0].ravel(), met[1].ravel()]] = 1; return c.reshape(-1, s.n).mean(1)
+
+    def taut(s, P):
+        """No thread drawn out to more than TAUT of its length: over a sharply bent elbow pushes add up."""
+        for a, b, l0, wa, wb, w in s.C.sets[0][0]: d = P[b] - P[a]; l = np.sqrt(dot(d, d)) + 1e-12; g = d * (np.maximum(0, l - TAUT * l0[:, None]) / w[:, None] / l)[..., None]; P[a] += g * wa[:, None, None]; P[b] -= g * wb[:, None, None]
+
+    def apart(s, P, met, most=.004):
+        """Each on its own side, by as much as two linings are thick: one that has come out through the other shows its lining."""
+        A, B, ga, gb, lo = met; Q = P.reshape(-1, 3); at = lambda F, g: np.einsum('kj,kji->ki', g, Q[F]); way = lambda F: nrm(np.cross(Q[F[:, 2]] - Q[F[:, 0]], Q[F[:, 3]] - Q[F[:, 1]])); na, nb = way(A), way(B); m = nrm(na - nb); x = at(A, ga) - at(B, gb); h = dot(x, m)[:, None]
+        k = np.flatnonzero((dot(na, nb) < -.2) & (h < lo)[:, 0] & (np.linalg.norm(x - h * m, axis=1) < .008))
+        if not len(k): return
+        e = np.minimum(lo - h, most)[k] * .5 * m[k]; N = len(Q); w = np.zeros(N); q = np.zeros((N, 3))
+        for F, g, sg in ((A[k], ga[k], 1), (B[k], gb[k], -1)):
+            for j in range(4): w += np.bincount(F[:, j], g[:, j], N); q += np.stack([np.bincount(F[:, j], g[:, j] * sg * e[:, c], N) for c in range(3)], 1)
+        P += (q / np.maximum(w, 1e-9)[:, None]).reshape(P.shape) * 1.6 * s.free
 
     def pen(s, P):
         """How deep in the trunk, and the level way out (as Sleeves.pen)."""
@@ -128,10 +164,12 @@ class Film:
     def settle(s, X, sweeps=SWEEPS):
         """X: frames x points x 3, the cloth as it fell. -> the same, steady and in order."""
         P = X.transpose(1, 0, 2).copy(); P[s.L['pins']] = s.pin; s.ways = s.sides(P); P = s.even(P - s.at, 2) + s.at; deep = 0.
-        for i in range(sweeps): s.pull(P); s.fair(P); s.curtain(P, s.cf['gap']); s.seam(P); deep = s.clear(P); s.time(P); s.time(P) if i > sweeps - 6 else None
+        for i in range(sweeps):
+            if i % 15 == 10: met = s.meet(P, i == 10)
+            s.pull(P); s.fair(P); s.curtain(P, s.cf['gap']); i >= 10 and s.apart(P, met); s.seam(P); deep = s.clear(P); s.time(P); s.time(P) if i > sweeps - 6 else None
         return P.transpose(1, 0, 2), deep
 
-def fit(L, X, lean, sweeps, film=None, thick=0., rounds=8, tie=TIE):
+def fit(L, X, lean, sweeps, film=None, thick=0., rounds=16, tie=TIE):
     """Bones that carry the cloth X (frames x points x 3): weighted Procrustes, each bone in turn on what the others leave over; with a film (a clip, not single poses) tied to itself in the
     frames beside. The open edge counts more, it is what one sees. Each point counts twice, the second a little way in along the normal: so the bones carry the cloth's direction too, and its
     lining stays on its own side. Then what the bones made of it is put right where it touches and fitted again. -> (frames x bones x 3 x 4, the cloth as they carry it)"""
@@ -140,7 +178,7 @@ def fit(L, X, lean, sweeps, film=None, thick=0., rounds=8, tie=TIE):
     if film: H = np.array([w_[i, k] @ V_[i] / w_[i, k].sum() + REACH * e for k, i in enumerate(idx) for e in np.vstack([np.eye(3), -np.eye(3)])]).reshape(K, 6, 3); at = np.array([film.at[free][i[i < m]].mean(0) for i in idx])      # each bone as six points round its middle, seen from its arm
     def solve(k, Y, ww, p, tie):                                         # Y: points x frames x 3
         if tie and film: g = np.einsum('fij,hj->hfi', R[:, k], H[k]) + T[:, k] - at[k]; Y = np.concatenate([Y, .5 * (g[:, film.pv] + g[:, film.nx]) + at[k]]); p = np.vstack([p, H[k]]); ww = np.r_[ww, np.full(6, tie * ww.sum() / 6)]
-        S_ = ww.sum(); pc = ww @ p / S_; yc = np.einsum('v,vfi->fi', ww, Y) / S_; U, _, Vt = np.linalg.svd(np.einsum('v,vfi,vj->fij', ww, Y - yc, p - pc)); d = np.sign(np.linalg.det(U @ Vt)); U[:, :, 2] *= d[:, None]; r = U @ Vt; R[:, k] = r; T[:, k] = yc - np.einsum('fij,j->fi', r, pc)
+        S_ = ww.sum(); pc = ww @ p / S_; yc = np.einsum('v,vfi->fi', ww, Y) / S_; U, _, Vt = np.linalg.svd((Y - yc).transpose(1, 2, 0) @ (ww[:, None] * (p - pc))); d = np.sign(np.linalg.det(U @ Vt)); U[:, :, 2] *= d[:, None]; r = U @ Vt; R[:, k] = r; T[:, k] = yc - np.einsum('fij,j->fi', r, pc)
     def carry(k, Q):
         """Two answers fit a folded patch about as well, half a turn apart, and frames on their own do not agree on one: where a bone turns by more than FLIP in a frame, it is handed on from the frame that fits best,
         both ways, each frame starting from its neighbour's answer. (Easing cannot mend it: it only squeezes the turn into fewer frames.)"""
@@ -151,7 +189,7 @@ def fit(L, X, lean, sweeps, film=None, thick=0., rounds=8, tie=TIE):
             f = f0
             for _ in range(count):
                 g = f; f = (f + step) % n; y = np.vstack([Y[:, f], H[k] @ R[g, k].T + T[g, k] - at[k][g] + at[k][f]]); yc = w2 @ y / S_; U, _, Vt = np.linalg.svd((y - yc).T @ (w2[:, None] * (pp - pc))); U[:, 2] *= np.sign(np.linalg.det(U @ Vt)); R[f, k] = U @ Vt; T[f, k] = yc - R[f, k] @ pc
-    part = lambda k, i: (np.einsum('fij,vj->vfi', R[:, k], V_[i]) + T[:, k]) * w_[i, k][:, None, None]
+    part = lambda k, i: ((V_[i] @ R[:, k].transpose(0, 2, 1)).transpose(1, 0, 2) + T[:, k]) * w_[i, k][:, None, None]
     def sweep(Q, A, count, firm=0.):
         for c in range(count):                                            # firm: at first the tie rules, so a bone with two good answers takes the same one in every frame
             for k in range(K): i = idx[k]; wk = w_[i, k]; own = part(k, i); solve(k, (Q[i] - A[i] + own) / wk[:, None, None], wk ** 2 * imp[i], V_[i], tie * (1 + firm * (1 - c / count) ** 2)); A[i] += part(k, i) - own
@@ -159,11 +197,12 @@ def fit(L, X, lean, sweeps, film=None, thick=0., rounds=8, tie=TIE):
     Q = both(P, np.stack([C.normal(x) for x in X], 1)); [solve(k, Q[i], w_[i, k] * imp[i], V_[i], 0) for k, i in enumerate(idx)]; [carry(k, Q) for k in range(K) if film and n > 2]; A = np.zeros_like(Q)
     for k, i in enumerate(idx): A[i] += part(k, i)
     A = sweep(Q, A, sweeps, 12.); Y = P.copy()
-    more = np.zeros_like(Q[:m])
-    for _ in range(rounds if film else 0):
-        Y[free] = A[:m]; Z = Y.copy(); film.curtain(Z, 2 * thick + .0025); film.tick = 0; film.clear(Z); d = film.even(Z - Y)[free]
-        if np.abs(d).max() < 5e-4: break
-        more += d * 1.3; l = np.linalg.norm(more, axis=2, keepdims=True); more *= np.minimum(1, most / np.maximum(l, 1e-9)); A = sweep(Q + np.concatenate([more, more]), A, 3)      # never more than so much in all: pushed on and on by what it cannot obey, a bone turns over
+    more = np.zeros_like(Q[:m]); wide = np.zeros_like(more); cap = lambda D, most: D * np.minimum(1, most / np.maximum(np.linalg.norm(D, axis=2, keepdims=True), 1e-9))
+    if film: imp = imp * np.tile(1 + NEARS * film.often(film.meet(P))[free] * (1 - np.minimum(1, 2 * crook)), 2)      # where two linings lie on each other a few millimetres decide which of them shows (the elbow has its own say)
+    for z in range(rounds if film else 0):
+        Y[free] = A[:m]; Z = Y.copy(); film.curtain(Z, 2 * thick + .0025); film.tick = 0; film.clear(Z); d = film.even(Z - Y)[free]; Y = Z.copy(); met = met if z % 2 else film.meet(Z, False); [film.apart(Z, met) for _ in range(3)]; film.taut(Z); film.clear(Z); film.apart(Z, met); [film.taut(Z) for _ in range(3)]; o = film.even(Z - Y)[free]
+        if max(np.abs(d).max(), np.abs(o).max()) < 5e-4: break
+        more = cap(more + d * 1.3, most); wide = cap(wide + o * GAIN, WIDE); q = more + wide; A = sweep(Q + np.concatenate([q, q]), A, 3)      # never more than so much in all: pushed on and on by what it cannot obey, a bone turns over
     Y[free] = A[:m]; e = np.linalg.norm(A[:m] - P[free], axis=2); L['err'] = (float(np.sqrt((e ** 2).mean())), float(np.percentile(e, 99)), float(e.max())); return np.concatenate([R, T[..., None]], 3), Y.transpose(1, 0, 2)
 
 def ease(D, out, loop, pace=.045, sweeps=60):
