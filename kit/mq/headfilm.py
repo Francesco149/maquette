@@ -151,14 +151,15 @@ def around(front, back, right, left, out, film=None, note='', size=(1152, 896)):
         Image.fromarray(key(G[i])).save(f'{out}/head_{n}.png'); print(f'{out}/head_{n}.png: frame {i}, turned {Y[i]:.0f} degrees')
 FAR = {'eye': .12, 'cheek': .2}                                          # the film's own frames, read one by one, stay within .05 and .16
 def against(out, pics, alpha):
-    """refs onehead --turn OUT NAME:TURN:PUPILS=FILE ...: which drawn heads are the film's head? Each says how far it wants her places from where the film has them (what it does not show stays); more than .12 is another head. TURN: about how far; PUPILS: from pupil to pupil in the front head of its own set, in its pixels (that says its size)."""
+    """refs onehead --turn OUT NAME:TURN:PUPILS=FILE ...: which drawn heads are the film's head? Each says how far it wants her places from where the film has them (what it does not show stays); much more than the film's own frames differ is another head (from the side only the eye counts: nobody sees a cheek there, least of all behind hair). TURN: about how far; PUPILS: from pupil to pupil in the front head of its own set, in its pixels (that says its size)."""
     H, c, M = relief(out); F = hf.at_places(c); bad = []; V = []
     print(' ' * 14 + ''.join(f'{n:>8}' for n in F) + '\n  ' + f'{"the film":12}' + ''.join(f'{x:+8.2f}' for x in F.values()))
     for w in pics:
         n, f = w.split('=', 1); n, y, d = n.split(':'); P = alpha(f).round().clip(0, 255).astype('u1')[..., [2, 1, 0, 3]]; v = drawn(H, P, float(d) * H.px / abs(M['left'][0] - M['right'][0]), float(y), n, c)
         if v is None or v['good'] < .4: print(f'  {n:12} her face is not found in it: is TURN right, and PUPILS?'); continue
-        v['c'] = deep(H, [v], c); D = hf.at_places(v['c']); o = [k for k, m in FAR.items() if abs(D[k] - F[k]) > m]; bad += [n] * bool(o); V.append(v); print(f'  {n:12}' + ''.join(f'{x:+8.2f}' for x in D.values()) + f"   found {v['good']:.0%}" + ('   another head: ' + ', '.join(o) if o else ''))
-    if V: look(H, V, c, out + '/look_against.jpg'); print(out + '/look_against.jpg')
+        v['c'] = deep(H, [v], c); D = hf.at_places(v['c']); o = [k for k, m in FAR.items() if abs(D[k] - F[k]) > m and (k == 'eye' or abs(v['q'][0]) < 70)]; bad += [n] * bool(o); V.append(v); print(f'  {n:12}' + ''.join(f'{x:+8.2f}' for x in D.values()) + f"   found {v['good']:.0%}" + ('   another head: ' + ', '.join(o) if o else ''))
+    if not V: sys.exit('nothing was compared')
+    look(H, V, c, out + '/look_against.jpg'); print(out + '/look_against.jpg')
     print('NOT ONE HEAD: throw away ' + ', '.join(bad) + '; take the film\'s frame instead, or draw it again over that' if bad else 'ONE HEAD'); return 2 if bad else 0
 
 def main():
