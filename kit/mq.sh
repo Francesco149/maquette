@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# ./mq.sh build | check | zoom ... | probe ... | column ... | outline ... | look FILE... | review [--again] | done | rig | poses [names] [json] | lab [clip:frame] | anim [clips] [--draft | --fast] [--anyway] | merge | deliver [NAME] | dress | study [CLIP ...] | hands [names] | eye CLIP FRAME|all [what] | film-look [DIR] | film-start [CLIP] | film-make NAME "what she does" | film NAME [FILE] | beside CLIP FILM [what] [frames] | hand CLIP FILM L|R [arm] [frames | video] | vary CLIP [FILE] [NAMES] [--draft] [--take best] | watch CLIP [close] [START END] | review-anim | journal [N | restore ID DIR] | help
+# ./mq.sh build | check | bare | zoom ... | probe ... | column ... | outline ... | look FILE... | review [--again] | done | rig | poses [names] [json] | lab [clip:frame] | anim [clips] [--draft | --fast] [--anyway] | merge | deliver [NAME] | dress | study [CLIP ...] | hands [names] | eye CLIP FRAME|all [what] | film-look [DIR] | film-start [CLIP] | film-make NAME "what she does" | film NAME [FILE] | beside CLIP FILM [what] [frames] | hand CLIP FILM L|R [arm] [frames | video] | vary CLIP [FILE] [NAMES] [--draft] [--take best] | watch CLIP [close] [START END] | review-anim | journal [N | restore ID DIR] | help
 set -uo pipefail
 {                                                                      # read whole before it runs: editing this file does not break a run under way
 W=$(cd "$(dirname "$0")" && pwd); cd "$W"; mkdir -p out; R_=${MQ_REMOTE-unset}; [ -f agent.env ] && { set -a; . ./agent.env; set +a; }; [ "$R_" = unset ] || MQ_REMOTE=$R_; [ -z "${MQ_FAR:-}" ] || MQ_REMOTE=; MQ_VIDEO=${MQ_VIDEO:-}
 [ "${MQ_RUN:-}" = "$W" ] || exec python3 mq/journal.py run "$W" "$@"      # every command goes through the journal (journal/), with a temporary folder of its own that goes with it; the commands it calls itself do not
 # MQ_REMOTE, a command: Blender on another machine. It gets this folder and the command's words, runs the same mq.sh there with MQ_FAR=1 (nothing is sent on, and the journal is left to this side) and brings the results home. MQ_REMOTE= by hand: this once, here
-[ -n "${MQ_REMOTE:-}" ] && case "${1:-}" in build|check|rig|poses|anim|lab|watch|hands|eye|beside|hand|vary|film-start|film-still|film-read|deliver) exec $MQ_REMOTE "$W" "$@" ;; esac
+[ -n "${MQ_REMOTE:-}" ] && case "${1:-}" in build|check|bare|rig|poses|anim|lab|watch|hands|eye|beside|hand|vary|film-start|film-still|film-read|deliver) exec $MQ_REMOTE "$W" "$@" ;; esac
 # Blender: $BLENDER, else on the PATH, else the Mac app. No sound (an agent's sandbox may block it, and Blender waits for ever); two threads
 # and low priority: a run lasts hours and the machine is yours
 BB=${BLENDER:-$(command -v blender || echo /Applications/Blender.app/Contents/MacOS/Blender)}; [ "${1:-}" = journal ] || command -v "$BB" >/dev/null || { echo "Blender not found: put it on the PATH or set BLENDER=/path/to/blender (in agent.env)"; exit 1; }
@@ -25,8 +25,9 @@ fresh() {                                                              # fresh O
 case "${1:-help}" in
   build) export MQ_DRAFT=4; bl mq/build.py -- "$W" | tee out/build.log; ! grep -qE 'BUILD FAILED|Traceback' out/build.log ;;
   check) rm -f out/build.json; bl mq/build.py -- "$W" | tee out/build.log; grep -q '^BUILT' out/build.log || exit 1
-         bl mq/inspect_mesh.py -- "$W" | grep -E 'Error|Traceback|File' ; bl mq/expr_check.py -- "$W" | grep -E 'Error|Traceback|File|^EXPR'
+         bl mq/inspect_mesh.py -- "$W" | grep -E 'Error|Traceback|File' ; bl mq/expr_check.py -- "$W" | grep -E 'Error|Traceback|File|^EXPR'; "$0" bare
          uv run -q --script mq/gates.py "$W"; r=$?; uv run -q --script mq/review.py brief "$W"; exit $r ;;
+  bare) bb out/model.blend -P mq/bare.py -- "$W" | grep -E '^BARE|Error|Traceback|File "' ;;
   review) rv() { uv run -q --script mq/review.py "$1" "$W" ${2:+"$2"}; }; A=out/review.md; DO=read; [[ "${2:-}${3:-}" = *--again* ]] && { A=out/review_again.md; DO=close; }      # --again: only the open faults, before and after; --read: the answer of a reviewer you started yourself
        if [[ "${2:-}${3:-}" != *--read* ]]; then R=$(mktemp -d); [ $DO = read ] && cp mq/REVIEW.md "$R/AGENTS.md"; rv "$([ $DO = read ] && echo pack || echo again)" "$R" || exit 1; cp mq/look.sh "$R/look"; cp mq/fh_look.py "$R/"; echo '@AGENTS.md' > "$R/CLAUDE.md"; fresh $A; [ -n "${MQ_AGENT:-}" ] || { echo "then ./mq.sh review ${2:-} --read"; exit; }; fi; rv $DO ;;
   done) uv run -q --script mq/review.py done "$W" ;;
@@ -34,7 +35,7 @@ case "${1:-help}" in
        grep -q '^RIGGED' out/rig.log || exit 1
        "$B" -b --disable-autoexec out/rig.blend -P mq/weights.py -- "$W" "${2:-}" 2>&1 | grep -E '^WEIGHTS|Error|Traceback'; "$0" poses ;;
   poses) shift; mkdir -p out/rig; rm -f out/rig/pose_*.png out/rig/share*.json; N=1; [[ "$*" =~ ^(--stats)?$ ]] && [ "${MQ_JOBS:-3}" -gt 1 ] && N=2      # wide sleeves fall anew in every pose: two halves side by side
-         for i in $(seq 0 $((N - 1))); do "$B" -b --disable-autoexec out/rig.blend -P mq/poses.py -- "$W" "$@" --share "$i/$N" 2>&1 | grep -E '^JOINT|Error|Traceback|File "' & done; wait; python3 mq/rig_check.py "$W"; [[ " $* " = *' --stats '* ]] && exit
+         for i in $(seq 0 $((N - 1))); do "$B" -b --disable-autoexec out/rig.blend -P mq/poses.py -- "$W" "$@" --share "$i/$N" 2>&1 | grep -E '^(JOINT|BARE)|Error|Traceback|File "' & done; wait; python3 mq/rig_check.py "$W"; [[ " $* " = *' --stats '* ]] && exit
          if [ $# -lt 2 ]; then L=(); for v in front q side; do for p in arms_down arms_up stride cheeks crouch kick fists twist overhead lunge across; do [ -f "out/rig/pose_${p}_$v.png" ] && L+=("$p=out/rig/pose_${p}_$v.png"); done; done; sheet out/look_rig.jpg --rows 3 --crop .74 --size 296x400 "${L[@]}"
            sheet out/look_bones.jpg --rows 1 --size 700x700 out/rig/bones_front.png out/rig/bones_side.png out/rig/bones_handL.png
          else sheet out/look_rig_zoom.jpg --rows 2 --size 600x600 out/rig/zoom_*.png && rm -f out/rig/zoom_*.png; fi ;;

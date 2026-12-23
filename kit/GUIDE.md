@@ -57,8 +57,8 @@ Earlier runs passed every gate after a third of their time and spent the rest po
 2. **Bald head.** Only `FACE = Face(...)`, eyes with their iris discs, lashes, brows, ears and `EXPR = Expr(FACE, mouth=...)`
    (CRAFT.md "Expressions"). Judge it before any hair exists: the last row of `look_face.jpg`
    is the bare head at 40 and 55 degrees and from below, beside `look_*.png` of the same angle. Is it still her? The `face` gates must be clean except the line match, which needs the hair.
-3. **Body** with `joints` marked, bare, hands included (the kit's own arm and hand: CRAFT.md "Arm and hand"; at full size also "A full-size body"). Look at `look_bend.jpg`: knees, elbows and hips must fold like a
-   body. Model the body under the clothes too, simple; arms and legs at their full width: a sleeve slides back, a skirt swings open.
+3. **Body** with `joints` marked, bare, hands included (the kit's own arm and hand: CRAFT.md "Arm and hand"; at full size also "A full-size body"). Look at `./mq.sh bare` -> `look_body.jpg` (bare from four sides, elbow and knee at 90 and 130), now and again
+   when she is dressed: would she pass in a swimsuit? A sleeve slides back, a skirt swings open; what they hide follows from what the drawing shows of her (CRAFT.md).
 4. **Clothes**, one part per garment, inside to outside. Check after each.
 5. **Hair**: cap, back mass, then bangs, side locks, loose strands: big, medium, small.
 6. **Let somebody else draw her**: `./mq.sh film-look`, once clothes and hair stand and base colours are on; CRAFT.md "Let somebody else draw her" says how to read it. No video model set up: skip it, and say so in `NOTES.md`.

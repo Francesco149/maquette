@@ -123,6 +123,8 @@ def delta(arm, b):
     pb = arm.pose.bones[b]; return (pb.matrix.to_3x3() @ pb.bone.matrix_local.to_3x3().inverted()).to_quaternion()
 
 SWELL = .22
+FOLD = ((0, 0, 0), (45, .08, .10), (90, .20, .26), (130, .08, .48), (180, 0, .6))      # a bent elbow or knee, by degrees: how much thicker across the fold, how far its point comes out (in joint radii)
+def fold(d): j = next(i for i in range(1, len(FOLD)) if d <= FOLD[i][0] + 1e-6); (a, *u), (b, *v) = FOLD[j - 1:j + 1]; return [x + (y - x) * (d - a) / (b - a) for x, y in zip(u, v)]
 def helpers(arm):
     """Drive rig.py's helper bones from the pose: a joint helper turns halfway between the upper and the lower limb, the
     forearm twist bone takes half of the hand's twist about the forearm. Call after the limbs are posed."""
@@ -130,8 +132,12 @@ def helpers(arm):
         for up, lo, h in (('Shoulder', 'UpperArm', 'ShoulderHelper'), ('UpperArm', 'LowerArm', 'ElbowHelper'), ('UpperLeg', 'LowerLeg', 'KneeHelper')):
             if sd + h in arm.pose.bones:
                 qa, qb = delta(arm, sd + up), delta(arm, sd + lo); set_world(arm, sd + h, qa.slerp(qb if qa.dot(qb) >= 0 else -qb, .5))
-                bend = qa.rotation_difference(qb).angle; k = 1 + SWELL * min(1, bend / math.pi * 1.4)   # and swells as the joint folds: keeps its volume
-                arm.pose.bones[sd + h].scale = (k, k, k)
+                pb = arm.pose.bones[sd + h]; bend = qa.rotation_difference(qb).angle; f = min(1, bend / math.pi * 1.4)
+                if h[0] == 'S': k = 1 + SWELL * f; pb.scale = (k, k, k); continue      # and swells as the joint folds: keeps its volume
+                q = qb @ qa.inverted(); ax = Vector((q.x, q.y, q.z)); rl = pb.bone.matrix_local.to_quaternion(); out = rest_dir(arm, sd + up) - (qa.inverted() @ qb) @ rest_dir(arm, sd + lo)
+                if ax.length < 1e-4 or out.length < 1e-4: pb.scale = (1, 1, 1); pb.location = (0, 0, 0); continue
+                ax = rl.inverted() @ (qa.inverted() @ ax.normalized()); w = 1 - ax.y * ax.y; k, o = fold(math.degrees(bend))
+                pb.scale = (1 + k * w * (1 - ax.x * ax.x), 1, 1 + k * w * (1 - ax.z * ax.z)); pb.location = rl.inverted() @ out.normalized() * (o * w * pb.bone.length)      # elbow and knee: across the fold, never along the hinge. Skin shared by two bones cuts the corner: the point of the joint comes out, the crook gives way
         t = sd + 'ForearmTwist'
         if t in arm.pose.bones:
             bpy.context.view_layer.update(); ql, qh = delta(arm, sd + 'LowerArm'), delta(arm, sd + 'Hand'); rel = ql.inverted() @ qh
