@@ -56,7 +56,9 @@ Earlier runs passed every gate after a third of their time and spent the rest po
    ankle, hem), the palette from `probe`, and what the pictures do not show and how you decided it.
 2. **Bald head.** Only `FACE = Face(...)`, eyes with their iris discs, lashes, brows, ears and `EXPR = Expr(FACE, mouth=...)`
    (CRAFT.md "Expressions"). Judge it before any hair exists: the last row of `look_face.jpg`
-   is the bare head at 40 and 55 degrees and from below, beside `look_*.png` of the same angle. Is it still her? The `face` gates must be clean except the line match, which needs the hair.
+   is the bare head at 40 and 55 degrees and from below. Is it still her? The `face` gates must be clean except the line match, which needs the hair.
+   Then **`./mq.sh head`** lays it over every turned drawing (`look_head.jpg`, worst first), says where the bald drawing is wider (`outline=`) and which drawings contradict each other, and prints `FACE.reform([...])`: that line goes right
+   behind `FACE = Face(...)`, a second one adds to it, until it says `nothing to reform` or HELD. No hair before that. After step 6 once more, with a film: `./mq.sh film-head`.
 3. **Body** with `joints` marked, bare, hands included (the kit's own arm and hand: CRAFT.md "Arm and hand"; at full size also "A full-size body"). Look at `./mq.sh bare` -> `look_body.jpg` (bare from four sides, elbow and knee at 90 and 130), now and again
    when she is dressed: would she pass in a swimsuit? A sleeve slides back, a skirt swings open; what they hide follows from what the drawing shows of her (CRAFT.md).
 4. **Clothes**, one part per garment, inside to outside. Check after each.
