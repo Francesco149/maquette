@@ -24,13 +24,14 @@ class Unroll:
     def at(s, t, X): M = s.G[t]; P = X @ M[:3, :3].T + M[:3, 3] - s.C; return cv2.remap(s.V[t], np.float32(s.W / 2 + P @ s.r * s.px), np.float32(s.H / 2 - P @ s.u * s.px), cv2.INTER_CUBIC)
 
 def arc(P, n=N): d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]; t = np.linspace(0, d[-1], n); return np.stack([np.interp(t, d, P[:, 0]), np.interp(t, d, P[:, 1])], 1)
-def trace(im, skin, S, x0, z1, cz, lw, line=False):
-    """The mouth in an unrolled picture: a shape in world units, or None."""
-    e = np.abs(im.astype(int) - skin).max(-1); m = (cv2.GaussianBlur(e.astype(np.float32), (3, 3), 0) > 46).astype(np.uint8) | (cv2.GaussianBlur(im, (3, 3), 0).min(-1) > 236).astype(np.uint8); n, L, st, ce = cv2.connectedComponentsWithStats(m); h, w = m.shape; keep = np.zeros_like(m); ok = []
+def trace(im, skin, S, x0, z1, cz, lw, line=False, thick=False):
+    """The mouth in an unrolled picture: a shape in world units, or None. It begins near cz, the closed mouth's height, however far down it opens: a chin's line and a collar do not."""
+    e = np.abs(im.astype(int) - skin).max(-1); m = (cv2.GaussianBlur(e.astype(np.float32), (3, 3), 0) > 46).astype(np.uint8) | (cv2.GaussianBlur(im, (3, 3), 0).min(-1) > 236).astype(np.uint8); m = cv2.morphologyEx(m, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(6 * lw * S) | 1,) * 2)) if thick else m; n, L, st, ce = cv2.connectedComponentsWithStats(m); h, w = m.shape; keep = np.zeros_like(m); ok = []
     for i in range(1, n):
         x, y, a, b, A = st[i]
         if A < .00001 * S * S * .5 or x <= 1 or y <= 1 or x + a >= w - 1 or y + b >= h - 1: continue
-        if abs(x0 + ce[i][0] / S) < .05: ok.append(i)
+        if abs(x0 + ce[i][0] / S) < .05 and z1 - y / S > cz - .03: ok.append(i)
+    if not thick and (not ok or max(st[i, 2] for i in ok) > .075 * S): return trace(im, skin, S, x0, z1, cz, lw, line, True)      # wide open it touches the line of her chin and is one with it: without what is thin
     if not ok: return None
     big = max(ok, key=lambda i: st[i, 4]); cy = ce[big][1]
     for i in ok:
@@ -41,8 +42,8 @@ def trace(im, skin, S, x0, z1, cz, lw, line=False):
         X = np.arange(xs.min(), xs.max() + 1); yy = np.array([np.nonzero(keep[:, x])[0].mean() if keep[:, x].any() else np.nan for x in X]); g = ~np.isnan(yy); yy = np.interp(X, X[g], yy[g]); yy = gaussian_filter1d(yy, 2, mode='nearest'); P = arc(wd(np.stack([X, yy], 1))); return dict(upper=P, lower=P.copy(), teeth=np.zeros(N), low=np.zeros(N), tongue=None, open=False, lw=float(np.clip(fat, .0006, .003)))
     k = max(1, int(round(lw * S))); inner = cv2.erode(full, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1))); cs, _ = cv2.findContours(inner, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE); c = max(cs, key=cv2.contourArea)[:, 0].astype(float) if cs else np.zeros((0, 2))
     if len(c) < 24: return None                                          # ink all through: too small to have an inside
-    c = np.stack([gaussian_filter1d(c[:, i], 1.6, mode='wrap') for i in (0, 1)], 1); w_ = np.ptp(c[:, 0]); q = max(3, int(.07 * len(c))); v1, v2 = np.roll(c, q, 0) - c, np.roll(c, -q, 0) - c; sharp = (v1 * v2).sum(1) / (np.linalg.norm(v1, axis=1) * np.linalg.norm(v2, axis=1) + 1e-9)      # -1 straight on, 0 a right angle
-    il = max(np.flatnonzero(c[:, 0] < c[:, 0].min() + .16 * w_), key=lambda i: sharp[i] - .5 * (c[i, 0] - c[:, 0].min()) / (.16 * w_)); ir = max(np.flatnonzero(c[:, 0] > c[:, 0].max() - .16 * w_), key=lambda i: sharp[i] - .5 * (c[:, 0].max() - c[i, 0]) / (.16 * w_))
+    c = np.stack([gaussian_filter1d(c[:, i], 1.6, mode='wrap') for i in (0, 1)], 1); w_ = np.ptp(c[:, 0]); q = max(3, int(.07 * len(c))); v1, v2 = np.roll(c, q, 0) - c, np.roll(c, -q, 0) - c; sharp = (v1 * v2).sum(1) / (np.linalg.norm(v1, axis=1) * np.linalg.norm(v2, axis=1) + 1e-9)      # -1 straight on, 0 a right angle. The corners of a mouth pulled wide open are high up, not where it bends round below
+    il = max(np.flatnonzero(c[:, 0] < c[:, 0].min() + .16 * w_), key=lambda i: sharp[i] - .6 * (c[i, 1] - c[:, 1].min()) / w_ - .5 * (c[i, 0] - c[:, 0].min()) / (.16 * w_)); ir = max(np.flatnonzero(c[:, 0] > c[:, 0].max() - .16 * w_), key=lambda i: sharp[i] - .6 * (c[i, 1] - c[:, 1].min()) / w_ - .5 * (c[:, 0].max() - c[i, 0]) / (.16 * w_))
     a = c[np.arange(il, il + (ir - il) % len(c) + 1) % len(c)]; b = c[np.arange(ir, ir + (il - ir) % len(c) + 1) % len(c)][::-1]; up, lo = (a, b) if a[:, 1].mean() < b[:, 1].mean() else (b, a)
     U, Lo = arc(up), arc(lo); bgr = im.astype(int); hi, lo_ = bgr.max(-1), bgr.min(-1); white = (lo_ > 175) & (hi - lo_ < 60) & (inner > 0); red = (bgr[..., 2] > 170) & (bgr[..., 1] < 175) & (bgr[..., 2] - bgr[..., 1] > 45) & (inner > 0)
     def run(p, dy, what, skip):
