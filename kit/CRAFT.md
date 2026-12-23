@@ -103,8 +103,8 @@ Split where things **move apart, swap or have another material**; keep whole wha
 
 - Chibi: 2.5-3 heads tall; the head with hair is about 0.35-0.4 of the height. Neck thin and short, shoulders narrower
   than the head, hands and feet small and simple. Full size anime: 6-7 heads, legs at least half the height.
-- Limbs are never straight pipes. In side view the thigh goes forwards, the shin goes back: a soft S. The calf is fullest at
-  its upper third; the forearm a third below the elbow.
+- Limbs are never straight pipes. In side view the thigh goes forwards, the shin goes back: a soft S. The forearm is fullest a third below the elbow.
+- **The leg from the side is hardly ever drawn, so leave it to the kit**: `body(..., arm, None)`, or `dict(front=[(z, inner x, outer x), ...])` for the leg with what the front view shows of it, a slit's worth is enough; `thigh=` its half width halfway to the knee if nothing shows.
 - The trunk tilts: chest forwards, waist in, hips back. Trace it in the side picture.
 
 ## Arm and hand

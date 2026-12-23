@@ -1,4 +1,4 @@
-"""The body under the clothes, where nobody looks until a sleeve slides: how thick each limb is along its length, what an elbow and a knee keep when they fold, and a sheet of it (out/look_body.jpg).
+"""The body under the clothes, where nobody looks until a sleeve slides: how thick each limb is along its length, how her leg goes from the side, what an elbow and a knee keep when they fold, and two sheets of it (out/look_body.jpg; out/look_legs.jpg, the leg alone and large).
   blender -b --disable-autoexec out/model.blend -P mq/bare.py -- WORKSPACE      (./mq.sh check, and ./mq.sh bare after a draft: folded as the rig will)
 On a rig poses.py calls it: the same sheet and limits with her real weights, and slimmed as the rig slims her under her clothes."""
 import bpy, sys, os, json, math
@@ -6,7 +6,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
 from mq import shots, motion
-LIMIT = dict(elbow=.75, point=.85, hinge=.88)      # the elbow against the forearm; folded: how far the point of the joint reaches and how wide its hinge stays, against straight
+LIMIT = dict(elbow=.75, point=.85, hinge=.88, calf=.45, step=20., notch=25.)      # the elbow against the forearm; folded: how far the point of the joint reaches and how wide its hinge stays, against straight; the leg: how far down the shin (0 knee, 1 ankle) a calf may be fullest, by how many degrees the outside may turn under the hip and the back behind the knee within a twentieth of the leg
 unit = lambda v: v / (np.linalg.norm(v) + 1e-12)
 
 def cut(V, E, c, n, r):
@@ -21,6 +21,23 @@ def limbs(V, E, J, R):
     for name, p, q, T, r in (('upper', 'shoulder', 'elbow', (.6, .75), 'elbow'), ('elbow', 'shoulder', 'elbow', (.99,), 'elbow'), ('fore', 'elbow', 'wrist', (.2, .33, .45), 'elbow'), ('wrist', 'elbow', 'wrist', (.96,), 'elbow'), ('thigh', 'hip', 'knee', (.5,), 'hip'), ('knee', 'hip', 'knee', (.99,), 'hip'), ('calf', 'knee', 'ankle', (.2, .3, .4), 'hip'), ('ankle', 'knee', 'ankle', (.96,), 'hip')):
         p, q = J[p], J[q]; n = unit(q - p); out[name] = round(max(thick(cut(V, E, p + (q - p) * t, n, R[r] * 2.4), n) for t in T), 4)
     return out
+def leg(V, E, J):
+    """Her left leg's outline, level by level: where the calf is fullest from the side (0 knee, 1 ankle), None where nothing swells (a chibi's tube, a boot); how sharply the outside turns under the hip and the back behind the knee, in degrees."""
+    E = E[(V[E, 0] > 0).all(1)]; H, K, N = J['hip'], J['knee'], J['ankle']; L = H[2] - N[2]; g = np.linspace(-.05, .98, 207); R = []
+    for x in g:
+        z = H[2] - x * L; c = np.array([np.interp(z, (N[2], K[2], H[2]), (N[i], K[i], H[i])) for i in (0, 1)] + [z]); P = cut(V, E, c, np.array((0, 0, 1.)), L * .32); R.append((np.ptp(P[:, 1]), P[:, 1].max(), P[:, 0].max()) if len(P) > 5 else (np.nan,) * 3)
+    R = np.array(R).T / L; ok = np.isfinite(R[0])
+    if ok.sum() < 150: return None
+    D, B, O = (np.interp(g, g[ok], r[ok]) for r in R); k = (H[2] - K[2]) / L; u = (g - k) / (1 - k); q = np.flatnonzero((u > .06) & (u < .9)); c = q[D[q].argmax()]; swells = D[c] > 1.06 * D[(g > k - .05) & (g <= g[c])].min() and D[c] > 1.04 * np.interp(.95, u, D)
+    def turn(e, a, b, sg): a_ = lambda i, j: math.degrees(math.atan((e[j] - e[i]) / .05)); return max(sg * (a_(i, i + 10) - a_(i - 10, i)) for i in np.flatnonzero((g >= a) & (g <= b)) if 10 <= i < len(g) - 10)
+    return dict(calf=round(float(u[c]), 2) if swells else None, step=round(turn(O, 0, k * .6, 1), 1), notch=round(turn(B, k - .1, k + .1, 1), 1))
+def leg_faults(S):
+    """(how much, what is wrong, what to do) of leg()'s numbers. The notch is no fault: a stocking's edge may press one in; it is said."""
+    out = []
+    if S and S['calf'] is not None and S['calf'] > LIMIT['calf']: out.append((100 * S['calf'], f"the calf is fullest {S['calf']:.2f} of the way down the shin (at most {LIMIT['calf']}): a leg swells a quarter to a third below the knee", 'leg=None or leg=dict(front=[(z, inner x, outer x), ...]) in body(), or your widest calf ring higher; look at out/look_legs.jpg'))
+    if S and S['step'] > LIMIT['step']: out.append((S['step'], f"under the hip the outline turns by {S['step']:.0f} degrees (at most {LIMIT['step']:.0f}): a thigh stuck on, not flowing out of the hip", 'the first thigh rings as wide as the hip above them, narrowing over a third of the thigh: leg=None in body() does it; look at out/look_legs.jpg'))
+    return out
+def say(T, S): return 'BARE ' + ', '.join(f'{k} {v * 1000:.0f}' for k, v in T.items()) + ' (thousandths of her height)' + (f"; calf fullest at {'-' if S['calf'] is None else S['calf']} of the shin, hollow of the knee turns {S['notch']:.0f} degrees" + (f": sharper than {LIMIT['notch']:.0f} is a notch, unless a stocking's edge presses it in" if S['notch'] > LIMIT['notch'] else '') if S else '')
 def fold(V, E, e, d1, d2, R, straight=None):
     """At a folded joint: how far its point reaches from the bone, and how wide it is along the hinge; against the same places of the straight limb."""
     ax = unit(np.cross(d1, d2)); out = unit(d1 - d2); P = cut(V, E, e, unit(d1 + d2), R * 2.4)
@@ -41,6 +58,18 @@ def draw(ws, bend, tag=''):
     bend(None, 0); shots.sheet(ws + '/out/look_body.jpg', F, 4, '560x560')
     for f in F: os.remove(f.split('=', 1)[1])
     for o in bpy.data.objects: o.hide_render = keep.get(o.name, o.hide_render)
+def legs(ws, bend, J, tag=''):
+    """Her left leg by itself, large (out/look_legs.jpg, a thousand pixels a leg): outside, back, inside, from behind; at 90 and at 130 degrees. The other leg and the arm are cut away by the camera."""
+    b = bpy.data.objects['body']; keep = {o.name: o.hide_render for o in bpy.data.objects}; F = []; r = bpy.context.scene.render; J = {k: np.array(v) for k, v in J.items()}; hip, kn, an = (J[k] for k in ('hip', 'knee', 'ankle')); H = (hip[2] - an[2]) * 1.24; W = H * 1.02
+    for o in bpy.data.objects:
+        if o.type == 'MESH': o.hide_render = o is not b
+    bend(None, 0); o = b.evaluated_get(bpy.context.evaluated_depsgraph_get()); V = np.array([v.co for v in o.to_mesh().vertices]); o.to_mesh_clear(); out = V[(V[:, 2] < hip[2] + H * .1) & (V[:, 2] > an[2] * .5) & (V[:, 0] < hip[0] * 2.8), 0].max() + .004; z = (hip[2] + an[2]) / 2 + H * .02
+    for n, deg, a in (('outside', 0, 90), ('back', 0, 180), ('inside', 0, -90), ('from behind', 0, 140), ('knee 90', 90, 90), ('knee 130', 130, 90)):
+        bend('knee' if deg else None, deg); shots.mode('clay'); y = kn[1] + (H * .2 if deg == 90 else H * .12 if deg else 0); shots.camera((a, 0), 1000, (hip[0], y, z, W)); r.resolution_x = 620; c = bpy.context.scene.camera.data; c.clip_start = 5 - (out - hip[0]) if a == 90 else 5 - hip[0] if a == -90 else .1; c.clip_end = 5 + hip[0] if a == 90 else 20
+        r.filepath = f'{ws}/out/legs_{len(F)}.png'; bpy.ops.render.render(write_still=True); c.clip_start = .1; c.clip_end = 20; F.append(f'{n}{tag}={r.filepath}')
+    bend(None, 0); shots.sheet(ws + '/out/look_legs.jpg', F, 3, '620x1000')
+    for f in F: os.remove(f.split('=', 1)[1])
+    for o in bpy.data.objects: o.hide_render = keep.get(o.name, o.hide_render)
 EDGE = lambda d1, d2, j: (lambda ax: ax if ax[0] > 0 else -ax)(unit(np.cross(d1, d2)))      # seen from outside, along the hinge
 
 def on_model(ws):
@@ -59,7 +88,7 @@ def on_model(ws):
         put(Y); return e, EDGE(d1, d2_, j) if deg > 1 else EDGE(d1, fw, j)
     def put(Y):
         for o in obs: o.data.vertices.foreach_set('co', Y[o.name].astype(np.float32).ravel()); o.data.update()
-    rep = limbs(X['body'], E, J, R); draw(ws, bend); put(X); return rep
+    rep = limbs(X['body'], E, J, R); rep['leg'] = S = leg(X['body'], E, J); rep['leg_faults'] = [f[1:] for f in leg_faults(S)]; draw(ws, bend); legs(ws, bend, J); put(X); return rep
 
 def on_rig(ws, arm, info, picture=True):
     """What poses.py adds to the rig's faults, as (part, pose, how much, text, cure)."""
@@ -73,7 +102,7 @@ def on_rig(ws, arm, info, picture=True):
         if j is None: bpy.context.view_layer.update(); motion.helpers(arm); bpy.context.view_layer.update(); return
         up, lo = ('shoulder', 'wrist') if j == 'elbow' else ('hip', 'ankle'); d1, d2 = unit(J[j] - J[up]), unit(J[lo] - J[j]); fw = np.array((0, -1. if j == 'elbow' else 1., 0)); ax = unit(np.cross(d2, fw)); pb = arm.pose.bones[bones[j]]; rl = pb.bone.matrix_local.to_quaternion(); q = Matrix.Rotation(math.radians(deg), 3, Vector(ax)); pb.rotation_quaternion = rl.inverted() @ q.to_quaternion() @ rl
         bpy.context.view_layer.update(); motion.helpers(arm); bpy.context.view_layer.update(); d2 = np.array(q) @ d2; bend.d = d1, d2; return J[j], EDGE(d1, d2 if deg > 1 else fw, j)
-    bend(None, 0); T = limbs(verts(), E, J, R); sheets = any(s['side'] == 'left' for s in (info.get('sheets') or {}).values()); tight = not sheets and any(np.linalg.norm(np.array([v.co for v in bpy.data.objects[n].data.vertices]) - J['elbow'], axis=1).min() < R['elbow'] * 1.8 for n, k in (info.get('kinds') or {}).items() if k.split(':')[0] in ('suit', 'sleeve', 'cloth') and n in bpy.data.objects)      # in a tight sleeve or a suit nobody sees her elbow, and the rig slims it
+    bend(None, 0); V1 = verts(); T = limbs(V1, E, J, R); sheets = any(s['side'] == 'left' for s in (info.get('sheets') or {}).values()); tight = not sheets and any(np.linalg.norm(np.array([v.co for v in bpy.data.objects[n].data.vertices]) - J['elbow'], axis=1).min() < R['elbow'] * 1.8 for n, k in (info.get('kinds') or {}).items() if k.split(':')[0] in ('suit', 'sleeve', 'cloth') and n in bpy.data.objects)      # in a tight sleeve or a suit nobody sees her elbow, and the rig slims it
     if not tight and T['fore'] and T['elbow'] < LIMIT['elbow'] * T['fore']: rows.append(('body', 'arms_down', 100 * (1 - T['elbow'] / T['fore']), f"the elbow is {T['elbow'] / T['fore']:.2f} as thick as the forearm below it (at least {LIMIT['elbow']}): it looks pinched where the sleeve slides back", 'a fuller elbow in model.py: limbs.arm does it; look at out/look_body.jpg'))
     for j, lo in (('elbow', 'LowerArm'), ('knee', 'LowerLeg')):
         up = {'elbow': 'UpperArm', 'knee': 'UpperLeg'}[j]; M = own('left' + up, 'left' + lo, f'left{j.title()}Helper', 'leftForearmTwist', 'leftThighSoft'); d1, d2 = unit(J[j] - J['shoulder' if j == 'elbow' else 'hip']), unit(J['wrist' if j == 'elbow' else 'ankle'] - J[j]); bend(None, 0); V0 = verts()
@@ -83,8 +112,8 @@ def on_rig(ws, arm, info, picture=True):
             s = fold(V, M, J[j], *bend.d, R[j], (float(((P - J[j]) @ out).max()), float(np.ptp(P @ ax))))
             if s and (s[0] < LIMIT['point'] or s[1] < LIMIT['hinge']): rows.append(('body', f'{j} at {deg} degrees', 100 * (1 - min(s)), f'the point of the {j} reaches {s[0]:.2f} as far from the bone as straight (at least {LIMIT["point"]}), and it is {s[1]:.2f} as wide (at least {LIMIT["hinge"]}): the fold is pinched', f'its weights: no paint across the {j}; three loops at the joint in model.py (CRAFT.md)'))
             print(f'BARE {j} {deg}: point {s[0]:.2f}, hinge {s[1]:.2f} of straight' if s else f'BARE {j} {deg}: not to be measured')
-    print('BARE ' + ', '.join(f'{k} {v * 1000:.0f}' for k, v in T.items()) + ' (thousandths of her height)'); picture and draw(ws, bend, ', as the rig wears her'); bend(None, 0); return rows
+    S = leg(V1, E, J); rows += [('body', 'arms_down', *f) for f in leg_faults(S)]; print(say(T, S)); picture and (draw(ws, bend, ', as the rig wears her'), legs(ws, bend, J, ', as the rig wears her')); bend(None, 0); return rows
 
 if __name__ == '__main__':
     ws = os.path.abspath(sys.argv[sys.argv.index('--') + 1]); T = on_model(ws); json.dump(T, open(ws + '/out/bare.json', 'w'))
-    print('BARE ' + (', '.join(f'{k} {v * 1000:.0f}' for k, v in T.items()) + ' (thousandths of her height; out/look_body.jpg)' if T else 'no body with marked joints'))
+    print(say({k: v for k, v in T.items() if not k.startswith('leg')}, T['leg']) + '; out/look_body.jpg, look_legs.jpg' if T else 'BARE no body with marked joints')

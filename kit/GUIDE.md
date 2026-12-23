@@ -60,7 +60,7 @@ Earlier runs passed every gate after a third of their time and spent the rest po
    is the bare head at 40 and 55 degrees and from below. Is it still her? The `face` gates must be clean except the line match, which needs the hair.
    Then **`./mq.sh head`** lays it over every turned drawing (`look_head.jpg`, worst first), says where the bald drawing is wider (`outline=`) and which drawings contradict each other, and prints `FACE.reform([...])`: that line goes right
    behind `FACE = Face(...)`, a second one adds to it, until it says `nothing to reform` or HELD. No hair before that. `task.json` has no `bald`, but there is a video model: `./mq.sh film-head` first, it turns the bald drawing.
-3. **Body** with `joints` marked, bare, hands included (the kit's own arm and hand: CRAFT.md "Arm and hand"; at full size also "A full-size body"). Look at `./mq.sh bare` -> `look_body.jpg` (bare from four sides, elbow and knee at 90 and 130), now and again
+3. **Body** with `joints` marked, bare, hands included (the kit's own arm, leg and hand: CRAFT.md "Arm and hand"; at full size also "A full-size body"). Look at `./mq.sh bare` -> `look_body.jpg` (bare from four sides, elbow and knee at 90 and 130) and `look_legs.jpg` (one leg, large: calf fullest just below the knee, its hollow soft, the thigh flowing out of the hip?), now and again
    when she is dressed: would she pass in a swimsuit? A sleeve slides back, a skirt swings open; what they hide follows from what the drawing shows of her (CRAFT.md).
 4. **Clothes**, one part per garment, inside to outside. Check after each.
 5. **Hair**: cap, back mass, then bangs, side locks, loose strands: big, medium, small.

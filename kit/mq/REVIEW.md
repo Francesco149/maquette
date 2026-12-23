@@ -14,7 +14,7 @@ You did not make this model and you owe it nothing. Open the pictures in this fo
 
 A YES is SERIOUS: it goes into the list below, with its place.
 
-7. `body_design.jpg`: all at one height, with a line at every tenth. Read off where waist, crotch, knees and chin lie in the design and in the model, and compare how thick waist, thighs and knees are. Shorter legs or thicker limbs than the design's are a fault, also when the measured drawing already has them.
+7. `body_design.jpg`: all at one height, with a line at every tenth. Read off where waist, crotch, knees and chin lie in the design and in the model, and compare how thick waist, thighs and knees are. Shorter legs or thicker limbs than the design's are a fault, also when the measured drawing already has them. `look_legs.jpg`: follow the back edge from seat to heel: a step, a sharp notch behind the knee, a calf fullest halfway down the shin?
 
 Then the rest, as the art lead of an anime game who has to put her in a cutscene; look where numbers miss:
 
