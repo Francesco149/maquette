@@ -312,8 +312,8 @@ def sheet(H, V, c, path):
 
 def form(H, ws, c):
     """What faceform.py measures of the bare face changed by c, and which of its limits (gates.json) that breaks."""
-    D = np.load(ws + '/out/check/mesh.npz'); n = D['names'].tolist(); T = D['v'][D['t'][np.isin(D['part'], [n.index(k) for k in (H.part, 'mouth_lips', 'mouth_in') if k in n])]].astype(float); P = T.reshape(-1, 3); P[:, 1] += H.W * H.fade(P) @ c; X = faceform.shape(P.reshape(-1, 3, 3), H.W, H.chin, H.H, H.cx); L = json.load(open(HERE + '/gates.json'))['form']
-    return X, {k for k in ('room', 'mouth', 'bump', 'corner') if X[k] == X[k] and (X[k] < L[k] if k == 'room' else X[k] > L[k])}
+    D = np.load(ws + '/out/check/mesh.npz'); n = D['names'].tolist(); T = D['v'][D['t'][np.isin(D['part'], [n.index(k) for k in (H.part, 'mouth_lips', 'mouth_in') if k in n])]].astype(float); P = T.reshape(-1, 3); P[:, 1] += H.W * H.fade(P) @ c; Q = P.reshape(-1, 3, 3); X = faceform.shape(Q, H.W, H.chin, H.H, H.cx); G = json.load(open(HERE + '/gates.json')); L = dict(G['form'], curve=G['face'][json.load(open(ws + '/ref/task.json')).get('kind', 'chibi')]['cheek']['0.4'][0]); S = faceform.cut(Q, H.chin + .3 * H.H); g = lambda x: faceform.deep(S, H.cx + x * H.W); X['curve'] = ((g(.4) + g(-.4)) / 2 - g(.004)) / H.W; X['need'] = L['curve']
+    return X, {k for k in ('room', 'mouth', 'bump', 'corner', 'curve') if X[k] == X[k] and (X[k] < L[k] + .01 if k in ('room', 'curve') else X[k] > L[k] * .93)}      # a little inside: the finished model comes out a hundredth off
 
 def main():
     a = sys.argv[1:]; ws = os.path.abspath(a[0]); B = json.load(open(ws + '/out/build.json'))['face']; T = json.load(open(ws + '/ref/task.json')); H = Head(ws, B); D = drawings(ws, H, T, ('q', 'side')) + pictures(ws, H) + bald(ws, H, T.get('bald')); films = []
@@ -329,7 +329,8 @@ def main():
     for v in D: say[v['name']] = at_places(solve(H, copy([v]), zero))
     if len(films) > 2: say[f'film ({len(films)} frames)'] = at_places(solve(H, copy(films), zero, rounds=8))
     c = solve(H, V, zero); much = max(map(abs, at_places(c).values())) > .1 if any(v['src'] == 'film' for v in V) else np.abs(c).max() > .04      # a film of a head that is right still wants a cheek .09 nearer
-    X0, bad0 = form(H, ws, zero); share, new = next((t, b) for t in np.arange(20, -1, -1) / 20 for b in [form(H, ws, t * c)[1] - bad0] if not b or not t); why = form(H, ws, c)[1] - bad0; c = share * c; [v.update(q=pose(G, G.bent(c), v['q'], v['F'], v['far'] * .3, film=v['src'] == 'film')[0]) for v in V for G in [H.bare() if v.get('bare') else H]]; X1, bad1 = form(H, ws, c); say['together'] = at_places(c); before = [left(H, zero, dict(v, q=pose(*(lambda G: (G, G.P))(H.bare() if v.get('bare') else H), v['q'], v['F'], v['far'] * .3, film=v['src'] == 'film')[0])) for v in V]; after = [left(H, c, v) for v in V]
+    X0, bad0 = form(H, ws, zero); C = c.reshape(len(HN), len(AN)); C[:3, 1:3] = np.maximum(C[:3, 1:3], C[:3, :1] - max(0, X0['curve'] - X0['need'] - .015))      # beside the mouth the cheek must go on falling back; further out it may be as full as it is drawn
+    share, new = next((t, b) for t in np.arange(20, -1, -1) / 20 for b in [form(H, ws, t * c)[1] - bad0] if not b or not t); why = form(H, ws, c)[1] - bad0; c = share * c; [v.update(q=pose(G, G.bent(c), v['q'], v['F'], v['far'] * .3, film=v['src'] == 'film')[0]) for v in V for G in [H.bare() if v.get('bare') else H]]; X1, bad1 = form(H, ws, c); say['together'] = at_places(c); before = [left(H, zero, dict(v, q=pose(*(lambda G: (G, G.P))(H.bare() if v.get('bare') else H), v['q'], v['F'], v['far'] * .3, film=v['src'] == 'film')[0])) for v in V]; after = [left(H, c, v) for v in V]
     for v in front: W_ = wider(H, v); print('without hair, from the front, her face is drawn wider (+) than yours by, each side: ' + ', '.join(f'{x:+.2f} at height {h}' for h, x in W_.items()) + ('   <- outline= of Face: what the hair hides was guessed too narrow or too wide' if max(map(abs, W_.values()), default=0) > .06 else ''))
     print('how much deeper (+) or nearer (-) each picture wants the places of her face, in half face widths:'); print(' ' * 22 + ''.join(f'{n:>8}' for n in PLACES))
     for n, d in say.items(): print(f'  {n:20}' + ''.join(f'{x:+8.2f}' for x in d.values()))
@@ -337,7 +338,7 @@ def main():
     for n, x, z in far:
         if abs(x - z) > .15: print(f'NOT ONE HEAD: at the {n} the side drawings want {z:+.2f}, the three-quarter ones {x:+.2f}. No face does both; three quarters counts. Draw the side again over it if there is time')
     if not any(25 < abs(v['q'][0]) < 58 for v in V): print('NO PICTURE at three quarters: from the side alone nobody sees the cheeks. A three-quarter head (refs draw heads), or ./mq.sh film-head')
-    print('the bare face as a form (limits: gates.json), before -> after: ' + ', '.join(f'{k} {X0[k]:.2f} -> {X1[k]:.2f}' + (' FAILS' if k in bad1 else '') for k in ('room', 'mouth', 'bump', 'corner')))
+    print('the bare face as a form (limits: gates.json), before -> after: ' + ', '.join(f'{k} {X0[k]:.2f} -> {X1[k]:.2f}' + (' FAILS' if k in bad1 else '') for k in ('room', 'mouth', 'bump', 'corner', 'curve')))
     if share < 1: print(f'HELD at {share:.0%}: all of it would break {", ".join(sorted(why))}. The drawings ask for more than one head can give: draw the odd one again, or leave the rest')
     size = lambda b: max((abs(x) for x, _ in b.values()), default=0); o = sorted(range(len(V)), key=lambda i: -size(before[i])); print('off by, in half face widths, before -> after:')
     for i in o[:10]: print(f"  {V[i]['name']:22} {V[i]['q'][0]:4.0f} deg  " + ', '.join(f'{n} {x:+.2f} -> {after[i].get(n, (0, 0))[0]:+.2f}' for n, (x, _) in before[i].items()))

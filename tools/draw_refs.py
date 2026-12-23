@@ -15,6 +15,7 @@ compare like with like. Any image model that takes pictures as input can draw it
   draw_refs.py onehead right=X,Y/-/X,Y left=X,Y/X,Y/X,Y nose=... mouth=... chin=...   do head_front, head_side, head_q show one head? her pupils, nose tip, mouth and chin in the pixels of each (onehead.py)
   draw_refs.py onehead --turn OUT NAME:TURN:PUPILS=FILE ...   the cheeks too, against the film of refs turn: q:40:183=head_q.png; which drawing to throw away (PUPILS: from pupil to pupil in that set's front head)
   draw_refs.py turn HEAD OUT right=X,Y left=X,Y nose=X,Y mouth=X,Y chin=X,Y [--kind full] [--film FILE]   her bald front head turned by the video model ($MQ_VIDEO): one head by nature. How deep cheek, eye and jaw lie, and the head at 0 to 90 degrees (headfilm.py)
+  draw_refs.py around FRONT BACK OUT right=X,Y left=X,Y [--note ...] [--film FILE]   after turn, same OUT: her whole head, hair and hat, filmed from the front view round to the back view: head_q, head_65, head_side as they must be between the two (right, left: her pupils in FRONT; --note: what a hat, hood or tail of hair is, seen from the side)
   draw_refs.py cut PICTURE OUT name [name ...]           the figures left to right become OUT/name.png with a see-through background
 --note: the design in words, above all what the drawing leaves open (empty hands, the length of every sleeve and skirt, how a wide sleeve opens)."""
 import argparse, json, os, shlex, subprocess, sys, time
@@ -23,7 +24,7 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage as nd
 from cutout import alpha, clean
-ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument('cmd', choices=['prompts', 'draw', 'compare', 'onehead', 'turn', 'bend', 'crop', 'cut']); ap.add_argument('a', nargs='+'); ap.add_argument('--note', default=''); ap.add_argument('--n', type=int, default=3)
+ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument('cmd', choices=['prompts', 'draw', 'compare', 'onehead', 'turn', 'around', 'bend', 'crop', 'cut']); ap.add_argument('a', nargs='+'); ap.add_argument('--note', default=''); ap.add_argument('--n', type=int, default=3)
 ap.add_argument('--only', default='q,a65,bald'); ap.add_argument('--heads', default='2.5', help='how many heads tall she is'); ap.add_argument('--bg', default='', help='cut: the flat background colour, if the picture has one (default: read off its corners)'); ap.add_argument('--kind', default='chibi', help='turn: chibi or full'); ap.add_argument('--turn', help='onehead: OUT of refs turn'); ap.add_argument('--film', help='turn: a film made elsewhere'); a = ap.parse_args()
 LOOK = ('Style: the viewport of a finished hand-made anime game character model shown with UNLIT flat textures: clean flat colour areas, crisp edges, thin slightly darker lines only where cloth '
         'pieces or hair strands meet. NO black ink outline round the figure, NO drop shadows, NO glossy highlights on the hair, NO painted light. Transparent background if you can, else one flat colour '
@@ -83,6 +84,7 @@ elif a.cmd == 'compare' and len(a.a) >= 3: import proportions; proportions.compa
 elif a.cmd == 'onehead' and a.turn: sys.exit(kit().against(a.turn, a.a, alpha))
 elif a.cmd == 'onehead': import onehead; sys.exit(onehead.main(' '.join(a.a)))
 elif a.cmd == 'turn' and len(a.a) >= 6: headfilm = kit(); headfilm.turn(alpha(a.a[0], a.bg), headfilm.marks(a.a[2:]), a.a[1], a.kind, a.film, a.note)
+elif a.cmd == 'around' and len(a.a) == 5: m = dict(w.split('=') for w in a.a[3:]); kit().around(alpha(a.a[0]), alpha(a.a[1]), *[tuple(map(float, m[k].split(','))) for k in ('right', 'left')], a.a[2], a.film, a.note)
 elif a.cmd == 'cut':
     p, out, *names = a.a; os.makedirs(out, exist_ok=True); I = clean(alpha(p, a.bg), a.bg); col, al = I[..., :3], I[..., 3] / 255; m = nd.binary_opening(al > .5, iterations=2); l, n = nd.label(nd.binary_dilation(m, iterations=6))
     size = nd.sum(m, l, range(1, n + 1)); keep = sorted(np.argsort(size)[::-1][:len(names)] + 1, key=lambda k: np.where((l == k).any(0))[0][0])
