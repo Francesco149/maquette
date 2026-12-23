@@ -38,6 +38,12 @@ def sheets(D):
         S = Image.new('RGB', (2006, 1006), BG)
         for k, (p, x, y) in enumerate(zip(E, (.05, .35, .05, .35), (.33, .33, .23, .23))): n = Image.open(p).width; I = pic(p, (x * n, y * n, (x + .6) * n, (y + .3) * n), 500); S.paste(I, (k % 2 * 1006, k // 2 * 506))
         S.save(D + '/face_5_eyes.jpg', quality=92)
+    def near(p, x0, y0, x1, y1, n=900, box=None): I = pic(p, box, 1000); w = I.width; I = I.crop((round(x0 * w), round(y0 * 1000), round(x1 * w), round(y1 * 1000))); return I.resize((round(I.width * n / I.height), n), Image.LANCZOS)
+    q = R + 'face_q.png' if os.path.exists(R + 'face_q.png') else R + 'look_q.png'; far, neck, side = (0, .28, .55, .88), (.1, .5, .9, 1.), (0, .2, .6, .92)      # one place a picture, large: what nobody saw on the whole face was seen here (of a whole figure one only knows about where the head is: more of that drawing)
+    if os.path.exists(E[0]) and os.path.exists(E[1]):
+        L = [(near(q, *far) if q.endswith('face_q.png') else near(q, .1, .15, 1, .95, box=head(q)), 'drawing')] if os.path.exists(q) else []; row(*zip(*L, (near(E[0], *far), 'model'), (near(E[1], 1 - far[2], far[1], 1, far[3]), 'model, the other side'))).save(D + '/face_6_far.jpg', quality=92)
+        row([near(p, *neck, n=640) for p in E[:2]], ['model', 'model, the other side']).save(D + '/face_7_neck.jpg', quality=92)
+    if os.path.exists(R + 'face_side.png') and os.path.exists(C + 'face_side.png'): row([near(p + 'face_side.png', *side) for p in (R, C)], ['drawing', 'model']).save(D + '/face_8_profile.jpg', quality=92)
     tight = lambda p: pic(p, Image.open(p).convert('RGBA').getchannel('A').point(lambda a: 255 * (a > 127)).getbbox(), 1300)      # all at one height
     if os.path.exists(R + 'look_original.png'): row([tight(p) for p in (R + 'look_original.png', R + 'front.png', C + 'tex_front.png')], ['the design', 'the measured drawing', 'model'], True).save(D + '/body_design.jpg', quality=90)
     for p in os.listdir(OUT):
@@ -69,7 +75,7 @@ elif cmd == 'again':
         pages.append(r)
     for i in range(0, len(pages), 2):                                  # two faults a picture
         S = [row(*zip(*p)) for p in pages[i:i + 2]]; P = Image.new('RGB', (S[0].width, sum(q.height + 6 for q in S))); [P.paste(q, (0, k * (q.height + 6))) for k, q in enumerate(S)]; P.save(f'{R}/faults_{i // 2 + 1}.jpg', quality=90)
-    for p in ('face_1_front', 'face_2_quarter', 'face_3_side', 'face_4_round', 'face_5_eyes'): os.path.exists(f'{N}/{p}.jpg') and shutil.copy(f'{N}/{p}.jpg', R)
+    for p in ('face_1_front', 'face_2_quarter', 'face_3_side', 'face_4_round', 'face_5_eyes', 'face_6_far', 'face_7_neck', 'face_8_profile'): os.path.exists(f'{N}/{p}.jpg') and shutil.copy(f'{N}/{p}.jpg', R)
     open(R + '/AGENTS.md', 'w').write(open(HERE + '/REVIEW_AGAIN.md').read() + '\n' + '\n'.join(f"{f['id']} | {'SERIOUS' if f['grave'] else 'minor'} | {f['where']} | {f['what']} | {f['should']}" for f in L) + '\n')
 elif cmd == 'close':
     L = load(); A = list(faults(open(OUT + 'review_again.md').read(), True)); by = {f['id']: f for f in L}; k = max(by, default=0); n = 1 + max([int(d) for d in os.listdir(OUT + 'review') if d.isdigit()], default=0); os.path.isdir(OUT + 'review/now') and os.rename(OUT + 'review/now', f'{OUT}review/{n}')
