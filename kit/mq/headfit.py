@@ -8,6 +8,7 @@ makes them so. The model (out/check/mesh.npz, after ./mq.sh check) is drawn as s
 A film drifts and flatters: a frame that does not fit is dropped, the middle of many frames counts, and a drawing outweighs them.
 Lengths in half face widths W, heights 0 chin, 1 eye line, as in faceform.py. Out: out/look_head.jpg (worst first), out/head.json, and the line for model.py."""
 import json, os, sys
+from concurrent.futures import ThreadPoolExecutor
 os.environ.setdefault('OMP_NUM_THREADS', '1'); os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')
 import cv2, numpy as np
 cv2.setNumThreads(1)
@@ -23,11 +24,19 @@ def labf(I): return cv2.cvtColor(I.astype(np.float32) / 255, cv2.COLOR_BGR2LAB)
 
 class Head:
     """The surface from the chin up as a cloud of coloured points, and what of it is face."""
-    def __init__(s, ws, B, step=None):
-        W, c, H = B['W'], B['chin'], B['H']; S = unseen.Cloud(ws, step or W / 85); mat = S.mats[S.part]; names = np.array(S.names); k = np.flatnonzero((S.P[:, 2] > c - .5 * W) & (S.P[:, 2] < c + 3 * H) & (S.P[:, 1] < B['ny'] + 2 * W) & (abs(S.P[:, 0]) < 2 * W)); k = k[np.unique(np.c_[np.round(S.P[k] / W * np.where(np.isin(S.mats, ('face', 'eye', 'mouth'))[S.part[k]], 85, 55)[:, None]), S.part[k]].astype(int) @ (1 << np.array([0, 13, 26, 39])), return_index=True)[1]]; s.P, s.C = S.P[k], S.C[k]; part = S.part[k]
+    def __init__(s, ws, B, res=84):
+        W, c, H = B['W'], B['chin'], B['H']; s.res = res; S = unseen.Cloud(ws, W / res); mat = S.mats[S.part]; names = np.array(S.names); k = np.flatnonzero((S.P[:, 2] > c - .5 * W) & (S.P[:, 2] < c + (3 if res > 60 else 2) * H) & (S.P[:, 1] < B['ny'] + 1.7 * W) & (abs(S.P[:, 0]) < 1.7 * W)); k = k[np.unique(np.c_[np.round(S.P[k] / W * np.where(np.isin(S.mats, ('face', 'eye', 'mouth'))[S.part[k]], res, .65 * res)[:, None]), S.part[k]].astype(int) @ (1 << np.array([0, 13, 26, 39])), return_index=True)[1]]; s.P, s.C = S.P[k], S.C[k]; part = S.part[k]
         own = np.isin(S.mats, ('face', 'eye', 'mouth')) & np.array([not n.startswith(('hair', 'ear')) for n in names]); s.own = own[part]; f = s.P[part == list(names).index(B['part'])]; s.W, s.H, s.chin = W, H, c; s.cx = (f[:, 0].min() + f[:, 0].max()) / 2; s.ny = B['ny']
-        s.at = np.array([s.cx, s.ny + .8 * W, c + H]); s.L = labf(s.C[None, :, ::-1])[0]; s.a = (s.P[:, 0] - s.cx) / W; s.h = (s.P[:, 2] - c) / H; s.eye = np.isin(mat[k], ('eye',)); s.acts = s.own & (np.array([n.startswith(('brow', 'mouth', 'fang', 'crease')) for n in names])[part] | (abs(s.a) < .6) & (s.h < .66) & (s.h > .22))      # what a face in a film does not keep still
+        s.at = np.array([s.cx, s.ny + .8 * W, c + H]); s.L = labf(s.C[None, :, ::-1])[0]; s.a = (s.P[:, 0] - s.cx) / W; s.h = (s.P[:, 2] - c) / H; s.eye = np.isin(mat[k], ('eye',)); s.fly = fly = np.array([n.startswith(('brow', 'crease')) for n in names])[part]; s.acts = s.own & (fly | np.array([n.startswith(('mouth', 'fang')) for n in names])[part] | (abs(s.a) < .6) & (s.h < .66) & (s.h > .22))      # what a face in a film does not keep still
         t = np.clip((s.P[:, 1] - s.ny) / W, 0, 2); s.B = (basis(s.a, s.h) * (np.clip((1.25 - t) / .5, 0, 1) * np.clip((2.1 - s.h) / .6, 0, 1) * np.clip((s.h + .5) / .4, 0, 1))[:, None]).astype(np.float32)      # hair before the face goes along with it, the back of the head does not
+        s.iris = {}; skin = np.median(s.L[s.own & ~s.eye & (s.h < .9)], 0); nm = np.array([n.startswith('iris') for n in names])[part]
+        for g in (1, -1):                                                  # her irises, as the front shows them: middle, colours
+            i = np.flatnonzero(nm & (s.a * g > 0))
+            if len(i) < 9: continue
+            D, _ = draw(s, s.P, np.array([0, 0, 0, res / W, 1.2 * res, 1.2 * res]), (int(2.4 * res),) * 2); u = np.unique(D[D >= 0]); u = u[nm[u] & (s.a[u] * g > 0)]
+            if len(u) < 9: u = i
+            q, n = np.unique(np.round(s.L[u] / 9), axis=0, return_counts=True); q = q[n > .06 * n.sum()] * 9; q = q[(np.linalg.norm(q - skin, axis=1) > 24) & (q[:, 0] > 22) & (np.hypot(q[:, 1], q[:, 2]) > 14)]
+            if len(q): s.iris[g] = (int(u[np.linalg.norm(s.P[u] - s.P[u].mean(0), axis=1).argmin()]), q, len(u) / res ** 2)      # neither the pupil nor the white
     def bent(s, c): P = s.P.copy(); P[:, 1] += s.W * (s.B @ c); return P
 
 def project(P, at, q):
@@ -60,12 +69,30 @@ def meet(E, F, reach):
     cost = d(ins, cm[:, None]) + np.where(rim[:, None], np.maximum(0, 14 - step) * 2, d(out, cp[:, None]) + np.maximum(0, .5 * need - step)) + 1.2 * np.abs(t) / max(reach, 1) * 6; k = cost.argmin(1); i = np.arange(len(k)); lim = np.where(rim, 16, .55 * need[:, 0] + 14); ok = (cost[i, k] < lim) & (k > 0) & (k < len(t) - 1)
     a, b, c = cost[i, np.maximum(k - 1, 0)], cost[i, k], cost[i, np.minimum(k + 1, len(t) - 1)]; sub = np.clip((a - c) / (2 * (a - 2 * b + c) + 1e-6), -.5, .5) * .5; return t[k] + sub, np.where(ok, 1 - cost[i, k] / lim, 0)
 
+def irises(H, P, q, F):
+    """Where the picture has her irises, near where the model's would be, seen or hidden: {her side: (pixel, the point)}. They say how far a head is turned when hair or a wrong cheek hides the far eye of the model."""
+    out = {}
+    if abs(q[0]) > 68: return out                                          # from the side a slip of an iris is anything
+    px = H.W * q[3]; at = {g: project(P[None, i], H.at, q)[0][0] for g, (i, _, _) in H.iris.items()}; Y, X = np.mgrid[:F.shape[0], :F.shape[1]] + .5
+    for g, (i, C, area) in H.iris.items():
+        d = np.hypot(X - at[g][0], Y - at[g][1]); near = d < .42 * px
+        if -g in at: near &= d < np.hypot(X - at[-g][0], Y - at[-g][1])
+        if not near.any(): continue
+        m = np.zeros(F.shape[:2], 'u1'); m[near] = (((F[near][:, None] - C) * [.5, 1, 1]) ** 2).sum(-1).min(1) < 280; n, lb, st, ce = cv2.connectedComponentsWithStats(cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((3, 3), 'u1')))
+        if n < 2: continue
+        k = 1 + int(st[1:, 4].argmax()); a = st[k, 4] / px ** 2 / area
+        if a > .08 and max(st[k, 2:4]) < .7 * px: out[g] = (ce[k] + .5, i)
+    return out
+
 def rows(H, P, q, hw, F, reach, cap=900, film=False):
     """The linear equations of one picture: d(pose) and d(field) against what is left over, in pixels."""
-    E, _ = lines(H, P, q, hw); E = [e[~H.acts[E[4]] | E[5]] for e in E] if film else E; n = len(E[0])
+    eye = irises(H, P, q, F); E, _ = lines(H, P, q, hw); E = [e[(~H.acts[E[4]] | E[5]) if film else ~H.fly[E[4]]] for e in E]; n = len(E[0])
     if n > cap: r = E[5]; k = np.zeros(n, bool); k[np.flatnonzero(r)] = 1; j = np.flatnonzero(~r); k[j[np.linspace(0, len(j) - 1, min(cap, len(j))).astype(int)]] = 1; E = [e[k] for e in E]
     if not len(E[0]): return None
-    r, w = meet(E, F, reach); X = P[E[4]]; p0, _ = project(X, H.at, q); J = np.zeros((len(r), 6))
+    r, w = meet(E, F, reach)
+    for c, i in eye.values():                                              # as much as sixty places on lines; in a film she may look aside
+        for n in ((1., 0.), (0., 1.)): p = project(P[None, i], H.at, q)[0][0]; E = [np.concatenate([e, np.array([x], e.dtype).reshape((1,) + e.shape[1:])]) for e, x in zip(E, (p, n, H.L[i], H.L[i], i, False))]; r = np.r_[r, (c - p) @ n]; w = np.r_[w, (20. if film else 60.) * max(w.sum(), 1) / max(len(w), 1) / .6]
+    X = P[E[4]]; p0, _ = project(X, H.at, q); J = np.zeros((len(r), 6))
     for i, d in enumerate((.5, .5, .5, q[3] * .004, 1, 1)): e = q.copy(); e[i] += d; J[:, i] = ((project(X, H.at, e)[0] - p0) * E[1]).sum(1) / d
     X1 = X.copy(); X1[:, 1] += .05 * H.W; dy = ((project(X1, H.at, q)[0] - p0) * E[1]).sum(1) / .05; return J, dy[:, None] * H.B[E[4]], r, w, E
 
@@ -78,9 +105,9 @@ def pose(H, P, q, F, far=FILMED, steps=(.2, .16, .12, .1, .08, .06, .06), film=F
     for st in (*steps, .06):
         px = H.W * q[3]; R = rows(H, P, q, hw, F, max(2.5, st * px), 500, film)
         if R is None: return q, 0, 9.
-        J, _, r, w, E = R; good = float((w > 0).mean()); off = float(np.median(np.abs(r[w > 0])) / px) if good else 9.
+        J, _, r, w, E = R; k = w <= 1; seen = len(irises(H, P, q, F)); good = float((w[k] > 0).mean()) * (1. if seen or not H.iris or abs(q[0]) > 65 else .5); off = float(np.median(np.abs(r[k & (w > 0)])) / px) if (w[k] > 0).any() else 9.
         if not good: return q, 0, 9.
-        w = w / (1 + (r / px / .06) ** 2); w = w / w.sum(); J = J / px; r = r / px; Jw = J * w[:, None]; d = np.linalg.solve(Jw.T @ J + np.diag(S + 1e-7), Jw.T @ r - S * (q - q0)); q = q + d * min(1, 12 / max(abs(d[:3]).max(), 1e-6))
+        w = np.where(k, w / (1 + (r / px / .06) ** 2), w); w = w / w.sum(); J = J / px; r = r / px; Jw = J * w[:, None]; d = np.linalg.solve(Jw.T @ J + np.diag(S + 1e-7), Jw.T @ r - S * (q - q0)); q = q + d * min(1, 12 / max(abs(d[:3]).max(), 1e-6))
     return q, good, off
 
 def find(H, I, v, at, yaws, el=None):
@@ -112,7 +139,7 @@ def solve(H, V, c, rounds=12, sm=.15, small=.3):
         for v in V:
             q = v['q']; R = rows(H, P, q, v['F'].shape[:2], v['F'], max(2.5, (.22, .2, .16, .14, .12, .1, .08)[min(it, 6)] * H.W * q[3]), film=v['src'] == 'film')
             if R is None: back.append(None); continue
-            J, D, r, w, E = R; px = H.W * q[3]; r = r / px; J = J / px; D = D / px; w = w / (1 + (r / max(.06, .2 - .025 * it)) ** 2); u, m = w[E[5]].sum(), w[~E[5]].sum(); w = np.where(E[5], np.clip(.6 * m / max(u, 1e-6), 1, 8), 1) * w; w *= v['weight'] / max(w.sum(), 1e-6) * min(1, (w > 0).mean() / .5)
+            J, D, r, w, E = R; px = H.W * q[3]; r = r / px; J = J / px; D = D / px; w = np.where(w <= 1, w / (1 + (r / max(.06, .2 - .025 * it)) ** 2), w); u, m = w[E[5]].sum(), w[~E[5]].sum(); w = np.where(E[5], np.clip(.6 * m / max(u, 1e-6), 1, 8), 1) * w; w *= v['weight'] / max(w.sum(), 1e-6) 
             S = pull(q, v['far'], H.W) * v['weight']; Jw = J * w[:, None]; Q = np.linalg.inv(Jw.T @ J + np.diag(S + 1e-7)); b = Jw.T @ r - S * (q - v['q0']); X = Jw.T @ D; N = N + (D * w[:, None]).T @ D - X.T @ Q @ X; g = g + (D * w[:, None]).T @ r - X.T @ Q @ b; back.append((Q, b, X))
         d = np.linalg.solve(N, g); c = c + d
         for v, b in zip(V, back):
@@ -123,7 +150,7 @@ def left(H, c, v):
     """What is still off in one picture, in W, by place: {place: (how far to the side the picture has it, how many points)}."""
     P = H.bent(c); q = v['q']; R = rows(H, P, q, v['F'].shape[:2], v['F'], max(3, .3 * H.W * q[3]), film=v['src'] == 'film')
     if R is None: return {}
-    _, _, r, w, E = R; a, h = H.a[E[4]], H.h[E[4]]; far = -np.sign(q[0]) if q[0] else 1; out = {}
+    _, _, r, w, E = R; w = np.where(w > 1, 0, w); a, h = H.a[E[4]], H.h[E[4]]; far = -np.sign(q[0]) if q[0] else 1; out = {}
     for n, k in (('far eye', ~E[5] & H.eye[E[4]] & (a * far > .1)), ('near eye', ~E[5] & H.eye[E[4]] & (a * far < -.1)), ('mouth', ~E[5] & (h > .3) & (h < .62) & (abs(a) < .5)), ('far cheek', E[5] & (h > .35) & (h < .9) & (a * far > 0)), ('far jaw', E[5] & (h <= .35) & (a * far > 0)), ('profile', E[5] & (abs(a) < .12))):
         k = k & (w > 0) & (np.abs(E[1][:, 0]) > .5)
         if k.sum() > 5: out[n] = (round(float(np.median(r[k] * np.sign(E[1][k, 0]))) / (H.W * q[3]) * far * -1, 3), int(k.sum()))      # + towards the far side of the picture
@@ -133,49 +160,50 @@ def close(I, q, W, r=1.75):
     """Only the head of a picture, and the pose in it: everything after costs by the pixel."""
     n = int(r * W * q[3]); x, y = int(q[4]) - n, int(q[5]) - n; I = cv2.copyMakeBorder(I, 2 * n, 2 * n, 2 * n, 2 * n, cv2.BORDER_REPLICATE); x, y = min(max(x, -2 * n), I.shape[1] - 4 * n), min(max(y, -2 * n), I.shape[0] - 4 * n)
     return I[y + 2 * n:y + 4 * n, x + 2 * n:x + 4 * n], q - [0, 0, 0, 0, x, y]
-def frames(f, box, step):
-    """Every step-th frame of a film, one camera's part of it."""
+def frames(f, box):
+    """A film, one camera's part of it."""
     cap = cv2.VideoCapture(f); x, y, w, h = box; out = []
     while True:
         ok, I = cap.read()
-        if not ok: return [(i, I) for i, I in enumerate(out) if i % step == 0]
-        out.append(I[y:y + h, x:x + w])
+        if not ok: return list(enumerate(out))
+        out.append(I[y:y + h, x:x + w].copy())
 
 def drawings(ws, H, T, only=('front', 'q', 'side')):
     """The close-ups the task has laid out: their poses are known but for a few degrees."""
     foc = np.array(T['face_focus'], float); out = []
-    for n, yaw, wt in (('front', 0, .5), ('q', T.get('face_q', {}).get('yaw'), 1.), ('side', 90, .25)):
+    for n, yaw, wt in (('front', 0, .5), ('q', T.get('face_q', {}).get('yaw'), 1.5), ('side', 90, .15)):
         f = f'{ws}/ref/face_{n}.png'
         if yaw is None or n not in only or not os.path.exists(f): continue
         I = cv2.imread(f, cv2.IMREAD_UNCHANGED).astype('f4'); a = I[..., 3:] / 255; I = I[..., :3] * a + 150 * (1 - a); k = 84 * foc[3] / H.W / I.shape[1]; I = cv2.resize(I, None, fx=k, fy=k, interpolation=cv2.INTER_AREA); s = I.shape[1] / foc[3]
         q = np.array([yaw, 0, 0, s, 0, 0.]); q[4:] = I.shape[1] / 2 - project(foc[None, :3], H.at, q)[0][0]; I, q = close(I.astype('u1'), q, H.W); out.append(dict(name=n, src='drawing ' + n, F=labf(I), I=I, q=q, q0=q.copy(), far=DRAWN * (1 if n == 'q' else .3), weight=wt))
     return out
 
-def follow(H, f, v, at, step):
+def follow(H, f, v, at):
     """Her head through one camera of a film, from both its ends (she stands still in both): the frames where the model's lines are found again, each with its pose."""
-    V = frames(f, v['box'], step); k = min(1., 84 / (H.W * v['px'])); R = {}; small = lambda I: cv2.resize(I, None, fx=k, fy=k, interpolation=cv2.INTER_AREA) if k < 1 else I
+    V = frames(f, v['box']); k = min(1., H.res / (H.W * v['px'])); R = {}; small = lambda I: cv2.resize(I, None, fx=k, fy=k, interpolation=cv2.INTER_AREA) if k < 1 else I
     for G in (V, V[::-1]):
         q = find(H, G[0][1], v, at, [v['az'] + d for d in (-24, -12, 0, 12, 24)]); lost = 0; go = 0
         if q is None: continue
         q = q * [1, 1, 1, k, k, k]
         for i, I0 in G:
-            if i % 4 and np.ndim(go) and not lost and abs(go[:3]).max() < .5: continue      # she stands still
+            m = abs(go[:3]).max() if np.ndim(go) else 9                    # how fast she turns
+            if not lost and i % (6 if m < .5 else 3 if m < 1.5 else 1): continue
             I, q1 = close(small(I0), q + go, H.W); o = (q + go - q1) * [0, 0, 0, 0, 1, 1]; F = labf(I); q1, g, l = pose(H, H.P, q1, F, np.array([12, 12, 12, .03, .5, .5]) * (1 + lost), (.2, .14, .1, .07), True); g = g if abs(q1[:3] - q[:3]).max() < 25 * (1 + lost) and abs(q1[3] / (k * v['px']) - 1) < .12 else 0
+            g = g if max(abs(q1[1:3])) < 50 else 0
             if g > .4: n = q1 + o; go = np.clip(n - q, -9, 9) * [.5, .5, .5, 0, 1, 1] * (lost == 0); q = n; lost = 0
             else:
                 lost += 1; go = 0
-                if lost % 3 == 0:                                          # looked for anew, near where she was last seen
+                if lost % 4 == 0:                                          # looked for anew, near where she was last seen
                     n = find(H, I0, v, q[4:] / k, [q[0] + d for d in (-45, -30, -15, 0, 15, 30, 45)], q[1])
                     if n is not None: q = n * [1, 1, 1, k, k, k]; lost += 1
-            if g > .4 and (i not in R or g > R[i]['good']): R[i] = dict(name=f"{os.path.basename(f)[:-4]} {v['name']} {i}", src='film', F=F, I=I, q=q1, q0=np.r_[q1[:3], v['px'] * k, q1[4:]], far=FILMED, weight=1., good=g, off=l)
+            if g > .4 and (i not in R or g > R[i]['good']): R[i] = dict(raw=(I0, q / [1, 1, 1, k, k, k], v['px']), name=f"{os.path.basename(f)[:-4]} {v['name']} {i}", src='film', F=F, I=I, q=q1, q0=np.r_[q1[:3], v['px'] * k, q1[4:]], far=FILMED, weight=1., good=g, off=l)
             if lost > 24: break
     return list(R.values())
 
-def filmed(H, f, cams, step=1):
+def filmed(H, f, cams):
     """A film made by ./mq.sh film-look or film-make: her head in each of its cameras."""
-    from concurrent.futures import ThreadPoolExecutor
     J = json.load(open(cams))['views']; c = np.array(next(v for v in J if v['name'] == 'face')['center'])      # the middle of her head, whatever her pose
-    def one(v): p = project(np.array([c]), np.array(v['center']), [v['az'], v['el'], 0, v['px'], v['size'][0] / 2, v['size'][1] / 2])[0][0]; return follow(H, f, v, p, step)
+    def one(v): p = project(np.array([c]), np.array(v['center']), [v['az'], v['el'], 0, v['px'], v['size'][0] / 2, v['size'][1] / 2])[0][0]; return follow(H, f, v, p)
     with ThreadPoolExecutor(int(os.environ.get('MQ_THREADS', 2)) + 1) as ex: return [v for r in ex.map(one, J) for v in r]
 
 def pictures(ws, H):
@@ -190,17 +218,19 @@ def pictures(ws, H):
         I = I[:, max(0, x - r):x + w + r]; k = min(1., 84 / (H.W * h)); v = dict(px=float(h), az=yaw, el=0); at = (min(x, r) + w / 2, y + (1 - H.at[2]) * h); best = None
         q = find(H, I, v, at, [yaw + d for d in (-16, -8, 0, 8, 16)], 0)
         if q is None: continue
-        J = cv2.resize(I, None, fx=k, fy=k, interpolation=cv2.INTER_AREA); J, q = close(J, q * [1, 1, 1, k, k, k], H.W); F = labf(J); far = np.array([15, 4, 4, .06, .5, .5]); q0 = np.r_[yaw, 0, 0, h * k, q[4:]]; q1, g, l = pose(H, H.P, np.r_[q[0], 0, 0, q[3:]], F, far)
-        if g > .4: out.append(dict(name='look_' + n, src='drawing look_' + n, F=F, I=J, q=q1, q0=np.r_[q1[0], 0, 0, h * k, q1[4:]], far=far, weight=.6, good=g, off=l))
+        J = cv2.resize(I, None, fx=k, fy=k, interpolation=cv2.INTER_AREA); J, q = close(J, q * [1, 1, 1, k, k, k], H.W); F = labf(J); far = np.array([15, 4, 4, .06, .5, .5]); q0 = np.r_[yaw, 0, 0, h * k, q[4:]]
+        q1, g, l = max((pose(H, H.P, np.r_[y, 0, 0, q[3:]], F, far) for y in (q[0] - 12, q[0], q[0] + 12)), key=lambda t: t[1] - 6 * t[2])
+        if g > .35 and abs(q1[0] - yaw) < 22: out.append(dict(name='look_' + n, src='drawing look_' + n, F=F, I=J, q=q1, q0=np.r_[q1[0], 0, 0, h * k, q1[4:]], far=far, weight=.6, good=g, off=l))
     return out
 
-def choose(V, W, most=24):
+def choose(H, V, most=24):
     """Of a film's frames those that say something: turned, sharp, spread over the angles; together they count little more than one drawing."""
     B = {}
     for v in V:
-        if 20 < abs(v['q'][0]) < 80 and v['good'] > .5 and v['off'] < .02: B.setdefault((round(v['q'][0] / 8), round(v['q'][1] / 15)), []).append(v)
+        if 20 < abs(v['q'][0]) < 65 and max(abs(v['q'][1:3])) < 40 and v['good'] > .5 and v['off'] < .02: B.setdefault((round(v['q'][0] / 8), round(v['q'][1] / 15)), []).append(v)
     out = [v for i in range(3) for b in B.values() for v in sorted(b, key=lambda v: -v['good'])[i:i + 1]][:most]
-    for v in out: v['weight'] = 1.2 / max(len(out), 6)
+    for v in out:                                                         # found small and quickly; now as sharp as the film is
+        I, q, px = v['raw']; k = min(1., H.res / (H.W * px)); I = cv2.resize(I, None, fx=k, fy=k, interpolation=cv2.INTER_AREA) if k < 1 else I; I, q = close(I, q * [1, 1, 1, k, k, k], H.W); F = labf(I); q, g, l = pose(H, H.P, q, F, FILMED, (.1, .08, .06), True); v.update(I=I, F=F, q=q, q0=np.r_[q[:3], px * k, q[4:]], good=g, off=l)
     return out
 
 PLACES = {'eye': (.5, 1.), 'cheek': (.7, .62), 'mouth': (.2, .48), 'jaw': (.5, .2), 'brow': (.6, 1.35)}
@@ -222,8 +252,9 @@ def main():
     a = sys.argv[1:]; ws = os.path.abspath(a[0]); B = json.load(open(ws + '/out/build.json'))['face']; T = json.load(open(ws + '/ref/task.json')); H = Head(ws, B); D = drawings(ws, H, T, ('q', 'side')) + pictures(ws, H); films = []
     for v in D:
         if 'good' not in v: v['q'], v['good'], v['off'] = pose(H, H.P, v['q'], v['F'], v['far'])
+    small = Head(ws, B, 46) if a[1:] else None
     for f in a[1:]:
-        f, _, c = f.partition(':'); G = filmed(H, f, c or os.path.join(os.path.dirname(f), 'cams.json')); K = choose(G, H.W); print(f'{os.path.basename(f)}: her head found in {len(G)} pictures, {len(K)} of them turned enough to say something'); films += K
+        f, _, c = f.partition(':'); G = filmed(small, f, c or os.path.join(os.path.dirname(f), 'cams.json')); K = choose(H, G, max(8, 24 // len(a[1:]))); print(f'{os.path.basename(f)}: her head found in {len(G)} pictures, {len(K)} of them turned enough to say something'); films += K
     for v in films: v['weight'] = 1.2 / max(len(films), 6)
     V = D + films
     if not V: sys.exit('no turned picture of her head: a three-quarter drawing (task --face-q) or a film in which she turns')
