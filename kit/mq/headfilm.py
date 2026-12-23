@@ -94,13 +94,13 @@ def drawn(H, I, px, yaw, name, c=None):
     if q is None: return None
     J, q = hf.close(J, q, 1.); F = hf.labf(J); far = np.array([15, 4, 4, .05, .5, .5] if 10 < yaw < 80 else [1, 2, 2, .05, .5, .5]); P = H.P if c is None else H.bent(c); q, g, l = hf.pose(H, P, np.r_[q[0], 0, 0, q[3:]], F, far); return dict(name=name, at=name, src='drawing', F=F, I=J, q=q, q0=np.r_[q[0], 0, 0, H.res, q[4:]], far=far, weight=1., good=g, off=l)
 
-WANT = (0, 20, 40, 60, 90)
+WANT = (0, 20, 40, 60)                                                  # no profile: there a video model draws an animal's muzzle without lips and chin
 def stills(A, B, G):
-    """Of a film read from both ends the frames at WANT degrees, cut out: [(turn, RGBA)]. At its middle she stands in profile: the frames between that hardly change."""
-    V = A + B; t = np.array([abs(v['q'][0]) for v in V]); a, b = max(v['at'] for v in A), min(v['at'] for v in B); small = [cv2.resize(g, None, fx=.25, fy=.25, interpolation=cv2.INTER_AREA).astype(int) for g in G[a:b + 1]]; still = a + 1 + int(np.argmin([abs(small[i + 1] - small[i - 1]).mean() for i in range(1, len(small) - 1)])) if b - a > 2 else (a + b) // 2; out = []
+    """Of a film read from both ends the frames at WANT degrees, cut out: [(turn, RGBA)]."""
+    V = A + B; t = np.array([abs(v['q'][0]) for v in V]); out = []
     for w in WANT:
-        i = int(abs(t - w).argmin()); n, y = (still, 90) if w == 90 else (V[i]['at'], t[i])
-        if w not in (0, 90) and (abs(y - w) > 9 or any(abs(y - z) < 9 for z, _ in out)): continue
+        i = int(abs(t - w).argmin()); n, y = V[i]['at'], t[i]
+        if w and (abs(y - w) > 9 or any(abs(y - z) < 9 for z, _ in out)): continue
         out.append((0 if w == 0 else round(float(y)), key(G[n])))
     return out
 def key(I):
@@ -122,7 +122,7 @@ def shoot(first, last, text, f, film=None):
     elif not T: sys.exit(f'MQ_VIDEO is not set (docs/models.md). Make the film yourself: first frame {first}, last frame {last}, 5 seconds, then the same command with that film. The text:\n  {text}')
     elif subprocess.run([w.replace('{image}', first).replace('{last}', last).replace('{prompt}', text).replace('{out}', f) for w in shlex.split(T)]).returncode: sys.exit('no film')
 def turn(I, M, out, kind='chibi', film=None, note=''):
-    """From the bald front head (RGBA) and its marks to a film, and to one head in five views."""
+    """From the bald front head (RGBA) and its marks to a film, and to one head in four views."""
     os.makedirs(out, exist_ok=True); p = out + '/turn_start.png'; name, M = start(I, M, p); shoot(p, p, SAY.format(bg=name) + (' ' + note if note else ''), out + '/turn.mp4', film); return measure(out, M, kind, name)
 
 def measure(out, M, kind, name):
@@ -148,19 +148,19 @@ def around(front, back, right, left, out, film=None, note='', size=(1152, 896)):
     for n, w in (('q', 42), ('65', 65), ('side', 87)):
         i = min(Y, key=lambda i: abs(Y[i] - w))
         if abs(Y[i] - w) > 6: print(f'{n}: no frame at {w} degrees (nearest {Y[i]:.0f}): look at {out}/around.mp4, another take: MQ_SEED=12'); continue
-        Image.fromarray(key(G[i])).save(f'{out}/head_{n}.png'); print(f'{out}/head_{n}.png: frame {i}, turned {Y[i]:.0f} degrees')
+        Image.fromarray(key(G[i])).save(f'{out}/head_{n}.png'); print(f'{out}/head_{n}.png: frame {i}, turned {Y[i]:.0f} degrees' + (': for the depth of eye and cheek ONLY, never as the drawing (muzzle, no lips, no chin)' if n == 'side' else ''))
 FAR = {'eye': .12, 'cheek': .2}                                          # the film's own frames, read one by one, stay within .05 and .16
 def against(out, pics, alpha):
-    """refs onehead --turn OUT NAME:TURN:PUPILS=FILE ...: which drawn heads are the film's head? Each says how far it wants her places from where the film has them (what it does not show stays); much more than the film's own frames differ is another head (from the side only the eye counts: nobody sees a cheek there, least of all behind hair). TURN: about how far; PUPILS: from pupil to pupil in the front head of its own set, in its pixels (that says its size)."""
+    """refs onehead --turn OUT NAME:TURN:PUPILS=FILE ...: which drawn heads are the film's head? Each says how far it wants her places from where the film has them (what it does not show stays); much more than the film's own frames differ is another head (from the side only the eye counts: nobody sees a cheek there, least of all behind hair; and only if it is read alike from the film's form and from an average face, else nothing is said). TURN: about how far; PUPILS: from pupil to pupil in the front head of its own set, in its pixels (that says its size)."""
     H, c, M = relief(out); F = hf.at_places(c); bad = []; V = []
     print(' ' * 14 + ''.join(f'{n:>8}' for n in F) + '\n  ' + f'{"the film":12}' + ''.join(f'{x:+8.2f}' for x in F.values()))
     for w in pics:
         n, f = w.split('=', 1); n, y, d = n.split(':'); P = alpha(f).round().clip(0, 255).astype('u1')[..., [2, 1, 0, 3]]; v = drawn(H, P, float(d) * H.px / abs(M['left'][0] - M['right'][0]), float(y), n, c)
         if v is None or v['good'] < .4: print(f'  {n:12} her face is not found in it: is TURN right, and PUPILS?'); continue
-        v['c'] = deep(H, [v], c); D = hf.at_places(v['c']); o = [k for k, m in FAR.items() if abs(D[k] - F[k]) > m and (k == 'eye' or abs(v['q'][0]) < 70)]; bad += [n] * bool(o); V.append(v); print(f'  {n:12}' + ''.join(f'{x:+8.2f}' for x in D.values()) + f"   found {v['good']:.0%}" + ('   another head: ' + ', '.join(o) if o else ''))
+        v['c'] = deep(H, [v], c); D = hf.at_places(v['c']); u = abs(v['q'][0]) >= 70 and (drawn(H, P, float(d) * H.px / abs(M['left'][0] - M['right'][0]), float(y), n)); u = bool(u) and abs(hf.at_places(deep(H, [u]))['eye'] - D['eye']) > .08; o = [] if u else [k for k, m in FAR.items() if abs(D[k] - F[k]) > m and (k == 'eye' or abs(v['q'][0]) < 70)]; bad += [n] * bool(o); V.append(v); print(f'  {n:12}' + ''.join(f'{x:+8.2f}' for x in D.values()) + f"   found {v['good']:.0%}" + ('   not sure, nothing said: read twice, two answers' if u else '') + ('   another head: ' + ', '.join(o) if o else ''))
     if not V: sys.exit('nothing was compared')
     look(H, V, c, out + '/look_against.jpg'); print(out + '/look_against.jpg')
-    print('NOT ONE HEAD: throw away ' + ', '.join(bad) + '; take the film\'s frame instead, or draw it again over that' if bad else 'ONE HEAD'); return 2 if bad else 0
+    print('NOT ONE HEAD: throw away ' + ', '.join(bad) + '; up to 60 degrees take the film\'s frame instead; a side view keeps its drawing, only eye, lash, brow and blush move to the depth the film says' if bad else 'ONE HEAD'); return 2 if bad else 0
 
 def main():
     """In a workspace whose task has no such film: the bald front of ref/look_bald.png, its marks taken from the model that is laid over it."""
