@@ -4,6 +4,7 @@ them: front and back (x, z), side (y, z). Colours: '#rrggbb' or (r, g, b) 0-255.
   fill(part, color)                         the base colour; every part needs one
   poly(part, view, points, color)           a traced region (skin under a neckline, a stripe, a gradient's dark end)
   line(part, view, points, width, color)    a drawn line: seam, fold, mouth, lash detail (width in world units)
+  crease(part, view, points, width, color)  a fold of skin or cloth: drawn as line, but it lies on the surface, as wide as you say also where that turns away, and runs out at both ends
   ellipse(part, view, (a, b), (ra, rb), color)
   grad(part, axis, (t0, color0), (t1, color1))  a soft ramp along 'x' 'y' or 'z': hair tips, cheeks under bangs
   stamp(part, view, picture, box=None)      project the reference picture itself onto the faces turned to that view
@@ -19,7 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import bpy
 from . import geom
-API = ['fill', 'poly', 'line', 'ellipse', 'grad', 'stamp', 'cell', 'alpha', 'skin', 'meant']
+API = ['fill', 'poly', 'line', 'crease', 'ellipse', 'grad', 'stamp', 'cell', 'alpha', 'skin', 'meant']
 LAYERS = []; TWICE = []; MEANT = []; ROOT = ''; FRAME = 1.25; SOFT = .0012
 
 def reset(ws):
@@ -85,6 +86,22 @@ def line(part, view, points, width, color, smooth=True, mirror=False):
     def f(P, N, C):
         for s in ((1, -1) if mirror else (1,)):
             a, b = _uvw(view, P); i, d, _ = _near(a * s, b, Q, width / 2 + _soft()); _tint(C, i, _edge(d - width / 2, P) * _face(view, N[i]), c)
+    _add(part, f)
+def crease(part, view, points, width, color, mirror=False):
+    """line() widens and tears where the skin turns away from the view (an armpit, the side of a breast). Here every point is first put on the skin that the view sees, and the rest is measured in space."""
+    c = _c(color); Q = np.asarray(points, float); Q = geom.curve(Q, len(Q) * 8) if len(Q) > 2 else Q[0] + np.linspace(0, 1, 9)[:, None] * (Q[1] - Q[0])
+    def f(P, N, C):
+        z = _soft(); w = max(width, 2.5 * z); ax, up = {'front': (1, -1), 'any': (1, -1), 'back': (1, 1), 'side': (0, 1), 'top': (2, 1)}[view.removeprefix('face_')]; deep = P[:, ax] * up
+        for s in ((1, -1) if mirror else (1,)):
+            a, b = _uvw(view, P); a = a * s; m = np.flatnonzero(_face(view, N) & (a > Q[:, 0].min() - w) & (a < Q[:, 0].max() + w) & (b > Q[:, 1].min() - w) & (b < Q[:, 1].max() + w)); on = []
+            for q in Q:
+                d = np.hypot(a[m] - q[0], b[m] - q[1]); k = np.flatnonzero(d < 1.5 * z)
+                if len(k): h = deep[m[k]]; o = np.insert(q * (s, 1), ax, h[h > h.max() - 4 * z].mean() * up); on.append(o)      # exactly where it is drawn, as deep as the skin is there
+            if len(on) < 2: continue
+            on = np.array(on); L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(on, axis=0), axis=1))]; L /= L[-1] + 1e-12; i = np.flatnonzero(((P > on.min(0) - w) & (P < on.max(0) + w)).all(1)); d = np.full(len(i), 9.); t = np.zeros(len(i))
+            for p, q, l, h in zip(on, on[1:], L, L[1:]):
+                v = q - p; u = np.clip((P[i] - p) @ v / (v @ v + 1e-18), 0, 1); e = np.linalg.norm(P[i] - p - u[:, None] * v, axis=1); n = e < d; d[n] = e[n]; t[n] = (l + (h - l) * u)[n]
+            r = np.clip(4 * t * (1 - t), 0, 1) ** .5; _tint(C, i, np.clip(.5 - (d - w * r / 2) / z, 0, 1) * np.clip(3 * r, 0, 1), c)      # thinner towards the ends, and paler where it would be thinner than a texel
     _add(part, f)
 def ellipse(part, view, at, r, color, mirror=False, soft=0):
     c = _c(color)
