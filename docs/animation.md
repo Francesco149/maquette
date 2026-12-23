@@ -45,8 +45,9 @@ A sleeve modelled some other way works too, also a closed one or a shawl over th
 
 ## Soft parts
 
-Bust, seat, thighs and belly each get one bone, if a character asks for it (`RIG = dict(soft=dict(bust=1., seat=.7))`; by default none is made). A weight on a spring at its tip lags, overshoots once or twice and dies down; how fast depends on the size of the part.
+Bust, seat, thighs and belly each get one bone: a bust always, by its size (`soft.amount`; `bust=0` for none), the others if a character asks for them (`RIG = dict(soft=dict(seat=.7))`). A weight on a spring at its tip lags, overshoots once or twice and dies down; how fast depends on the size of the part.
 The bone takes its weights from the trunk or limb that carries it, by place alone, so the skin and every garment over it move together and nothing comes through; at rest it changes nothing. It gives way less the further it goes, so there is no stop to be seen. A walk moves a large bust by about a
+A breast also **gives way**: an arm (as thick as its sleeve makes it), a hand or a held thing that touches it moves the bone in and aside and spreads it a little (position and scale keys, any engine plays them), up to 45% of how far it stands out; the arm solve knows how far that is and pushes the arm out from there on. Pressed at once, back in a fifth of a second.
 hundredth of her height, a jump by twice that. All of it is baked, as hair is; `mq_springs` on the exported rig holds the numbers for an engine that wants to do it live (`kit/mq/soft.py`).
 
 ## Nothing decides by itself what one frame looks like

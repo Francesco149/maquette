@@ -1,7 +1,7 @@
 """A full-size body's soft shapes and the cloth over them (geom.body builds the trunk they grow on).
   bust(BODY, ...)    two breasts with loops of their own round each, cut into the trunk's grid
   swell(BODY, ...)   a volume that pushes the skin out and flows into it: seat, hips, belly, a thigh, a calf
-  mark(BODY, ...)    says that a place is soft: the rig gives it a bone that swings (RIG = dict(soft=dict(bust=1.)); 0 by default)
+  mark(BODY, ...)    says that a place is soft: the rig gives it a bone that swings (a bust by itself; the others: RIG = dict(soft=dict(seat=.7)))
   drape(BODY, ...)   cloth that hangs on her instead of clinging: over the bust it spans the hollow and falls from the highest point
 HER LEFT is given, the right side is its mirror."""
 import math

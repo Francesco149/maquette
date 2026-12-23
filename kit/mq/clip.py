@@ -175,17 +175,23 @@ def build_colliders():
         bn = B[b]; X = np.array(pts)
         if b in torso or b == 'head':
             Mi = bn.matrix_local.inverted(); ax = [(Mi @ p).y for p in pts]; z0, z1 = min(ax), max(ax); nz, nt = 28, 24; zs = z0 + (np.arange(nz) + .5) * (z1 - z0) / nz; ths = -math.pi + (np.arange(nt) + .5) * 2 * math.pi / nt
-            tight, loose = cast(F_.get(b, {}).get('tight'), Mi, zs, ths), cast(F_.get(b, {}).get('loose'), Mi, zs, ths)
-            H = np.fmax(tight, np.where(np.isnan(tight), loose, np.minimum(loose, tight + SLACK)))
-            for _ in range(3):                                          # a ray that met nothing takes its neighbours' reach
-                E = np.isnan(H); Hn = np.fmax.reduce([np.roll(H, 1, 1), np.roll(H, -1, 1)]); H[E] = Hn[E]
-            H = np.nan_to_num(H); HULLS[b] = dict(z0=float(z0), z1=float(z1), H=H, nz=nz, nt=nt)
+            def hull(move=None):
+                T_ = {k: [[move(p) for p in q] for q in Q] if move else Q for k, Q in F_.get(b, {}).items()}; tight, loose = cast(T_.get('tight'), Mi, zs, ths), cast(T_.get('loose'), Mi, zs, ths)
+                H = np.fmax(tight, np.where(np.isnan(tight), loose, np.minimum(loose, tight + SLACK)))
+                for _ in range(3):                                      # a ray that met nothing takes its neighbours' reach
+                    E = np.isnan(H); Hn = np.fmax.reduce([np.roll(H, 1, 1), np.roll(H, -1, 1)]); H[E] = Hn[E]
+                return np.nan_to_num(H)
+            H = hull(); HULLS[b] = dict(z0=float(z0), z1=float(z1), H=H, S=H, nz=nz, nt=nt); give = [(np.array(B[n].head_local), np.array(B[n].tail_local), d['r'], soft.GIVE[d['kind']]) for n, d in (info.get('soft') or {}).items() if d['parent'] == b and d['kind'] in soft.GIVE and n in B]
+            if give:                                                    # S: with every soft part pressed in as far as it goes: what an arm may not pass
+                def pressed(p):
+                    X = np.array([p]); g = sum((q0 - q1) * k * float(soft.reach(X, dict(root=q0, tip=q1, r=r))[0]) for q0, q1, r, k in give); return tuple(X[0] + g)
+                HULLS[b]['S'] = np.minimum(H, hull(pressed))
         else:
             p, q = np.array(bn.head_local), np.array(bn.tail_local); d = q - p; t = np.clip((X - p) @ d / (d @ d), 0, 1)
             CAPS.append(dict(bone=b, r=float(np.percentile(np.linalg.norm(X - p - t[:, None] * d, axis=1), 75))))
 
-def hull_pen(p, which=None):
-    """How far a world point is inside the body or head hulls (negative: outside), and the outward direction."""
+def hull_pen(p, which=None, pressed=False):
+    """How far a world point is inside the body or head hulls (negative: outside), and the outward direction. pressed: soft parts give way to it (arms and hands; hair lies on them as they are)."""
     best = (-1, None)
     for b, h in HULLS.items():
         if which and b not in which: continue
@@ -193,7 +199,7 @@ def hull_pen(p, which=None):
         z = lp.y
         if z < h['z0'] - .004 or z > h['z1'] + .004: continue
         th = math.atan2(lp.z, lp.x); r = math.hypot(lp.x, lp.z)
-        u = max(0., min(h['nz'] - 1.001, (z - h['z0']) / (h['z1'] - h['z0'] + 1e-9) * h['nz'] - .5)); w = (th + math.pi) / (2 * math.pi) * h['nt'] - .5; zi, ti = int(u), math.floor(w); u -= zi; w -= ti; H_, n_ = h['H'], h['nt']      # between its cells, not cell by cell: a hand at rest must not feel their borders
+        u = max(0., min(h['nz'] - 1.001, (z - h['z0']) / (h['z1'] - h['z0'] + 1e-9) * h['nz'] - .5)); w = (th + math.pi) / (2 * math.pi) * h['nt'] - .5; zi, ti = int(u), math.floor(w); u -= zi; w -= ti; H_, n_ = h['S' if pressed else 'H'], h['nt']      # between its cells, not cell by cell: a hand at rest must not feel their borders
         pen = (H_[zi, ti % n_] * (1 - w) + H_[zi, (ti + 1) % n_] * w) * (1 - u) + (H_[zi + 1, ti % n_] * (1 - w) + H_[zi + 1, (ti + 1) % n_] * w) * u - r
         if pen > best[0]:
             out = (arm.matrix_world @ P[b].matrix).to_3x3() @ Vector((lp.x, 0, lp.z)).normalized() if r > 1e-6 else Vector((0, -1, 0))
@@ -272,7 +278,7 @@ def arm_points(sd, tips=False):
 def arm_pen(sd, pad, tips=False):
     worst = 0.
     for p, r in arm_points(sd, tips):
-        pen, _ = hull_pen(p); worst = max(worst, pen + r + pad)
+        pen, _ = hull_pen(p, pressed=True); worst = max(worst, pen + r + pad)
     return worst
 
 # Contacts. No frame decides anything by itself: where arm or hand would be inside her, a slow curve over the whole clip moves it (Gleicher's motion displacement maps: a correction may not be faster than
@@ -335,7 +341,7 @@ def hand_to(c, sd, t, v, pad, ask, aim=None):
         if ask and ask != 'elbow':                                   # how far the target still sits in body, head or hair, as a push seen from the bone it rests on
             T0 = T.copy()
             for _ in range(3):
-                pen, od = hull_pen(T0); r = cap_of(nm + 'Hand') + pad
+                pen, od = hull_pen(T0, pressed=True); r = cap_of(nm + 'Hand') + pad
                 if od is None or pen + r <= 0: break
                 T0 = T0 + od * (pen + r)
             NEED.setdefault(k, {})[int(round(t))] = tuple(delta(ref).inverted() @ (T0 - T) * min(1., w * 1.5))
@@ -344,7 +350,7 @@ def hand_to(c, sd, t, v, pad, ask, aim=None):
             solve_limb_ik('arm', sd, T, Quaternion(ln, math.radians(x)) @ pole)      # the target was already moved out of the body and head
             if w < 1:                                                # on the way there and back: between the keyed and the solved arm, rotation by rotation (the two define the elbow's hinge differently: a blended target would snap the roll)
                 for b, q0 in zip(('UpperArm', 'LowerArm'), fk): q1 = delta(nm + b); fk_ = q0.slerp(q1 if q0.dot(q1) >= 0 else -q1, w); set_world(arm, nm + b, fk_); upd()
-            return max(hull_pen(q)[0] + r + pad for q, r in arm_points(sd)[1:5]) if ask else 0.
+            return max(hull_pen(q, pressed=True)[0] + r + pad for q, r in arm_points(sd)[1:5]) if ask else 0.
         deep = swing(a)
         if ask and w > .3 and deep > press(sd, 0, pad):                          # the hand is right and the elbow inside her (no deeper than at rest, BODY['press'], is not inside): it swings round the line from shoulder to wrist, as little as clears it
             best = (deep, 0.); lim = press(sd, 0, pad) - .0015
@@ -383,7 +389,7 @@ def pose_frame(c, t, ik=True, contact_lock=None, pad=.004, ask=False):
         allc, spread = v(f'fingers{sd}.curl'), v(f'fingers{sd}.spread')
         hands.put(NS, sd, v, [v(f'{f.lower()}{sd}.curl', allc if f != 'Thumb' else allc * .5) for f in FING], spread)
         if ask and ik and sd in c.ik and v(f'hand{sd}.w') > .3:          # the hand as it is held now: fingers that would sink into her cheek take the whole hand with them (a hand laid on her sash may press it)
-            upd(); deep = max((hull_pen(arm.matrix_world @ P[b].matrix @ x) for b, x in hand_skin(sd)), key=lambda r: r[0], default=(-1, None))
+            upd(); deep = max((hull_pen(arm.matrix_world @ P[b].matrix @ x, pressed=True) for b, x in hand_skin(sd)), key=lambda r: r[0], default=(-1, None))
             if deep[1] is not None and deep[0] > press(sd, 1): more(sd, t, delta(c.ik[sd]).inverted() @ (deep[1] * (deep[0] - .006)))
         # legs
         o0, f0 = REST['leg' + sd]
@@ -552,8 +558,24 @@ def chains():
         if b.name.startswith(('hair', 'sleeve', 'skirt', 'tail_')) and '.' in b.name and not (RIGI and RIGI.get('sheets') and b.name.startswith('sleeve')): out.setdefault(b.name.rsplit('.', 1)[0], []).append(b.name)
     return {k: sorted(v) for k, v in out.items()}
 
+def lock_skin():
+    """For each bone of hanging hair ten points spread over the locks it carries, from its root as modelled: a lock is wider than its bone, and lies on her with its skin."""
+    P_ = {}
+    for o in bpy.data.objects:
+        if o.type != 'MESH' or RIGI['classes'].get(o.name) != 'hair': continue
+        gi = {g.index: g.name for g in o.vertex_groups}
+        for v in o.data.vertices:
+            b = gi[max(v.groups, key=lambda x: x.weight).group] if v.groups else ''
+            if b.startswith('hair') and b in B: P_.setdefault(b, []).append(v.co - B[b].head_local)
+    out = {}
+    for b, L in P_.items():
+        X = np.array(L); c = [int(np.linalg.norm(X, axis=1).argmax())]; d = np.linalg.norm(X - X[c[0]], axis=1)
+        while len(c) < min(10, len(X)): c.append(int(d.argmax())); d = np.minimum(d, np.linalg.norm(X - X[c[-1]], axis=1))
+        l = rest_dir(arm, b); n = B[b].length; out[b] = [(L[i], max(.4, min(1., L[i].dot(l) / n))) for i in c]
+    return out
+
 class Springs:
-    def __init__(s, conf, film=None): s.film = film; s.x = {}; s.p = {}; s.low = {}; s.conf = {k: dict(v, **conf.get(k, {})) for k, v in SPR.items()}
+    def __init__(s, conf, film=None, flesh=None): s.film = film; s.flesh = flesh; s.lock = lock_skin(); s.x = {}; s.p = {}; s.low = {}; s.conf = {k: dict(v, **conf.get(k, {})) for k, v in SPR.items()}
     def step(s, dt, t=0.):
         g = Vector((0, 0, -9.8))
         legs = [(wpos(SIDES[sd][0] + b), wpos(SIDES[sd][0] + b, 'tail'), cap_of(SIDES[sd][0] + b)) for sd in SIDES for b in ('UpperLeg', 'LowerLeg')]
@@ -573,7 +595,7 @@ class Springs:
             X, Xp = s.x[c], s.p[c]; X[0] = tg[0]
             for i in range(1, len(X)):
                 nx = X[i] + (X[i] - Xp[i]) * (1 - cf['damp']) + g * cf['grav'] * dt * dt; nx = nx.lerp(tg[i], max(LED * led[i - 1][1] if led else 0., cf['stiff'] * (1. if i == 1 else .7))); Xp[i] = X[i]; X[i] = nx
-            for _ in range(2):
+            for turn in range(2):
                 for i in range(1, len(X)):
                     L = (tg[i] - tg[i - 1]).length; d = X[i] - X[i - 1]
                     if d.length > 1e-9:                               # inside a cone round where the body carries the bone
@@ -583,6 +605,11 @@ class Springs:
                     pen, out = hull_pen(X[i], None if k != 'skirt' else ('head',))
                     if k == 'tail': pen -= max(0., hull_pen(tg[i])[0] + cf['pad'])      # rooted in her seat or her hair: only what is further in than where she carries it
                     if out is not None and pen + cf['pad'] > 0: X[i] = X[i] + out * (pen + cf['pad'])
+                    if k == 'hair' and turn:                               # and the lock itself, where it lies on her as she is now, a swinging bust included
+                        turned = rest_dir(arm, bs[i - 1]).rotation_difference((X[i] - X[i - 1]).normalized())
+                        for q, u in s.lock.get(bs[i - 1], ()):
+                            p = X[i - 1] + turned @ q; pen, out = hull_pen(p, ('spine', 'chest', 'upperChest'))
+                            if out is not None and pen > -.03: pen += s.flesh.bulge(p, out) if s.flesh else 0.; X[i] = X[i] + out * (max(0., pen + .003) / u)
                     for a, b, r in (arms if k == 'hair' else []):       # hair gives way to an arm in its sleeve: halfway along each bone and at its end
                         for q, gain in (((X[i] + X[i - 1]) / 2, 1.6), (X[i], 1.)):
                             ab = b - a; tt = max(0, min(1, (q - a).dot(ab) / max(ab.length_squared, 1e-9))); dd = q - a - ab * tt; ln = dd.length
@@ -661,7 +688,7 @@ def steady_chains(c, D, UP):
 
 def bake(c, conf, springs=True, data=None):
     name = c.name + ('' if springs else '_lod'); arm.animation_data_create(); arm.animation_data.action = None   # no action while simulating: it would be played back over the pose
-    film = c.take if getattr(c, 'take', None) and c.take.cloth and 'free' not in c.springs else None; lent = Lent.of(c, c.frames + (0 if c.loop else 1)) if springs else None; sp = Springs(conf.get('springs', {}) | {k: v for k, v in c.springs.items() if k not in ('free', 'soft')}, film); flesh = soft.Swing(NS, RIGI, c.springs.get('soft')) if springs else None; LOCKS.clear(); sub = 3; n = c.frames + (0 if c.loop else 1)
+    film = c.take if getattr(c, 'take', None) and c.take.cloth and 'free' not in c.springs else None; lent = Lent.of(c, c.frames + (0 if c.loop else 1)) if springs else None; flesh = soft.Swing(NS, RIGI, c.springs.get('soft')) if springs else None; sp = Springs(conf.get('springs', {}) | {k: v for k, v in c.springs.items() if k not in ('free', 'soft')}, film, flesh); LOCKS.clear(); sub = 3; n = c.frames + (0 if c.loop else 1)
     pre = c.frames * (1 if c.frames >= 120 else 2) if c.loop else 12; faces = face_parts(); MS = []; HIPS, UPS = [], []; SK = [b.name for b in B if b.name.startswith(('skirt', 'hair', 'tail_')) and '.' in b.name and P[b.name].parent]; rest_i = {b.name: b.matrix_local.inverted() for b in B}
     for i in range(-pre if springs and not lent else 0, n):      # nothing in the simple version remembers a run-up
         f = i % c.frames if c.loop else max(i, 0); CYCLE[0] = i // c.frames if c.loop else 0
@@ -686,7 +713,7 @@ def bake(c, conf, springs=True, data=None):
         for j in range(K):
             w = (j + 1) / (K + 1); r = REC[len(REC) - K + j]
             for b, (q, l) in r.items():
-                if b.startswith(('hair', 'sleeve', 'skirt', 'tail_')) or b.endswith(soft.SUF): q0 = REC[0][b][0]; r[b] = (q.slerp(q0 if q.dot(q0) >= 0 else -q0, w), l)
+                if b.startswith(('hair', 'sleeve', 'skirt', 'tail_')) or b.endswith(soft.SUF): q0 = REC[0][b][0]; r[b] = (q.slerp(q0 if q.dot(q0) >= 0 else -q0, w), l.lerp(REC[0][b][1], w))
     if not lent: steady_chains(c, HIPS, UPS)
     if os.environ.get('MQ_LEND') and springs and not lent: Lent.keep(os.environ['MQ_LEND'])
     if SLV.on: RUN[name] = dict(Ms=np.array(MS)[:, :, :3], pre=len(MS) - n)      # the sleeves are laid apart from all this, once everything they hang from and rest on is known (fall.py)
@@ -695,7 +722,7 @@ def bake(c, conf, springs=True, data=None):
         for b, (q, l) in r.items():
             pb = P[b]; q = q if i == 0 or q.dot(prevq.get(b, q)) >= 0 else -q; prevq[b] = q   # one hemisphere: no flips between keys
             pb.rotation_quaternion = q; pb.keyframe_insert('rotation_quaternion', frame=i + 1)
-            if b == 'hips' or b.startswith('sleeve_'): pb.location = l; pb.keyframe_insert('location', frame=i + 1)
+            if b == 'hips' or b.startswith('sleeve_') or b.endswith(soft.SUF): pb.location = l; pb.keyframe_insert('location', frame=i + 1)
     for b in {b for r in SIZE for b in r}:                                 # joints and fingers that swell as they fold
         for i, r in enumerate(SIZE): P[b].scale = r.get(b, (1., 1., 1.)); P[b].keyframe_insert('scale', frame=i + 1)
     REC.clear(); SIZE.clear(); prevq.clear()
@@ -711,15 +738,15 @@ def bake(c, conf, springs=True, data=None):
 
 class Lent:
     """Hair, skirt and soft parts as the clip's last bake had them, for a candidate that differs in an arm (vary.py): neither is simulated again, and a third of the poses do. MQ_LEND=FILE: written by the first bake, read by the others; and by the full bake of the one that was taken (takes.py), so that its cloth falls as it did on the sheet."""
-    def __init__(s, f): D = np.load(f); s.b = [str(x) for x in D['bones']]; s.q, s.s = D['q'], D['s']
+    def __init__(s, f): D = np.load(f); s.b = [str(x) for x in D['bones']]; s.q, s.s, s.l = D['q'], D['s'], D['l']
     @staticmethod
     def of(c, n):
         f = os.environ.get('MQ_LEND'); L = Lent(f) if f and os.path.exists(f) else None; return L if L and len(L.q) == n and not c.travel.length else None
     def put(s, f):
-        for i, b in enumerate(s.b): P[b].rotation_quaternion = s.q[f, i]; P[b].scale = s.s[f, i]
+        for i, b in enumerate(s.b): P[b].rotation_quaternion = s.q[f, i]; P[b].scale = s.s[f, i]; P[b].location = s.l[f, i]
         upd()
     @staticmethod
-    def keep(f): bs = sorted(b for b in REC[0] if b.startswith(('hair', 'skirt', 'tail_')) or b.endswith(soft.SUF)); np.savez(f + '.tmp.npz', bones=np.array(bs), q=np.array([[r[b][0] for b in bs] for r in REC]), s=np.array([[z.get(b, (1., 1., 1.)) for b in bs] for z in SIZE])); os.replace(f + '.tmp.npz', f)
+    def keep(f): bs = sorted(b for b in REC[0] if b.startswith(('hair', 'skirt', 'tail_')) or b.endswith(soft.SUF)); np.savez(f + '.tmp.npz', bones=np.array(bs), q=np.array([[r[b][0] for b in bs] for r in REC]), l=np.array([[r[b][1] for b in bs] for r in REC]), s=np.array([[z.get(b, (1., 1., 1.)) for b in bs] for z in SIZE])); os.replace(f + '.tmp.npz', f)
 
 def deform(on):
     for o in bpy.data.objects:
