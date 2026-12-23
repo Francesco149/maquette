@@ -844,7 +844,8 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
         if T:                                                              # round the seam of a tight sleeve two garments pull at one skin: under both, away from their edges, it steps back a little; and so does a breast that moves in its cloth
             T += [BVHTree.FromPolygons([tuple(v) for v in s.V(n)], [tuple(p.vertices) for p in s.ob[n].data.polygons]) for n in tight]; N = np.array([v.normal for v in o.data.vertices]); near = np.min([np.linalg.norm(X - np.array(s.J['shoulder' + sx]), axis=1) for sx in ('.L', '.R')], 0) < .8 * s.J['shoulder.L'].x * bool(tight); in_ = np.zeros(len(X))
             for i in np.flatnonzero(near | bust): in_[i] = any(t.ray_cast(Vector(X[i]) + Vector(N[i]) * 1e-4, Vector(N[i]), .03)[0] is not None for t in T)
-            E = np.array([e.vertices for e in o.data.edges]); n_ = np.bincount(E.ravel(), minlength=len(X)) + 1e-9; m_ = (np.bincount(E[:, 0], in_[E[:, 1]], len(X)) + np.bincount(E[:, 1], in_[E[:, 0]], len(X))) / n_; Y -= N * (.0045 * in_ * np.clip((m_ - .2) / .4, 0, 1))[:, None]
+            E = np.array([e.vertices for e in o.data.edges]); n_ = np.bincount(E.ravel(), minlength=len(X)) + 1e-9; m_ = (np.bincount(E[:, 0], in_[E[:, 1]], len(X)) + np.bincount(E[:, 1], in_[E[:, 0]], len(X))) / n_; far = sort.KD(X[in_ == 0]).query(X)[0] if (in_ == 0).any() else np.full(len(X), 1.); more = .006 * bust * np.clip((far - .022) / .02, 0, 1)      # deep under the cloth of a breast nobody misses a finger's width of it
+            Y -= N * ((.0045 + more) * in_ * np.clip((m_ - .2) / .4, 0, 1))[:, None]
         if not o.data.shape_keys: o.shape_key_add(name='Basis', from_mix=False)
         k = o.shape_key_add(name='fit', from_mix=False); k.data.foreach_set('co', Y.astype(np.float32).ravel()); k.value = 1.
 
