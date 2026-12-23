@@ -14,7 +14,7 @@ bare = lambda name: any(fnmatch.fnmatch(name, n) for n in SKIN)      # on cloth 
 def axes(az, el): a, e = np.radians([az, el]); r = np.array([np.cos(a), np.sin(a), 0]); d = np.array([np.sin(a) * np.cos(e), -np.cos(a) * np.cos(e), np.sin(e)]); return r, np.cross(d, r), d
 class Cloud:
     def __init__(s, ws, step):
-        D = np.load(ws + '/out/check/mesh.npz'); v, t, uv = D['v'].astype(float), D['t'], D['uv']; s.names, s.mats, s.step = list(D['names']), D['mats'], step; e = [v[t[:, i]] - v[t[:, i - 1]] for i in range(3)]; n = np.cross(e[1], e[2]); a = np.linalg.norm(n, axis=1) / 2
+        D = np.load(ws + '/out/check/mesh.npz'); v, t, uv = D['v'].astype(float), D['t'], D['uv']; s.names, s.mats, s.step, s.known = list(D['names']), D['mats'], step, {}; e = [v[t[:, i]] - v[t[:, i - 1]] for i in range(3)]; n = np.cross(e[1], e[2]); a = np.linalg.norm(n, axis=1) / 2
         k = np.ceil(1.6 * a / step ** 2 + np.max([np.linalg.norm(x, axis=1) for x in e], 0) / step).astype(int); i = np.repeat(np.arange(len(t)), k); j = np.arange(len(i)) - np.repeat(np.cumsum(k) - k, k); q = np.stack([(.5 + j * .7548776662) % 1, (.5 + j * .5698402910) % 1], 1); o = q.sum(1) > 1; q[o] = 1 - q[o]
         w = np.c_[1 - q.sum(1), q]; s.P = np.einsum('nk,nkj->nj', w, v[t[i]]); s.N = (n / np.maximum(2 * a, 1e-15)[:, None])[i]; s.part = D['part'][i]; s.area = (a / k)[i]; x = np.einsum('nk,nkj->nj', w, uv[i]); s.C = np.full((len(i), 3), 128, 'u1')
         for m in np.unique(s.mats):
@@ -23,8 +23,9 @@ class Cloud:
             I = np.asarray(Image.open(f).convert('RGB')); h, b = I.shape[:2]; q = np.isin(s.part, np.flatnonzero(s.mats == m)); s.C[q] = I[np.clip(((1 - x[q, 1]) * h).astype(int), 0, h - 1), np.clip((x[q, 0] * b).astype(int), 0, b - 1)]
     def seen(s, az, el):
         """From this side: how squarely each point faces the camera, 0 where something else is in front."""
+        if (az, el) in s.known: return s.known[az, el]                 # the same seventeen views are asked for again and again
         r, u, d = axes(az, el); px = 1.6 * s.step; x, y, z = s.P @ r, s.P @ u, s.P @ d; i = ((x - x.min()) / px).astype(int); k = ((y - y.min()) / px).astype(int) * (i.max() + 1) + i; top = np.full(k.max() + 1, -9.); np.maximum.at(top, k, z); c = abs(s.N @ d)
-        return np.where(z > top[k] - px * (1.2 + 2 * np.sqrt(1 - np.minimum(c, 1) ** 2) / np.maximum(c, .25)), c, 0)
+        s.known[az, el] = np.where(z > top[k] - px * (1.2 + 2 * np.sqrt(1 - np.minimum(c, 1) ** 2) / np.maximum(c, .25)), c, 0); return s.known[az, el]
 
 def flat(I, X):                                                        # the drawing's areas of one colour, without its lines
     g = lambda c: nd.gaussian_gradient_magnitude(X[..., c], 1.); return nd.binary_erosion((np.hypot(g(0), g(2)) < 2.5) & (I[..., 3] > 250))
