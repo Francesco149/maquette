@@ -4,7 +4,7 @@
   python3 mq/journal.py restore WORKSPACE ID DIR      her source as it was when command ID started: a folder to build in again
 journal/ (or $MQ_JOURNAL):
   events.jsonl   start: id, t (time), cmd, state (its source, a commit), by (the agent program). end: exit, secs, waited (of those, only waiting for a Blender slot), transfer (of those, files on their way to another machine and back: MQ_REMOTE), cpu (seconds, all processes), rss_mb (the largest
-                 process), gates {check | clip: 'passed/all'}, made (pictures and films it wrote; `pic`: the copy kept), says (the end of what it printed)
+                 process), gates {check | clip: 'passed/all'}, red (the names of those that fail), score (vary: the clip as it is, the best pair), made (pictures and films it wrote; `pic`: the copy kept), says (the end of what it printed)
   .git           every state of her source that a command saw. A git of its own: the agent's commits, resets and `git clean -fdx` do not touch it
   pics/          the pictures as they were, 1200 px wide, webp (made after the command is done, by a process of its own)
 Nothing here may stop a command: what cannot be written is left out. Standard library only: it runs in 0.1 s."""
@@ -93,6 +93,47 @@ def gates(ws, t0):
         except (OSError, ValueError, AttributeError): pass
     return g
 
+def red(ws, g):
+    """The names of the checks that fail, for each of these results."""
+    out = {}
+    for n in g:
+        try:
+            R = json.load(open(ws + ('/out/report.json' if n == 'check' else f'/out/anim/{n}.gates.json')))
+            out[n] = [q['name'] for q in R['gates'] if not q['ok']] if n == 'check' else [k for k, v in R[n].items() if not (v if isinstance(v, bool) else v.get('ok') if isinstance(v, dict) else not v)]
+        except (OSError, ValueError, KeyError, AttributeError, TypeError): pass
+    return out
+
+def score(ws, clip, t0):
+    """What this round of vary found: the clip as it is, and the best of each side together (the table's score, lower is better)."""
+    p = f'{ws}/out/vary/{clip}/table.json'
+    try: return json.load(open(p))['score'] if os.path.getmtime(p) >= t0 else None
+    except (OSError, ValueError, KeyError): return None
+
+def budget(R):
+    """One line when a clip has had more rounds than ANIM.md gives it, or a model ten checks that changed nothing; else ''. R: the commands so far, the last one just ended. No lock: a word at the moment where runs went on for hours."""
+    s, e = R[-1]; is_ = lambda a: (a['cmd'] or [''])[0]; what = is_(s); mins = lambda Q: f"{sum(q['secs'] for _, q in Q) / 60:.0f} min"; few = lambda L: ', '.join(L[:4]) + (f' and {len(L) - 4} more' if len(L) > 4 else ''); done = [(a, b) for a, b in R if b]
+    if what == 'check':
+        Q = [(a, b) for a, b in done if is_(a) == 'check' and 'check' in b.get('red', {})]; n = 0; L = e.get('red', {}).get('check')
+        for _, b in reversed(Q):
+            if L is None or b['red']['check'] != L: break
+            n += 1
+        if n < 10 or n % 5: return ''
+        return f"BUDGET: {n} checks in a row, {mins(Q[-n:])}, and no gate changed. " + (f'Still red: {few(L)}. The form is wrong, not the numbers: build that part anew, or say in NOTES.md why it stays, and go on to the next step.' if L else 'All are green: nothing here measures what you polish. ./mq.sh review, or ./mq.sh done.')
+    if what not in ('anim', 'vary'): return ''
+    names = lambda a, b: [x for w in a['cmd'][1:] if not w.startswith('--') for x in w.split(',')][:1 if what == 'vary' else None] or list(b.get('gates', {})); C = names(s, e)
+    if len(C) != 1: return ''                                            # all her clips at once: nobody is trying things out
+    c = C[0]; real = lambda a, b: is_(a) == what and names(a, b) == C and (b.get('score') if what == 'vary' else c in b.get('red', {})); Q = [(a, b) for a, b in done if real(a, b)]
+    if len(Q) < 3 or Q[-1][0] is not s: return ''
+    if what == 'vary':
+        V = [b['score'] for _, b in Q]; was, now = (sum(v['best'].values()) for v in V[-2:]); out = f"BUDGET (ANIM.md: two): round {len(Q)} of vary for {c}, {mins(Q)}. The best pair: " + ' -> '.join(f"{sum(v['best'].values()):.0f}" for v in V[-4:]) + '. '
+        k = min(range(len(V)), key=lambda i: sum(V[i]['best'].values())); low = sum(V[k]['best'].values())
+        if low < .9 * now: return out + f"Round {k + 1} had it better ({low:.0f}): it has got worse since. Its clip and candidates: ./mq.sh journal restore {Q[k][0]['id']} DIR. Take that one, bake it once, and stop."
+        return out + ('Less than a tenth gained: take the best (--take best, if the sheet agrees), bake it once, and write what is left into NOTES.md.' if now > .9 * was else 'If the sheet reads like the film, take it and stop; else name the ONE thing still wrong and try only that.')
+    L, M = Q[-1][1]['red'][c], Q[-2][1]['red'][c]; k = next((i for i, (_, b) in enumerate(reversed(Q)) if b['red'][c] != L), len(Q)); out = f"BUDGET (ANIM.md: two): bake {len(Q)} of {c} with cloth, {mins(Q)}. "
+    if not L: return out + 'Every check passes: watch it once and stop.'
+    gone = [x for x in M if x not in L]; new = [x for x in L if x not in M]; out += (f'Green since the last: {few(gone)}. ' if gone else '') + (f'NEW red: {few(new)}. ' if new else '') + f'Still red: {few([x for x in L if x not in new] or L)}' + (f', the same for {k} bakes: that cure does not work. Look at the frame it names: a fault nobody can see goes into NOTES.md, else try another cause' if k > 2 else ': mend that ONE thing on a --draft') + '. Then stop.'
+    return out
+
 def waits(log, t0, t1):
     """Seconds in which this command had Blenders waiting for a slot and none at work."""
     E = []
@@ -171,6 +212,7 @@ def run(ws, cmd):
         else: code = p.wait()
         return code
     finally:
+        g = {}
         try:
             import resource; t1 = time.time(); u = resource.getrusage(resource.RUSAGE_CHILDREN); r = dict(ev='end', id=i, t=round(t1, 2), exit=code, secs=round(t1 - t0, 1)); w, n = waits(tmp + '/waits', t0, t1) if tmp else (0., 0)
             if far: print(f'REMOTE wait={w:g} transfer=0', flush=True); raise InterruptedError
@@ -185,12 +227,16 @@ def run(ws, cmd):
                     except OSError: pass
                 r.setdefault('made', []).append(m)
             g = {} if quiet else gates(ws, t0)
-            if g: r['gates'] = g
+            if g: r['gates'] = g; r['red'] = red(ws, g)
+            if what == 'vary' and len(cmd) > 1 and '--take' not in cmd and (v := score(ws, cmd[1], t0)): r['score'] = v
             r['says'] = tail.decode(errors='replace')[-3000:]
             if ok: write(J, r)
+            if ok and not code and what == 'vary' or g:
+                b = budget(pairs(J))
+                if b: print(b, flush=True)
             if new: subprocess.Popen(['uv', 'run', '-q', '--script', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'journal_pics.py'), J + '/pics'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         except InterruptedError: pass
-        except (OSError, ValueError) as x: print(f'journal: {x}', file=sys.stderr)
+        except (OSError, ValueError, KeyError, TypeError) as x: print(f'journal: {x}', file=sys.stderr)
         if tmp: shutil.rmtree(tmp, True)
 
 # ------------------------------------------------------------ read back
