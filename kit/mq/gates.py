@@ -60,12 +60,15 @@ def main(ws):
         gate('paint', f'{v}: colours in the right place', pm, f">= {1 - (1 - G['paint']) * soft:.2f}", pm >= 1 - (1 - G['paint']) * soft)
         r, m = R[..., 3] > 127, M[..., 3] > 127; O = on(M) * .35 + 90; O[r & ~m] = (255, 40, 40); O[m & ~r] = (40, 90, 255); O[edge(r)] = (255, 255, 255); H = np.stack([np.clip(dE * 6, 0, 255)] * 3, -1).repeat(2, 0).repeat(2, 1)
         c = slice(90, 934); rows.append([tag(on(R)[c, c], f'{v}: reference'), tag(on(M)[c, c], 'model'), tag(O[c, c], 'red = missing, blue = too much'), tag(H[c, c], 'wrong colour')])
-    sheet(rows, ws + '/out/look_views.jpg', 1900); S, stains = unmeasured(ws, T, G, gate); rows = []; px = T['face_focus'][3] / 768
+    sheet(rows, ws + '/out/look_views.jpg', 1900); S, stains = unmeasured(ws, T, G, gate); rows = []; px = T['face_focus'][3] / 768; quarter = ''
     for v in ('front', 'q', 'side'):
         f = f'{ws}/ref/face_{v}.png'
         if not os.path.exists(f): continue
         R = rgba(f, 768); F, a, b, M = max(((*lines(R, M, G['line_tol'] / px), M) for M in (rgba(p) for p in (f'{C}face_{v}{k}.png' for k in ('', '_less', '_more')) if os.path.exists(p))), key=lambda t: t[0]); soft = T.get('soft_views', {}).get('face_' + v, 1.0); soft = max(soft, 2.) if v == 'side' and T.get('generated') else soft      # a drawn side view puts the eye further back than the front one allows: the skull is not bent for it
-        gate('face', f'face {v}: lines and borders match', F, f">= {1 - (1 - G['lines']) * soft:.2f}", F >= 1 - (1 - G['lines']) * soft)
+        if v == 'q' and T.get('generated'):                              # one more drawing, cut off at the neck, with its own idea of hair and ears: measured where it draws at all, and never a gate (a maker frayed good hair to reach it)
+            k = nd.binary_dilation(R[..., 3] > 127, iterations=max(1, round(2 * G['line_tol'] / px))); w = G['line_tol'] / px; P, Q = ((nd.distance_transform_edt(~x)[y] <= w).mean() if x.any() and y.any() else 0. for x, y in ((a, b & k), (b, a))); F = 2 * P * Q / (P + Q + 1e-9)
+            quarter = f'three-quarter drawing: {F:.0%} of the lines agree (look_face.jpg, second row). Do eyes, brows, mouth and the far cheek sit as drawn? Hair and ears are another drawing there: never bend them for this number'
+        else: gate('face', f'face {v}: lines and borders match', F, f">= {1 - (1 - G['lines']) * soft:.2f}", F >= 1 - (1 - G['lines']) * soft)
         O = np.zeros((768, 768, 3)) + 25; O[a] = (255, 80, 80); O[b] = (80, 160, 255); O[a & b] = (255, 255, 255); rows.append([tag(on(R), f'face {v}: reference'), tag(on(M), 'model'), tag(O, 'red = reference lines, blue = model')])
     raw = [(np.array(v), on(rgba(f'{C}face_round{i}.png', 576))) for i, v in enumerate(ROUND) if os.path.exists(f'{C}face_round{i}.png')]      # round about, where no drawing looks
     if raw: rows.append([tag(I, 'model, %d deg%s' % (v[0], ' from below' if v[1] else '')) for v, I in raw])
@@ -119,6 +122,7 @@ def main(ws):
     L = [f"{'PASS' if ok else 'FAIL'}: {sum(g['ok'] for g in out)}/{len(out)} gates"]
     for st in ('shape', 'face', 'paint', 'mesh', 'expr'):
         for g in [g for g in out if g['stage'] == st]: L.append(f"  {'ok  ' if g['ok'] else 'FAIL'} [{st}] {g['name']}: {g['value']} (want {g['limit']})" + (f"  -> {g['hint']}" if g['hint'] and not g['ok'] else ''))
+    if quarter: L.append('  look [face] ' + quarter)
     if arm: L.append('  look [arm] ' + arm)
     if me.get('sunk'): L.append('  look [detail] part of the outer side lies under cloth, lift it or say why in NOTES.md: ' + ', '.join(f'{k} {v:.0%}' for k, v in me['sunk'].items()))
     open(ws + '/out/report.md', 'w').write('\n'.join(L)); print('\n'.join(L)); n = len([1 for _ in open(ws + '/out/history.tsv')]) if os.path.exists(ws + '/out/history.tsv') else 0

@@ -87,7 +87,7 @@ crushed copy or a smooth shortcut because nobody can check it.
 ## When the reference is drawn
 
 `brief` in `ref/task.json`, if there is one, is the user's word on the design. If the file says `"generated": true`, the pictures are drawings, not renders of one model. `front`, `side` and `back` are
-measured; `look_*.png` (more angles, a bald head for the face under the hair, the original drawing) are only to look at; `face_q`, if there, is measured.
+measured; `look_*.png` (more angles, a bald head for the face under the hair, the original drawing) are only to look at; `face_q`, if there, is compared but no gate: another drawing, with its own idea of hair and ears. Eyes, mouth and far cheek should sit as it shows, hair never bends for its lines.
 They disagree in small things: front wins for widths, side for depths (but three quarters for how the face turns: CRAFT.md), `look_original.png` for the character's expression.
 **The outline belongs to the renderer: never paint it into skin.** A jaw line inked along the front silhouette is a black zigzag from below. Lines inside,
 where pieces meet, are worth painting thinly. A gate that can only be met by copying a drawing mistake: say so in `NOTES.md`
