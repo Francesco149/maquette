@@ -336,5 +336,5 @@ def main():
     size = lambda b: max((abs(x) for x, _ in b.values()), default=0); o = sorted(range(len(V)), key=lambda i: -size(before[i])); print('off by, in half face widths, before -> after:')
     for i in o[:10]: print(f"  {V[i]['name']:22} {V[i]['q'][0]:4.0f} deg  " + ', '.join(f'{n} {x:+.2f} -> {after[i].get(n, (0, 0))[0]:+.2f}' for n, (x, _) in before[i].items()))
     C = c.reshape(len(HN), len(AN)); rows_ = [(round(float(h), 2), *[round(float(x), 3) for x in r]) for h, r in zip(HN, C)]; json.dump(dict(say=say, reform=rows_, pictures=[dict(name=v['name'], pose=np.round(v['q'], 2).tolist(), good=v['good'], before=before[i], after=after[i]) for i, v in enumerate(V)]), open(ws + '/out/head.json', 'w'), indent=1, default=float); sheet(H, [V[i] for i in o], c, ws + '/out/look_head.jpg')
-    print('out/look_head.jpg'); print(f'FACE.reform({rows_})' if np.abs(c).max() > .04 else 'nothing to reform')
+    print('out/look_head.jpg'); print(f'FACE.reform({rows_})\n  right behind FACE = Face(...). If hair stands already: the last line of the last part file, so that all goes along; lines painted at places in the room stay behind, look for them' if np.abs(c).max() > .04 else 'nothing to reform')
 if __name__ == '__main__': main()
