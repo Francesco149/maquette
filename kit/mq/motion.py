@@ -123,7 +123,7 @@ def delta(arm, b):
     pb = arm.pose.bones[b]; return (pb.matrix.to_3x3() @ pb.bone.matrix_local.to_3x3().inverted()).to_quaternion()
 
 SWELL = .22
-FOLD = ((0, 0, 0), (45, .08, .10), (90, .20, .26), (130, .08, .48), (180, 0, .6))      # a bent elbow or knee, by degrees: how much thicker across the fold, how far its point comes out (in joint radii)
+FOLD = ((0, 0, 0), (20, .02, .02), (45, .08, .10), (90, .20, .26), (130, .08, .48), (180, 0, .6))      # a bent elbow or knee, by degrees: how much thicker across the fold, how far its point comes out (in joint radii)
 def fold(d): j = next(i for i in range(1, len(FOLD)) if d <= FOLD[i][0] + 1e-6); (a, *u), (b, *v) = FOLD[j - 1:j + 1]; return [x + (y - x) * (d - a) / (b - a) for x, y in zip(u, v)]
 def helpers(arm):
     """Drive rig.py's helper bones from the pose: a joint helper turns halfway between the upper and the lower limb, the
