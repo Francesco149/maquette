@@ -98,6 +98,8 @@ def main(ws):
         for p, t, n in me['faults']: gate('mesh', f'{p}: {t}', n, '0', False)
     else: gate('mesh', 'mesh hygiene, joints, bend test', 'clean', 'clean', True)
     arm = forearm(ws, C, me.get('arm'), gate, G)
+    b = json.load(open(ws + '/out/bare.json')) or {} if os.path.exists(ws + '/out/bare.json') else {}
+    if full and b.get('thigh') and b.get('upper') and G.get('arm') is not False: gate('mesh', 'upper arm against the mid thigh (look_body.jpg)', b['upper'] / b['thigh'], '>= 0.36', b['upper'] >= .36 * b['thigh'], f"thin beside such legs, and a sleeve slides: about {b['thigh'] * .4:.3f} thick halfway; body(arm=None) or arm(..., thigh=) does it")
     t = me['tris']; own = json.load(open(C + 'expr.json')).get('tris') or 0 if os.path.exists(C + 'expr.json') else 0; lim = T.get('tris', G['tris_full' if full else 'tris'])      # what the kit cuts into the face itself is not on the modeller's account
     gate('mesh', f'triangles (without the {own} of the kit\'s mouth and sockets)', t - own, f"<= {lim}", t - own <= lim)
     bad = []

@@ -5,7 +5,7 @@ import bpy, sys, os, json, math
 import numpy as np
 from mathutils import Vector, Matrix
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
-from mq import shots, motion, sleeve, rig_check
+from mq import shots, motion, sleeve, rig_check, bare
 from mq.motion import mirror
 
 WS = os.path.abspath(sys.argv[sys.argv.index('--') + 1]); OUT = WS + '/out/rig'; os.makedirs(OUT, exist_ok=True)
@@ -104,4 +104,5 @@ def posed_v(o):
     dg = bpy.context.evaluated_depsgraph_get(); e = o.evaluated_get(dg); me = e.to_mesh(); V = np.array([v.co for v in me.vertices]); e.to_mesh_clear(); return V
 
 jv = joint_volume() if not Z and not SHARE[0] else {}
+if CK and not SHARE[0]: [CK.add('limb', *r) for r in bare.on_rig(WS, arm, RIGI, not STATS)]
 json.dump(dict(poses=rep, joints=jv, **(dict(rows=CK.rows) if CK else {})), open(f'{OUT}/share{SHARE[0]}.json', 'w')); sys.stdout.flush(); os._exit(0)

@@ -707,7 +707,7 @@ def bake(c, conf, springs=True, data=None):
         for b, (q, l) in r.items():
             pb = P[b]; q = q if i == 0 or q.dot(prevq.get(b, q)) >= 0 else -q; prevq[b] = q   # one hemisphere: no flips between keys
             pb.rotation_quaternion = q; pb.keyframe_insert('rotation_quaternion', frame=i + 1)
-            if b == 'hips' or b.startswith('sleeve_'): pb.location = l; pb.keyframe_insert('location', frame=i + 1)
+            if b == 'hips' or b.startswith('sleeve_') or b.endswith(('ElbowHelper', 'KneeHelper')): pb.location = l; pb.keyframe_insert('location', frame=i + 1)
     for b in {b for r in SIZE for b in r}:                                 # joints and fingers that swell as they fold
         for i, r in enumerate(SIZE): P[b].scale = r.get(b, (1., 1., 1.)); P[b].keyframe_insert('scale', frame=i + 1)
     REC.clear(); SIZE.clear(); prevq.clear()

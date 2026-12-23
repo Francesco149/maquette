@@ -106,7 +106,7 @@ def body(name, torso, arm, leg, mat='body', seg=20, shoulder=(1, 4), texel=1.0, 
     rings shoulder[0] and shoulder[1] counted from the top (a 4-cell-wide hole), the legs split at the crotch:
     no seam or cut anywhere a joint bends. arm=None: the kit's own arm through the marked joints, for a figure of so many heads (limbs.py); hand('hand.L', BODY) then grows out of it
     (two torso rows open, as in shoulder=(4, 6), make the arm twelve-sided like the hand). joints = {'elbow.L': (x,y,z,radius), ...} marks what the deform gate bends."""
-    if arm is None: arm = limbs.arm(*(joints[k + '.L'] for k in ('shoulder', 'elbow', 'wrist')), heads)
+    if arm is None: kn = (joints.get('knee.L') or leg[len(leg) // 2])[2]; t = min(leg, key=lambda r: abs(r[2] - (leg[0][2] + kn) / 2)); arm = limbs.arm(*(joints[k + '.L'] for k in ('shoulder', 'elbow', 'wrist')), heads, thigh=(2 * t[3] + t[4] + t[-1]) / 4)      # what a sleeve hides follows from the thigh
     n = seg; assert n % 4 == 0; hf = n // 2; m = len(torso)
     V = [ring((0, y, z), rx, f, b, n, None, sq) for z, y, rx, f, b in torso]; V = list(np.vstack(V)); UV = []
     per = 2 * math.pi * np.mean([t[2] for t in torso])
