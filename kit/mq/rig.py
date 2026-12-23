@@ -830,7 +830,7 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
             cuff = np.percentile((V - a0) @ ax, 97); neck = np.percentile((V - a0) @ ax, 3)
             for b in (sd + 'UpperArm', sd + 'LowerArm'):
                 m = np.array([names[d] == b for d in dom]); p, q = np.array(s.bones[b][0]), np.array(s.bones[b][1]); d = q - p; t = np.clip((X[m] - p) @ d / (d @ d), 0, 1); C = p + t[:, None] * d; u = (X[m] - a0) @ ax; mine = np.linalg.norm(X[m] - C, axis=1) < s.R['elbow' + sl['side']] * 1.5 if n not in getattr(s, 'sheets', {}) else np.ones(m.sum(), bool)      # her ribs are nearer to a long arm than to the spine: drawn toward it they would come out at the side
-                g = np.clip((cuff - .045 - u) / fade, 0, 1) * np.clip((u - max(neck, 0) - .01) / .025, 0, 1) * mine; g = g * g * (3 - 2 * g); sm_ = lambda x: np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1)); k_ = keep - .04 if not getattr(s, 'sheets', None) else .90 + .07 * sm_((t - .2) / .3) - .05 * sm_((t - .55) / .4) if b.endswith('UpperArm') else .92 + .08 * sm_(t / .5); Y[m] = C + (X[m] - C) * (1 - (1 - k_) * g)[:, None]      # a simulated sleeve slides back when the arm goes up: from the middle of the forearm on she is as she was modelled; a little slimmer round the elbow, where bones cannot fold cloth as sharply as it bends, and no more: it bares the upper arm too, and at two thirds the elbow was thinner than the wrist
+                g = np.clip((cuff - .045 - u) / fade, 0, 1) * np.clip((u - max(neck, 0) - .01) / .025, 0, 1) * mine; g = g * g * (3 - 2 * g); sm_ = lambda x: np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1)); k_ = keep - .04 if not getattr(s, 'sheets', None) else .90 + .07 * sm_((t - .2) / .3) - .07 * sm_((t - .55) / .4) if b.endswith('UpperArm') else .90 + .10 * sm_(t / .5); Y[m] = C + (X[m] - C) * (1 - (1 - k_) * g)[:, None]      # a simulated sleeve slides back when the arm goes up: from the middle of the forearm on she is as she was modelled; a little slimmer round the elbow, where bones cannot fold cloth as sharply as it bends, and no more: it bares the upper arm too, and at two thirds the elbow was thinner than the wrist
         shown = np.ones(len(X))                                            # a slit or a wrap shows the leg above the hem: there, and close to it, she keeps her shape
         if getattr(s, 'skirt', None):
             T = [BVHTree.FromPolygons([tuple(v) for v in s.V(n)], [tuple(p.vertices) for p in s.ob[n].data.polygons]) for n in s.skirt]; c0 = s.bones['hips'][0]; leg = np.array(['Leg' in names[d] for d in dom]) & (X[:, 2] > hem) & (X[:, 2] < s.J['hip.L'].z); bare = []
@@ -873,13 +873,14 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
         """Helper bones against skinning collapse (motion.helpers drives them): at the elbow and knee a bone that turns half as
         far as the lower limb holds the joint's ring open; in the forearm a bone that takes half the wrist's twist stops the
         candy-wrapper. They take a share of the weights the limb's own bones had, never from other parts."""
-        J, R = s.J, s.R; add = []
+        J, R = s.J, s.R; add = []; X = s.V('body')
         for sx in '.L', '.R':
             sd = side(sx)
             for up, lo, jn, nm in (('Shoulder', 'UpperArm', 'shoulder', 'Shoulder'), ('UpperArm', 'LowerArm', 'elbow', 'Elbow'), ('UpperLeg', 'LowerLeg', 'knee', 'Knee')):
                 h = Vector(J[jn + sx]); d = (s.bones[sd + up][1] - s.bones[sd + up][0]).normalized()
                 src = (sd + up, sd + lo) + (('upperChest',) if nm == 'Shoulder' else ())
-                s.add(sd + nm + 'Helper', h, h + d * R[jn + sx], sd + up, s.bones[sd + up][2]); add.append((sd + nm + 'Helper', 'joint', h, R[jn + sx] * 1.6, src))
+                v = X - np.array(h); u = v @ np.array(d); r = np.linalg.norm(v - u[:, None] * np.array(d), axis=1); m = (np.abs(u) < R[jn + sx] * .5) & (r < R[jn + sx] * 2) & (X[:, 0] * h.x > 0); r = min(R[jn + sx], float(np.percentile(r[m], 80))) if nm != 'Shoulder' and m.sum() > 5 else R[jn + sx]      # an elbow or a knee: as thick as the skin is, whatever was marked: by that its point comes out
+                s.add(sd + nm + 'Helper', h, h + d * r, sd + up, s.bones[sd + up][2]); add.append((sd + nm + 'Helper', 'joint', h, R[jn + sx] * 1.6, src))
             a, b = s.bones[sd + 'LowerArm'][0], s.bones[sd + 'LowerArm'][1]
             s.add(sd + 'ForearmTwist', a.lerp(b, .5), b, sd + 'LowerArm', s.bones[sd + 'LowerArm'][2]); add.append((sd + 'ForearmTwist', 'twist', a, b, (sd + 'LowerArm',)))
         s.helper_spec = add

@@ -6,7 +6,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
 from mq import shots, motion
-LIMIT = dict(elbow=.75, point=.92, hinge=.88)      # the elbow against the forearm; folded: how far the point of the joint reaches and how wide its hinge stays, against straight
+LIMIT = dict(elbow=.75, point=.85, hinge=.88)      # the elbow against the forearm; folded: how far the point of the joint reaches and how wide its hinge stays, against straight
 unit = lambda v: v / (np.linalg.norm(v) + 1e-12)
 
 def cut(V, E, c, n, r):
@@ -65,7 +65,7 @@ def on_rig(ws, arm, info, picture=True):
     """What poses.py adds to the rig's faults, as (part, pose, how much, text, cure)."""
     b = bpy.data.objects.get('body'); B = arm.data.bones; H = lambda n, e='head_local': np.array(getattr(B[n], e)); bones = dict(shoulder='leftUpperArm', elbow='leftLowerArm', wrist='leftHand', hip='leftUpperLeg', knee='leftLowerLeg', ankle='leftFoot')
     if b is None or any(n not in B for n in bones.values()): return []
-    J = {k: H(n) for k, n in bones.items()}; R = {k: B[n].length for k, n in (('elbow', 'leftElbowHelper'), ('knee', 'leftKneeHelper'))}; R['hip'] = R['knee'] * 1.5; E = np.array([e.vertices for e in b.data.edges]); G = {g.index: g.name for g in b.vertex_groups}; rows = []
+    J = {k: H(n) for k, n in bones.items()}; R = {k: B[n].length for k, n in (('elbow', 'leftElbowHelper'), ('knee', 'leftKneeHelper'))}; R['hip'] = R['knee'] * 1.6; E = np.array([e.vertices for e in b.data.edges]); G = {g.index: g.name for g in b.vertex_groups}; rows = []
     def verts(): bpy.context.view_layer.update(); o = b.evaluated_get(bpy.context.evaluated_depsgraph_get()); V = np.array([v.co for v in o.to_mesh().vertices]); o.to_mesh_clear(); return V
     def own(*names): w = np.array([sum(x.weight for x in v.groups if G[x.group] in names) for v in b.data.vertices]) > .5; return E[w[E].all(1)]
     def bend(j, deg):
