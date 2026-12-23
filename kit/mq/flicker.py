@@ -92,6 +92,23 @@ class Flicker:
 
     def joints(s, nm): b = s.by[nm]; return [(b.replace('LowerArm', 'UpperArm'), 'head'), (b, 'head'), (b, 'tail')] if 'Arm' in b else []
 
+    def strike(s, hits):
+        """Is what she holds at its fastest where the clip says it hits (c.mark('hit'))? Read as lifted or shown, not struck, by every fresh eye: a stroke with its peak four frames early and less than half of it left at the hit, and one whose free hand flew faster than the racket.
+        Measured on six strokes; the best read of them had its peak on the very frame, half again as fast as the other hand. -> (faults [(text, frames)], notes)"""
+        P = [b for b in s.body if b.startswith('prop_')]; hands = [b for b in ('leftHand', 'rightHand') if b in s.body]; faults, notes = [], []
+        if not P or len(hands) < 2 or s.loop: return faults, notes
+        go = lambda i: np.array([s.ends(f, i) for f in range(s.n)]) * 1000; pace = lambda X: np.r_[0, np.linalg.norm(np.diff(X, axis=0), axis=1)]      # thousandths of a body height, from the frame before to this one
+        for b in P:
+            A, B = [go(2 * s.body.index(b) + e) for e in (0, 1)]; v = np.maximum(pace(A), pace(B)); H = {h: go(2 * s.body.index(h) + 1) for h in hands}
+            for f in hits:
+                w = range(max(1, f - 14), min(s.n, f + 11))
+                if not len(w) or f + 1 >= s.n: continue
+                own = min(hands, key=lambda h: min(np.linalg.norm(H[h][f] - A[f]), np.linalg.norm(H[h][f] - B[f]))); free = pace(H[next(h for h in hands if h != own)]); top = max(w, key=lambda i: v[i]); at = max(v[max(0, f - 1):f + 3]); o = max(w, key=lambda i: free[i]); far = abs(top - f)
+                notes.append(f'the hit, frame {f + 1}: what she holds is fastest at {top + 1} ({v[top]:.0f} thousandths of her height a frame; {at:.0f} at the hit), her free hand at {o + 1} ({free[o]:.0f})')
+                if at < .6 * v[top]: faults.append((f'what she holds is fastest at frame {top + 1} and has {100 * at / v[top]:.0f}% of that left at the hit, frame {f + 1}: it reads as lifted or laid down, not struck. {"Unwind later, or keep the arm open through the hit and fold it after" if top < f else "Start the arm sooner"}, so that the hit is its fastest frame (or the mark is not where she meets the ball)', [f + 1, top + 1]))
+                if free[o] > v[top]: faults.append((f'her free hand is faster ({free[o]:.0f} at frame {o + 1}) than what she hits with ({v[top]:.0f} at {top + 1}): the eye follows the empty hand. Give the stroke a longer way or fewer frames, and the free arm less way or more frames', [o + 1, f + 1]))
+        return faults, notes
+
     # ---- judged once the whole clip is in
     def judge(s, loop, strokes=()):
         # strokes: the frames of its hits (c.mark('hit')). An arm that crosses half her height in five frames, as smoothly as can be, scores 4.8 on `twitch`: within eight frames of a hit up to 5 is a stroke, not a twitch

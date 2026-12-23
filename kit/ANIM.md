@@ -62,6 +62,7 @@ c = moves.play('forehand', 'forehand', time=[(0, 0), (14, 45), (19, 62), (24, 74
 c.hold('racket')                             # all through, fingers closed on it; hold('ball', end=20): let go at 20
 c.mark('hit', 19)                            # a moment the game needs: goes out with the clip, with the racket's middle and facing
 ```
+- **The hit is the fastest frame of what she holds**, and the free arm is the slower one (gate `hit`; measured frame by frame, also in a draft). Blind reviewers called every stroke that broke this "lifted, not struck". It is timing: unwind later, keep the arm open through the hit, fold it after.
 - **Film from a stance that holds it**: a baked `ready` clip with `c.hold`, then `./mq.sh film-start ready`. The racket then says where the hand is and how it is turned: do not re-key that hand. `moves.through(c, 'L', [frames])`: the free arm only through its good poses.
 - **A stroke is filmed in extreme slow motion, one stroke a film, then `time=` gives it its pace** (wording and paces: ACTIONS.md "Strokes"). Backhands do not film: they come out as forehands; key one.
 

@@ -676,6 +676,7 @@ def run():
             if any(ONLY in f[1] for f in faults) or any(len(v) > dict(lining=2, hang=10, pierce=3).get(k[0], 0) for k, v in per.items()): FL.views = {}
             for f in range(1, n + 1) if FL.views else []: sc.frame_set(f); bpy.context.view_layer.update(); FL.snap()
         ff, fn, moments = FL.judge(J['loop'], [m['frame'] - 1 for m in J.get('marks', []) if m['name'] == 'hit']); faults += [('flicker', f'{name}: {t}', fr) for t, fr in ff]; notes += fn
+        hits = [m['frame'] - 1 for m in J.get('marks', []) if m['name'] == 'hit'] if J.get('held') and not J['loop'] else []; hf, hn = FL.strike(hits); faults += [('hit', f'{name}: {t}', fr) for t, fr in hf]; notes += hn
         for (k, h_, x_), fr in [(k, v) for k, v in per.items() if len(k) == 3]:
             del per[(k, h_, x_)]
             if k == 'grasp': faults.append(('held', f'{name}: {h_}: {x_}, frames {fr[0]}-{fr[-1]} ({len(fr)} frames)', fr))
@@ -695,7 +696,7 @@ def run():
         json.dump(faults, open(f'{OUT}/anim/{TO or name}.faults.json', 'w'), default=int)
         if ONLY: return
         no = ('sleeve', 'lining', 'through', 'hang') if DRAFT and SHEETS else ()
-        gates[name] = {k: sum(1 for f in faults if f[0] == k) == 0 for k in ('seen', 'covered', 'sleeve', 'lining', 'through', 'hang', 'inside', 'feet', 'floor', 'pops', 'flicker', 'stretch') + (('held',) if J.get('held') else ()) if k not in no}
+        gates[name] = {k: sum(1 for f in faults if f[0] == k) == 0 for k in ('seen', 'covered', 'sleeve', 'lining', 'through', 'hang', 'inside', 'feet', 'floor', 'pops', 'flicker', 'stretch') + (('held',) if J.get('held') else ()) + (('hit',) if hits else ()) if k not in no}
         report += [f'## {name} ({J["frames"]} frames{", loop" if J["loop"] else ""}{": a DRAFT, no sleeve was laid or judged" if no else ": a draft" if DRAFT else ""})', ''] + [f'- FAIL {k}: {m}' for k, m, _ in faults] + [f'- note: {m}' for m in notes] + ['']
         worst.sort(key=lambda w: -w[0]); shots_w = []
         for k, (cnt, f, pts) in enumerate(worst[:3]):
