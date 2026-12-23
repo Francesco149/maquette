@@ -63,7 +63,7 @@ def weigh(rig):
             q, i = kd.query(X, 4); k = 1 / (q + .001); on = np.clip((.045 - q[:, 0]) / .02, 0, 1)[:, None]; X = X * (1 - on) + (skin[i] * k[..., None]).sum(1) / k.sum(1)[:, None] * on
         W0 = W / (W.sum(1, keepdims=True) + 1e-12); names = list(names); W = W0.copy(); used = np.zeros(len(X)); add = []
         for b, d in rig.soft.items():
-            p, q = rig.bones[b][:2]; sd = 'left' if b.startswith('left') else 'right'; cols = [names.index(c) for g in GIVES[d['kind']] for c in (g, sd + g) if c in names]
+            p, q = rig.bones[b][:2]; sd = 'left' if b.startswith('left') else 'right'; cols = [names.index(c) for g in GIVES[d['kind']] for c in (g, sd + g) if c in names and not (g == 'spine' and rig.soft[b].get('rests', 0) > .5)]      # (what the sash holds stays held)
             f = reach(X, dict(root=p, tip=q, r=d['r']))
             if held and d['kind'] == 'bust': f = f * ss((X[:, 2] - held['hi'] + .004) / .05)
             if b.startswith('left'): f = f * ss(X[:, 0] / .012 + .5)                      # the middle belongs to both sides, half each

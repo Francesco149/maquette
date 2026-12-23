@@ -56,7 +56,7 @@ def mode(m):
     if m == 'wire': sh.light = 'STUDIO'; sh.color_type = 'SINGLE'; sh.single_color = (.85, .85, .88)
 
 def ink(on=True):
-    """A thin dark line where one part passes in front of another: an arm over a breast is flat skin on flat skin, and without it reads as sunk in. For pictures of a clip somebody looks at, not for what is measured."""
+    """A thin dark line where one part passes in front of another: an arm over a breast is flat skin on flat skin, and without it reads as sunk in. For a close-up of a body only: on a face it is dirt at the corners of the mouth."""
     s = bpy.context.scene.display.shading; s.show_cavity = on; s.cavity_type = 'SCREEN'; s.curvature_ridge_factor = 0.; s.curvature_valley_factor = 1.4
 
 def wires():

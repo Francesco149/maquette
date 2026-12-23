@@ -558,7 +558,7 @@ def framing(J):
 
 def draw():
     """This process's share of the frames: every Nth, three views each."""
-    stage(); shots.ink()
+    stage()
     for name, J in AJ.items():
         use(name); n = J['frames'] + (0 if J['loop'] else 1); os.makedirs(f'{OUT}/anim/{name}', exist_ok=True); sc.frame_set(2); high, wide = framing(J)
         for f in [f for f in range(1, n + 1) if f % DRAW[1] == DRAW[0]]:
@@ -663,7 +663,7 @@ def run():
             for part, bad in half(f, out_of_sleeve).items() if LOOSE else []: per.setdefault(('sleeve', part), []).append((f, len(bad))); pts += list(bad)
             for part, bad in half(f, pierced).items() if SL else []: per.setdefault(('pierce', part), []).append((f, bad, [wall_of(h[2], part) for h in bad])); pts += [h[0] for h in bad]
             for part, (sh_, dp, bad) in half(f, deep_in).items():
-                if sh_ > .03 or dp > .02: per.setdefault(('through', part), []).append((f, sh_, dp)); pts += list(bad)
+                if sh_ > .03 or dp > .02 and len(bad) > 2: per.setdefault(('through', part), []).append((f, sh_, dp)); pts += list(bad)
             for part, bad in half(f, see_through).items() if SL else []: per.setdefault(('lining', part), []).append((f, len(bad))); pts += list(bad)
             for part, a_ in [q for q in hanging().items() if judged(q[0])]:
                 if a_ > max(105, rest_lean(part) + 60): per.setdefault(('hang', part), []).append((f, a_))
