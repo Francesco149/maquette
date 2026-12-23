@@ -49,26 +49,26 @@ def frames(film):
     cap = cv2.VideoCapture(film); out = []
     while (r := cap.read())[0]: out.append(r[1])
     return out
-def read(H, G, q0, turns=True, last=72):
-    """Her head from the front on through G, [(number, frame)]: (what it says of her depths, the frames that found it out). q0: her pose in the first, in its pixels; turns: she only turns, so she stays level, as large and as high as she began (else she nods).
+def read(H, G, q0, last=72):
+    """Her head from the front on through G, [(number, frame)]: (what it says of her depths, the frames that found it out). q0: her pose in the first, in its pixels: she only turns, so she stays level, as large and as high as she began.
     Found at small angles first, the form taken from those, and with that form on to the next: an average face loses hers at 45 degrees, her own does not."""
-    k = min(1., H.res / q0[3]); q = np.array(q0, float) * [1, 1, 1, k, k, k]; first = q.copy(); go = np.zeros(6); V = []; lost = 0; c = np.zeros(hf.NC); P = H.P; done = 0.; far = np.array([14, 2.5, 2.5, .012, .5, .04]) if turns else np.array([4, 14, 3, .03, .1, .5])
+    k = min(1., H.res / q0[3]); q = np.array(q0, float) * [1, 1, 1, k, k, k]; first = q.copy(); go = np.zeros(6); V = []; lost = 0; c = np.zeros(hf.NC); P = H.P; done = 0.; far = np.array([14, 2.5, 2.5, .012, .5, .04])
     for i, I0 in G:
-        I = cv2.resize(I0, None, fx=k, fy=k, interpolation=cv2.INTER_AREA); g0 = q + go; p0 = np.r_[g0[0], 0, 0, first[3], g0[4], first[5]] if turns else np.r_[0, g0[1], 0, first[3], first[4], g0[5]]; J, p1 = hf.close(I, p0, 1.); o = p0 - p1; F = hf.labf(J); n, g, l = hf.pose(H, P, p1, F, far, (.16, .1, .07, .06), True); m = n + [0, 0, 0, 0, o[4], o[5]]; ang = n[0 if turns else 1]
+        I = cv2.resize(I0, None, fx=k, fy=k, interpolation=cv2.INTER_AREA); g0 = q + go; p0 = np.r_[g0[0], 0, 0, first[3], g0[4], first[5]]; J, p1 = hf.close(I, p0, 1.); o = p0 - p1; F = hf.labf(J); n, g, l = hf.pose(H, P, p1, F, far, (.16, .1, .07, .06), True); m = n + [0, 0, 0, 0, o[4], o[5]]; ang = n[0]
         if g > .35 and l < .03 and abs(m[:3] - q[:3]).max() < 14:
-            go = np.clip(m - q, -6, 6) * .6; q = m; lost = 0; V.append(dict(name=str(i), at=i, src='film', F=F, I=J, q=n, q0=np.r_[n[0], 0, 0, p1[3:]] if turns else np.r_[0, n[1], 0, p1[3:]], far=far, weight=1., good=g, off=l))
-            if abs(ang) > done + 8 and (K := pick(V, turns)): done = abs(ang); c = hf.solve(H, K, c, 6, cap=.45); P = H.bent(c)
+            go = np.clip(m - q, -6, 6) * .6; q = m; lost = 0; V.append(dict(name=str(i), at=i, src='film', F=F, I=J, q=n, q0=np.r_[n[0], 0, 0, p1[3:]], far=far, weight=1., good=g, off=l))
+            if abs(ang) > done + 8 and (K := pick(V)): done = abs(ang); c = hf.solve(H, K, c, 6, cap=.45); P = H.bent(c)
             if abs(ang) > last: break
         else:
             lost += 1; go = go * .8
             if lost > 5: break
     return c, V
 
-def pick(V, turns=True, step=5, lo=12, hi=50):
+def pick(V, step=5, lo=12, hi=50):
     """The surest frame of every few degrees."""
     B = {}
     for v in V:
-        a = v['q'][0 if turns else 1]; t = round(a / step)
+        a = v['q'][0]; t = round(a / step)
         if lo < abs(a) < hi and (t not in B or B[t]['off'] / B[t]['good'] > v['off'] / v['good']): B[t] = v
     return [dict(v) for v in B.values()]
 def deep(H, V, c=None, rounds=10): return hf.solve(H, [dict(v) for v in V], np.zeros(hf.NC) if c is None else c, rounds, cap=.45)
