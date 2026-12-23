@@ -73,10 +73,11 @@ def main():
         if hasattr(p, 'grid') and hasattr(p, 'ends') and not hasattr(p, 'cut'): limbs.apart(p)
         p.corner = corners(p)
     info = {'parts': {}, 'joints': {}, 'texels': {}}
+    todo = []
     for mat in sorted({p.mat for p in parts} - set(CELLS)):
         g = [p for p in parts if p.mat == mat]; size = conf.get('texture', {}).get(mat, 2048 if mat in ('body', 'cloth', 'face', 'hair') else 512 if mat == 'mouth' else 1024) // int(os.environ.get('MQ_DRAFT', 1))
-        info['texels'][mat] = round(pack(g, size)); img = paint.render(mat, g, size); tex[mat] = img
-    tex.update(expr.bake(tex)); col = bpy.context.scene.collection; mats = {}
+        info['texels'][mat] = round(pack(g, size)); todo.append((mat, g, size))
+    tex.update(paint.renders(todo)); tex.update(expr.bake(tex)); col = bpy.context.scene.collection; mats = {}
     for mat, a in tex.items():
         im = bpy.data.images.new('tex_' + mat, a.shape[1], a.shape[0], alpha=True); im.pixels.foreach_set(a[::-1].astype(np.float32).ravel()); im.filepath_raw = f'{WS}/out/tex_{mat}.png'; im.file_format = 'PNG'; im.save(); im.pack()
         m = bpy.data.materials.new(mat); nt = m.node_tree; nt.nodes.clear(); o = nt.nodes.new('ShaderNodeOutputMaterial'); e = nt.nodes.new('ShaderNodeEmission'); t = nt.nodes.new('ShaderNodeTexImage'); t.image = im

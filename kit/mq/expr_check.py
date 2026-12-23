@@ -59,12 +59,12 @@ def oc(group, targets, hiders, keys, absolute=False):
     for k in ['rest'] + [k for k in keys if k in ex['keys']]:
         key('' if k == 'rest' else k)
         views = {'f': [0, 0], 'q': [35, 0], 'ql': [-35, 0], 's': [75, 0], 'sl': [-75, 0]}; near = {'f': 0, 'q': 1, 'ql': -1, 's': 1, 'sl': -1}   # each eye from the views that face it:
-        for v, az in views.items():                                     # the far one may go behind her own cheek
-            side = lambda o: np.sign(sum(c[0] for c in o.bound_box))
-            for o in ob: o.color = (1, 1, 1, 1) if o in targets and (near[v] == 0 or side(o) == near[v]) else (0, 0, 0, 1)
-            shoot(f'oc_{group}_{k}_A', {v: az}, 'id', 600)
+        for nr in (0, 1, -1):                                           # the far one may go behind her own cheek
+            side = lambda o: np.sign(sum(c[0] for c in o.bound_box)); vs = {v: az for v, az in views.items() if near[v] == nr}
+            for o in ob: o.color = (1, 1, 1, 1) if o in targets and (nr == 0 or side(o) == nr) else (0, 0, 0, 1)
+            shoot(f'oc_{group}_{k}_A', vs, 'id', 600)
             for o in hiders: o.hide_render = True
-            shoot(f'oc_{group}_{k}_B', {v: az}, 'id', 600)
+            shoot(f'oc_{group}_{k}_B', vs, 'id', 600)
             for o in hiders: o.hide_render = keep[o.name][1]
         for o in ob: o.color = keep[o.name][0]
         shoot(f'oc_{group}_{k}_T', views, 'tex', 600)

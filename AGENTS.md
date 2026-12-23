@@ -74,7 +74,7 @@ every `out/look_*.jpg` yourself**. Then show the person `look_turn.jpg`, `look_f
 
 Say this before you start: **rig and animation work and come out clean; how natural they are depends on where the motion comes from.** Clips read off a film of her come out best, then library clips, the hand-written ready moves last. Weights may want painting.
 
-1. `./maquette rig FROM LABEL --go`: skeleton (VRM names), weights, a check of the rig in eleven poses, four ready moves, a few minutes without AI; then an agent looks at it and finishes it by `kit/RIG.md` (half an hour). Without `--go` it says what failed: do that work yourself in `runs/LABEL`.
+1. `./maquette rig FROM LABEL --go`: skeleton (VRM names), weights, a check of the rig in eleven poses, idle and walk on trial, a few minutes without AI; then an agent looks at it and finishes it by `kit/RIG.md` (half an hour). Without `--go` it says what failed: do that work yourself in `runs/LABEL`.
    **Do not go on to films and clips before every gate of `out/rig_report.md` passes and you looked at `out/look_rig.jpg`**: what is wrong there is wrong in every clip.
 2. Which actions do they want? `kit/ACTIONS.md` says which of the 38 library clips shows each and what her clothes allow; `moves.play` fits one to her. Ask too whether they have an animation library they may use (Mixamo, mocap, a pack
    they bought: glb, fbx, bvh, vrm, blend): `./maquette motion FILE [CLIP] --out runs/LABEL/motion` adds a clip under its name. Their files stay out of git.

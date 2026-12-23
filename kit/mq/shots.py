@@ -68,11 +68,9 @@ def run(inp, pre, cfg):
         if o.type == 'LIGHT': o.hide_render = True
     m = cfg.get('mode', 'tex'); mode(m)
     if m == 'wire': wires()
-    out = []
-    for n, v in cfg['views'].items():
-        camera(v, cfg.get('res', 768), cfg.get('focus'))
-        bpy.context.scene.render.filepath = f'{pre}_{n}.png'; bpy.ops.render.render(write_still=True); out.append(f'{pre}_{n}.png')
-    return out
+    P = {f'{pre}_{n}.png': (v, cfg.get('focus')) for n, v in cfg['views'].items()}
+    if P: many(P, cfg.get('res', 768))
+    return list(P)
 
 if __name__ == '__main__':
     a = sys.argv[sys.argv.index('--') + 1:]
