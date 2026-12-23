@@ -26,8 +26,8 @@ half the face's width at the eye line; heights run from 0 at the chin to 1 at th
   dips at the eyes, then the forehead swells out again almost as far as the nose. No lips, no muzzle, no nostrils.
 - **The profile is the middle line only.** Beside it the cheek is one nearly upright plane from cheekbone to mouth: 0.13 back at 0.2 of the width, 0.2 at 0.4, 0.3 at 0.6, then
   quickly round to the ear, about 1.0 back. A ball and a flat plate are the beginner's faults; a profile swept across the whole face is a wedge with a sliver for its far eye.
-- **Three quarters wins over side.** A drawn side view puts the eye further back than a good skull allows. Never bend the skull to reach it (no `depth`, no `y()` of your own):
-  move the plate and the lash a little, leave the rest; the gate allows for it.
+- **Three quarters wins over side.** A drawn side view puts the eye further back than a good skull allows. Never bend the skull to reach it (no `depth`, no `y()` of your own; `./mq.sh head` weighs the drawings and
+  `FACE.reform` bends it): move plate and lash a little.
 - The cheek is widest just below the eyes; from there one clean curve runs to a small chin.
 - The nose is one small point, visible in profile and at three-quarter, invisible from the front. Paint at most a dot.
 - `Face()` does all this. Trace `profile` from the side picture where it shows skin and `outline` from the front one; leave the rest to it. What is hers goes into `cheek` (fuller, hollower),
