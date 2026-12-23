@@ -106,6 +106,7 @@ def rows(H, P, q, hw, F, reach, cap=900, film=False):
     if hasattr(H, 'naked') and E[5].any():
         k = E[5] & ((H.a[E[4]] * q[0] < 0) | (abs(q[0]) < 12) | (abs(H.a[E[4]]) < .12)) & (H.B[E[4]].sum(1) > .5); w[E[5]] = 0      # not the near jaw, which rises to an ear the drawing hides
         if k.any(): r[k], w[k] = skin_ends(E, F, .35 * H.W * q[3], k)
+    elif hasattr(H, 'hid'): w[E[5]] = 0                                    # a lock before the far cheek looks like its outline; the bald film knows better
     for c, i in eye.values():                                              # as much as sixty places on lines; in a film she may look aside
         for n in ((1., 0.), (0., 1.)): p = project(P[None, i], H.at, q)[0][0]; E = [np.concatenate([e, np.array([x], e.dtype).reshape((1,) + e.shape[1:])]) for e, x in zip(E, (p, n, H.L[i], H.L[i], i, False))]; r = np.r_[r, (c - p) @ n]; w = np.r_[w, (20. if film and len(eye) < 2 else 60.) * max(w.sum(), 1) / max(len(w), 1) / .6]
     X = P[E[4]]; p0, _ = project(X, H.at, q); J = np.zeros((len(r), 6))
@@ -141,7 +142,7 @@ def find(H, I, v, at, yaws, el=None):
                 if R[j, i] < best[0]: best = (R[j, i], np.array([y, e, a, v['px'], x[i], z[j]]))
     return best[1]
 
-def solve(H, V, c, rounds=10, sm=.15, small=.3):
+def solve(H, V, c, rounds=10, sm=.15, small=.3, cap=.25):
     """One head for all pictures V (dicts: F picture in Lab, q pose, q0 where it is thought to be, far how far from there, weight): the field c, the poses beside it."""
     A2 = []                                                            # the field is smooth: neighbours change alike
     I = np.arange(NC).reshape(len(HN), len(AN))
@@ -160,7 +161,7 @@ def solve(H, V, c, rounds=10, sm=.15, small=.3):
             if R is None: back.append(None); continue
             J, D, r, w, E = R; px = H.W * q[3]; r = r / px; J = J / px; D = D / px; w = np.where(w <= 1, w / (1 + (r / max(.06, .2 - .025 * it)) ** 2), w); u, m = w[E[5]].sum(), w[~E[5]].sum(); w = np.where(E[5], np.clip(.6 * m / max(u, 1e-6), 1, 8), 1) * w; w *= v['weight'] / max(w.sum(), 1e-6) 
             S = pull(q, v['far'], H.W) * v['weight']; Jw = J * w[:, None]; Q = np.linalg.inv(Jw.T @ J + np.diag(S + 1e-7)); b = Jw.T @ r - S * (q - v['q0']); X = Jw.T @ D; N = N + (D * w[:, None]).T @ D - X.T @ Q @ X; g = g + (D * w[:, None]).T @ r - X.T @ Q @ b; back.append((Q, b, X))
-        d = np.linalg.solve(N, g); d = np.clip(c + d, -.25, .25) - c; c = c + d
+        d = np.linalg.solve(N, g); d = np.clip(c + d, -cap, cap) - c; c = c + d
         for v, b in zip(V, back):
             if b: v['q'] = v['q'] + b[0] @ (b[1] - b[2] @ d)
     return c
@@ -248,25 +249,30 @@ def shapes(f):
     if I.shape[2] < 4: return None, []
     n, _, st, _ = cv2.connectedComponentsWithStats((I[..., 3] > 127).astype('u1')); a = I[..., 3:] / 255; return (I[..., :3] * a + 150 * (1 - a)).astype('u1'), sorted([st[i, :4].tolist() for i in range(1, n) if st[i, 4] > .2 * st[1:, 4].max()])
 
-def bald(ws, H):
-    """ref/look_bald.png, front, (three quarters,) side: the one drawing in which no hair covers cheek and jaw, held against the model without its hair. Its size is found in its front view."""
-    f = ws + '/ref/look_bald.png'
+def bald(ws, H, turns=None, drawn=False):
+    """ref/look_bald.png, front, (three quarters,) side: the one drawing in which no hair covers cheek and jaw, held against the model without its hair. Its size is found in its front view.
+    turns: how far each figure is turned, when they are the frames of one film (task.json "bald", from refs turn): one head by nature, so they count as much as a three-quarter drawing."""
+    f = ws + '/ref/look_bald.png'; g = ws + '/out/drawn/turn.json'
+    if not drawn and os.path.exists(g): f = ws + '/out/drawn/bald_turn.png'; turns = json.load(open(g))['turns']      # ./mq.sh film-head
     if not os.path.exists(f): return []
     I, S = shapes(f); out = []; B = H.bare()
-    if len(S) not in (2, 3): return []
+    Y = turns if turns and len(turns) == len(S) else {2: (0, 90), 3: (0, 40, 90)}.get(len(S))
+    if not Y: return []
+    film = Y is turns; mids = sum(8 < y < 80 for y in Y)
     x, y, w, h = S[0]; best = None
     for k in (.8, .9, 1., 1.1, 1.25):
         px = k * h / (1.05 * (1 - H.chin)); v = dict(px=px, az=0, el=0); q = find(B, I, v, (x + w / 2, y + h * .62), [0], 0)
         if q is None: continue
-        z = H.res / (H.W * px); J, q = close(cv2.resize(I, None, fx=z, fy=z, interpolation=cv2.INTER_AREA), q * [1, 1, 1, z, z, z], H.W); q, g, l = pose(B, B.P, np.r_[0, 0, 0, q[3:]], labf(J), np.array([2, 4, 2, .2, .5, .5]))
+        z = H.res / (H.W * px); J, q = close(cv2.resize(I, None, fx=z, fy=z, interpolation=cv2.INTER_AREA), q * [1, 1, 1, z, z, z], H.W); q, g, l = pose(B, B.P, np.r_[0, 0, 0, q[3:]], labf(J), np.array([2, 1, 2, .2, .5, .5]))
         if best is None or g - 6 * l > best[0]: best = (g - 6 * l, q[3] / z, g, l)
     if best is None or best[2] < .4: return []
     px = best[1]; z = H.res / (H.W * px); I = cv2.resize(I, None, fx=z, fy=z, interpolation=cv2.INTER_AREA)
-    for n, yaw, wt, (x, y, w, h) in zip(('front', 'q', 'side') if len(S) == 3 else ('front', 'side'), (0, 40, 90) if len(S) == 3 else (0, 90), (.4, 1., .15) if len(S) == 3 else (.4, .15), S):
-        v = dict(px=px * z, az=yaw, el=0); q = find(B, I, v, ((x + w / 2) * z, (y + h * .62) * z), [yaw + d for d in ((-10, 0, 10) if n == 'q' else (0,))], 0)
+    for yaw, (x, y, w, h) in zip(Y, S):
+        n = 'front' if yaw < 8 else 'side' if yaw > 80 else f'q{yaw:.0f}' if film else 'q'; q_ = n[0] == 'q'; wt = {'f': .4, 's': .5 if film else .15}.get(n[0], (2.5 if film else 1.) / max(mids, 1))
+        v = dict(px=px * z, az=yaw, el=0); q = find(B, I, v, ((x + w / 2) * z, (y + h * .62) * z), [yaw + d for d in ((-10, 0, 10) if q_ and not film else (0,))], 0)
         if q is None: continue
-        J, q = close(I, q, H.W); F = labf(J); far = np.array([15 if n == 'q' else 3, 4, 4, .04, .5, .5]); q1, g, l = pose(B, B.P, np.r_[q[0], 0, 0, q[3:]], F, far)
-        if g > .4 and max(abs(q1[1:3])) < 10: out.append(dict(name='bald_' + n, src='drawing bald', F=F, I=J, q=q1, q0=np.r_[q1[0], 0, 0, px * z, q1[4:]], far=far, weight=wt, good=g, off=l, bare=True))
+        at = q; J, q = close(I, q, H.W); at = at[4:] - q[4:]; F = labf(J); far = np.array([6 if film else 15, 4, 4, .04, .5, .5] if q_ else [3, 1, 2, .04, .5, .5]); q1, g, l = pose(B, B.P, np.r_[q[0], 0, 0, q[3:]], F, far)
+        if g > .4 and max(abs(q1[1:3])) < 10: out.append(dict(name='bald_' + n, src='film' if film and q_ else 'drawing bald', F=F, I=J, q=q1, q0=np.r_[q1[0], 0, 0, px * z, q1[4:]], far=far, weight=wt, good=g, off=l, bare=True, whole=np.r_[q1[:3], q1[3] / z, (q1[4:] + at) / z]))
     return out
 
 def wider(H, v):
@@ -307,11 +313,14 @@ def sheet(H, V, c, path):
 
 def form(H, ws, c):
     """What faceform.py measures of the bare face changed by c, and which of its limits (gates.json) that breaks."""
-    D = np.load(ws + '/out/check/mesh.npz'); n = D['names'].tolist(); T = D['v'][D['t'][np.isin(D['part'], [n.index(k) for k in (H.part, 'mouth_lips', 'mouth_in') if k in n])]].astype(float); P = T.reshape(-1, 3); P[:, 1] += H.W * H.fade(P) @ c; X = faceform.shape(P.reshape(-1, 3, 3), H.W, H.chin, H.H, H.cx); L = json.load(open(HERE + '/gates.json'))['form']
-    return X, {k for k in ('room', 'mouth', 'bump', 'corner') if X[k] == X[k] and (X[k] < L[k] if k == 'room' else X[k] > L[k])}
+    D = np.load(ws + '/out/check/mesh.npz'); n = D['names'].tolist(); T = D['v'][D['t'][np.isin(D['part'], [n.index(k) for k in (H.part, 'mouth_lips', 'mouth_in') if k in n])]].astype(float); P = T.reshape(-1, 3); P[:, 1] += H.W * H.fade(P) @ c; Q = P.reshape(-1, 3, 3); X = faceform.shape(Q, H.W, H.chin, H.H, H.cx); G = json.load(open(HERE + '/gates.json')); L = dict(G['form'], curve=G['face'][json.load(open(ws + '/ref/task.json')).get('kind', 'chibi')]['cheek']['0.4'][0]); S = faceform.cut(Q, H.chin + .3 * H.H); g = lambda x: faceform.deep(S, H.cx + x * H.W); X['curve'] = ((g(.4) + g(-.4)) / 2 - g(.004)) / H.W; X['need'] = L['curve']
+    return X, {k for k in ('room', 'mouth', 'bump', 'corner', 'curve') if X[k] == X[k] and (X[k] < L[k] + .01 if k in ('room', 'curve') else X[k] > L[k] * .93)}      # a little inside: the finished model comes out a hundredth off
 
 def main():
-    a = sys.argv[1:]; ws = os.path.abspath(a[0]); B = json.load(open(ws + '/out/build.json'))['face']; T = json.load(open(ws + '/ref/task.json')); H = Head(ws, B); D = drawings(ws, H, T, ('q', 'side')) + pictures(ws, H) + bald(ws, H); films = []
+    a = sys.argv[1:]; ws = os.path.abspath(a[0]); B = json.load(open(ws + '/out/build.json'))['face']; T = json.load(open(ws + '/ref/task.json')); H = Head(ws, B); Z = bald(ws, H, T.get('bald')); films = []
+    if any(v['src'] == 'film' for v in Z): H.hid = 1
+    D = drawings(ws, H, T, ('q', 'side')) + pictures(ws, H) + Z
+    for v in D: v['weight'] *= .3 if hasattr(H, 'hid') and not v.get('bare') else 1
     for v in D:
         if 'good' not in v: v['q'], v['good'], v['off'] = pose(H, H.P, v['q'], v['F'], v['far'])
     small = Head(ws, B, 46) if a[1:] else None
@@ -323,7 +332,9 @@ def main():
     say = {}; zero = np.zeros(NC); copy = lambda G: [dict(v) for v in G]
     for v in D: say[v['name']] = at_places(solve(H, copy([v]), zero))
     if len(films) > 2: say[f'film ({len(films)} frames)'] = at_places(solve(H, copy(films), zero, rounds=8))
-    c = solve(H, V, zero); X0, bad0 = form(H, ws, zero); share, new = next((t, b) for t in (1., .8, .6, .4, .2, 0.) for b in [form(H, ws, t * c)[1] - bad0] if not b or not t); why = form(H, ws, c)[1] - bad0; c = share * c; [v.update(q=pose(G, G.bent(c), v['q'], v['F'], v['far'] * .3, film=v['src'] == 'film')[0]) for v in V for G in [H.bare() if v.get('bare') else H]]; X1, bad1 = form(H, ws, c); say['together'] = at_places(c); before = [left(H, zero, dict(v, q=pose(*(lambda G: (G, G.P))(H.bare() if v.get('bare') else H), v['q'], v['F'], v['far'] * .3, film=v['src'] == 'film')[0])) for v in V]; after = [left(H, c, v) for v in V]
+    c = solve(H, V, zero); much = max(abs(at_places(c)[n]) for n in ('eye', 'cheek')) > .07 if any(v['src'] == 'film' for v in V) else np.abs(c).max() > .04      # the film of a head that is right asked for .05
+    X0, bad0 = form(H, ws, zero); C = c.reshape(len(HN), len(AN)); C[:3, 1:3] = np.maximum(C[:3, 1:3], C[:3, :1] - max(0, X0['curve'] - X0['need'] - .015))      # beside the mouth the cheek must go on falling back; further out it may be as full as it is drawn
+    share, new = next((t, b) for t in np.arange(20, -1, -1) / 20 for b in [form(H, ws, t * c)[1] - bad0] if not b or not t); why = form(H, ws, c)[1] - bad0; c = share * c; [v.update(q=pose(G, G.bent(c), v['q'], v['F'], v['far'] * .3, film=v['src'] == 'film')[0]) for v in V for G in [H.bare() if v.get('bare') else H]]; X1, bad1 = form(H, ws, c); say['together'] = at_places(c); before = [left(H, zero, dict(v, q=pose(*(lambda G: (G, G.P))(H.bare() if v.get('bare') else H), v['q'], v['F'], v['far'] * .3, film=v['src'] == 'film')[0])) for v in V]; after = [left(H, c, v) for v in V]
     for v in front: W_ = wider(H, v); print('without hair, from the front, her face is drawn wider (+) than yours by, each side: ' + ', '.join(f'{x:+.2f} at height {h}' for h, x in W_.items()) + ('   <- outline= of Face: what the hair hides was guessed too narrow or too wide' if max(map(abs, W_.values()), default=0) > .06 else ''))
     print('how much deeper (+) or nearer (-) each picture wants the places of her face, in half face widths:'); print(' ' * 22 + ''.join(f'{n:>8}' for n in PLACES))
     for n, d in say.items(): print(f'  {n:20}' + ''.join(f'{x:+8.2f}' for x in d.values()))
@@ -331,10 +342,10 @@ def main():
     for n, x, z in far:
         if abs(x - z) > .15: print(f'NOT ONE HEAD: at the {n} the side drawings want {z:+.2f}, the three-quarter ones {x:+.2f}. No face does both; three quarters counts. Draw the side again over it if there is time')
     if not any(25 < abs(v['q'][0]) < 58 for v in V): print('NO PICTURE at three quarters: from the side alone nobody sees the cheeks. A three-quarter head (refs draw heads), or ./mq.sh film-head')
-    print('the bare face as a form (limits: gates.json), before -> after: ' + ', '.join(f'{k} {X0[k]:.2f} -> {X1[k]:.2f}' + (' FAILS' if k in bad1 else '') for k in ('room', 'mouth', 'bump', 'corner')))
+    print('the bare face as a form (limits: gates.json), before -> after: ' + ', '.join(f'{k} {X0[k]:.2f} -> {X1[k]:.2f}' + (' FAILS' if k in bad1 else '') for k in ('room', 'mouth', 'bump', 'corner', 'curve')))
     if share < 1: print(f'HELD at {share:.0%}: all of it would break {", ".join(sorted(why))}. The drawings ask for more than one head can give: draw the odd one again, or leave the rest')
     size = lambda b: max((abs(x) for x, _ in b.values()), default=0); o = sorted(range(len(V)), key=lambda i: -size(before[i])); print('off by, in half face widths, before -> after:')
     for i in o[:10]: print(f"  {V[i]['name']:22} {V[i]['q'][0]:4.0f} deg  " + ', '.join(f'{n} {x:+.2f} -> {after[i].get(n, (0, 0))[0]:+.2f}' for n, (x, _) in before[i].items()))
     C = c.reshape(len(HN), len(AN)); rows_ = [(round(float(h), 2), *[round(float(x), 3) for x in r]) for h, r in zip(HN, C)]; json.dump(dict(say=say, reform=rows_, pictures=[dict(name=v['name'], pose=np.round(v['q'], 2).tolist(), good=v['good'], before=before[i], after=after[i]) for i, v in enumerate(V)]), open(ws + '/out/head.json', 'w'), indent=1, default=float); sheet(H, [V[i] for i in o], c, ws + '/out/look_head.jpg')
-    print('out/look_head.jpg'); print(f'FACE.reform({rows_})\n  right behind FACE = Face(...). If hair stands already: the last line of the last part file, so that all goes along; lines painted at places in the room stay behind, look for them' if np.abs(c).max() > .04 else 'nothing to reform')
+    print('out/look_head.jpg'); print(f'FACE.reform({rows_})\n  right behind FACE = Face(...). If hair stands already: the last line of the last part file, so that all goes along; lines painted at places in the room stay behind, look for them' if much or bad0 and np.abs(c).max() > .04 else 'nothing to reform')
 if __name__ == '__main__': main()

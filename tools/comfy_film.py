@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""comfy_film.py IMAGE LAST PROMPT OUT.mp4     a film from a first and a last frame, made by MiniMax H3 (open weights, with the six-step Pika H3 Flex LoRA) in your own ComfyUI. Python alone, nothing to install.
-  config.env:  MQ_VIDEO='python3 /path/to/maquette/tools/comfy_film.py {image} {last} {prompt} {out}'      MQ_COMFY=http://127.0.0.1:8188 (where ComfyUI listens)      MQ_SEED=11 (another number, another take)
+"""comfy_film.py IMAGE LAST PROMPT OUT.mp4     a film from a first and a last frame (LAST -: it may end anywhere), made by MiniMax H3 (open weights, with the six-step Pika H3 Flex LoRA) in your own ComfyUI. Python alone, nothing to install.
+  config.env:  MQ_VIDEO='python3 /path/to/maquette/tools/comfy_film.py {image} {last} {prompt} {out}'      MQ_COMFY=http://127.0.0.1:8188 (where ComfyUI listens)      MQ_SEED=11 (another number, another take)      MQ_FRAMES=124 (24 a second)
 comfy_film.py --check     what that ComfyUI has and lacks. The model files (about 41 GB) come with ComfyUI's own template "video_pika_h3_flex_fl2va": open it once, it offers the downloads."""
 import json, os, struct, sys, time, urllib.error, urllib.parse, urllib.request, uuid
 U = os.environ.get('MQ_COMFY', 'http://127.0.0.1:8188').rstrip('/')
@@ -22,11 +22,11 @@ def check():
     return bad
 if sys.argv[1:] == ['--check']: sys.exit(1 if check() else 0)
 if len(sys.argv) != 5: sys.exit(__doc__)
-first, last, prompt, out = sys.argv[1:]; w, h = struct.unpack('>II', open(first, 'rb').read(24)[16:]); T = 124      # frames, 24 a second: the model counts in 17k + 5
-text = f'How the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; Picture 2 (from Shot 1) aligns with the {T / 24:.2f}-second mark of the target video.\n\nintegrated_multimodal_description: [Shot 1] {prompt} The shot begins exactly on Picture 1 and ends exactly on Picture 2. No sound, no speech.'
+first, last, prompt, out = sys.argv[1:]; w, h = struct.unpack('>II', open(first, 'rb').read(24)[16:]); T = int(os.environ.get('MQ_FRAMES', 124))      # frames, 24 a second: the model counts in 17k + 5
+free = last == '-'; text = 'How the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video' + ('' if free else f'; Picture 2 (from Shot 1) aligns with the {T / 24:.2f}-second mark of the target video') + f'.\n\nintegrated_multimodal_description: [Shot 1] {prompt} The shot begins exactly on Picture 1' + ('' if free else ' and ends exactly on Picture 2') + '. No sound, no speech.'
 N = lambda t, **k: dict(class_type=t, inputs=k); F = {k: v[1] for k, v in FILES.items()}
 G = {'1': N('UNETLoader', unet_name=F['UNETLoader'], weight_dtype='default'), '2': N('LoraLoaderModelOnly', model=['1', 0], lora_name=F['LoraLoaderModelOnly'], strength_model=1.), '3': N('CLIPLoader', clip_name=F['CLIPLoader'], type='minimax', device='default'), '4': N('VAELoader', vae_name=F['VAELoader']),
-     '5': N('LoadImage', image=upload(first)), '6': N('LoadImage', image=upload(last)), '7': N('MiniMaxH3ImageToVideo', clip=['3', 0], vae=['4', 0], prompt=text, width=w // 32 * 32, height=h // 32 * 32, length=T, first_frame=['5', 0], last_frame=['6', 0]), '8': N('RandomNoise', noise_seed=int(os.environ.get('MQ_SEED', 11))),
+     '5': N('LoadImage', image=upload(first)), **({} if free else {'6': N('LoadImage', image=upload(last))}), '7': N('MiniMaxH3ImageToVideo', clip=['3', 0], vae=['4', 0], prompt=text, width=w // 32 * 32, height=h // 32 * 32, length=T, first_frame=['5', 0], **({} if free else dict(last_frame=['6', 0]))), '8': N('RandomNoise', noise_seed=int(os.environ.get('MQ_SEED', 11))),
      '9': N('BasicGuider', model=['2', 0], conditioning=['7', 0]), '10': N('KSamplerSelect', sampler_name='lcm'), '11': N('ManualSigmas', sigmas='1.0, 0.972973, 0.923077, 0.8, 0.571429, 0.333333, 0.0'), '12': N('SamplerCustomAdvanced', noise=['8', 0], guider=['9', 0], sampler=['10', 0], sigmas=['11', 0], latent_image=['7', 1]),
      '13': N('VAEDecode', samples=['12', 0], vae=['4', 0]), '14': N('CreateVideo', images=['13', 0], fps=24), '15': N('SaveVideo', video=['14', 0], filename_prefix='maquette/film', format='auto', codec='auto')}
 try: i = call('/prompt', json.dumps(dict(prompt=G)).encode())['prompt_id']

@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["numpy", "pillow", "scipy"]
+# dependencies = ["numpy", "pillow", "scipy", "opencv-python-headless"]
 # ///
 """One drawing becomes a turnaround to model from: the character as an UNLIT 3D model (no ink outline, no painted light), so the gates
 compare like with like. Any image model that takes pictures as input can draw it.
@@ -13,6 +13,9 @@ compare like with like. Any image model that takes pictures as input can draw it
   draw_refs.py draw heads FRONT SIDE Q SRC OUT --heads H   crop, then the three heads, a square picture each: head_front, head_side, head_q (measured: cut each, then task --face-front --face-side --face-q)
   draw_refs.py compare DESIGN FRONT OUT.jpg [chin=.79/.78 waist=... crotch=... knee=...]   the design and the front view at one height: what the turnaround made shorter or thicker (proportions.py)
   draw_refs.py onehead right=X,Y/-/X,Y left=X,Y/X,Y/X,Y nose=... mouth=... chin=...   do head_front, head_side, head_q show one head? her pupils, nose tip, mouth and chin in the pixels of each (onehead.py)
+  draw_refs.py onehead --turn OUT NAME:TURN:PUPILS=FILE ...   the cheeks too, against the film of refs turn: q:40:183=head_q.png; which drawing to throw away (PUPILS: from pupil to pupil in that set's front head)
+  draw_refs.py turn HEAD OUT right=X,Y left=X,Y nose=X,Y mouth=X,Y chin=X,Y [--kind full] [--film FILE]   her bald front head turned by the video model ($MQ_VIDEO): one head by nature. How deep cheek, eye and jaw lie, and the head at 0 to 90 degrees (headfilm.py)
+  draw_refs.py around FRONT BACK OUT right=X,Y left=X,Y [--note ...] [--film FILE]   after turn, same OUT: her whole head, hair and hat, filmed from the front view round to the back view: head_q, head_65, head_side as they must be between the two (right, left: her pupils in FRONT; --note: what a hat, hood or tail of hair is, seen from the side)
   draw_refs.py cut PICTURE OUT name [name ...]           the figures left to right become OUT/name.png with a see-through background
 --note: the design in words, above all what the drawing leaves open (empty hands, the length of every sleeve and skirt, how a wide sleeve opens)."""
 import argparse, json, os, shlex, subprocess, sys, time
@@ -21,8 +24,8 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage as nd
 from cutout import alpha, clean
-ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument('cmd', choices=['prompts', 'draw', 'compare', 'onehead', 'bend', 'crop', 'cut']); ap.add_argument('a', nargs='+'); ap.add_argument('--note', default=''); ap.add_argument('--n', type=int, default=3)
-ap.add_argument('--only', default='q,a65,bald'); ap.add_argument('--heads', default='2.5', help='how many heads tall she is'); ap.add_argument('--bg', default='', help='cut: the flat background colour, if the picture has one (default: read off its corners)'); a = ap.parse_args()
+ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument('cmd', choices=['prompts', 'draw', 'compare', 'onehead', 'turn', 'around', 'bend', 'crop', 'cut']); ap.add_argument('a', nargs='+'); ap.add_argument('--note', default=''); ap.add_argument('--n', type=int, default=3)
+ap.add_argument('--only', default='q,a65,bald'); ap.add_argument('--heads', default='2.5', help='how many heads tall she is'); ap.add_argument('--bg', default='', help='cut: the flat background colour, if the picture has one (default: read off its corners)'); ap.add_argument('--kind', default='chibi', help='turn: chibi or full'); ap.add_argument('--turn', help='onehead: OUT of refs turn'); ap.add_argument('--film', help='turn: a film made elsewhere'); a = ap.parse_args()
 LOOK = ('Style: the viewport of a finished hand-made anime game character model shown with UNLIT flat textures: clean flat colour areas, crisp edges, thin slightly darker lines only where cloth '
         'pieces or hair strands meet. NO black ink outline round the figure, NO drop shadows, NO glossy highlights on the hair, NO painted light. Transparent background if you can, else one flat colour '
         'that appears nowhere on the character (magenta, or bright green if she wears pink), no floor, no shadow, no text.')
@@ -48,6 +51,7 @@ STY = LOOK.replace('Transparent background if you can, else one flat colour that
 for k, w in (('front', 'exact FRONT view'), ('side', 'exact 90 degree side profile, her LEFT side, nose to the LEFT edge of the picture'), ('back', 'exact BACK view')): P[k] = (VIEW + w + ', orthographic, level, hands empty. ' + AGAIN + a.note + ' ' + STY, '2:3', f'the bent {k} view, the drawing')
 for k, w in (('front', 'the head from exactly in FRONT'), ('side', 'the head in exact side profile, nose to the LEFT edge'), ('q', 'the head ' + TURN)): P['head_' + k] = (HEAD + w + '. ' + AGAIN + EYES + a.note + ' ' + STY, '1:1', f"in_{k}.png of refs crop, {'the drawing' if k == 'front' else 'the finished head_front'}")
 
+def kit(): sys.path.insert(1, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'kit', 'mq')); import headfilm; return headfilm
 def call(kind, pics, out, tag):
     T = os.environ.get('MQ_IMAGE') or sys.exit('MQ_IMAGE is not set (config.env, docs/models.md). Without it: draw_refs.py prompts ' + kind + ', and draw with any image tool you have')
     prompt, aspect, _ = P[kind]; f = f'{out}/{tag}.png'; cmd = []
@@ -77,7 +81,10 @@ elif a.cmd == 'draw' and a.a[0] == 'heads' and len(a.a) == 6:
 elif a.cmd == 'bend' and len(a.a) >= 5: import layout; layout.bend(a.a[:3], ' '.join(a.a[4:]), a.a[3])
 elif a.cmd == 'crop' and len(a.a) == 4: import layout; layout.crops(dict(zip(('front', 'side', 'q'), a.a)), float(a.heads), a.a[3])
 elif a.cmd == 'compare' and len(a.a) >= 3: import proportions; proportions.compare(*a.a[:2], ' '.join(a.a[3:]), a.a[2])
+elif a.cmd == 'onehead' and a.turn: sys.exit(kit().against(a.turn, a.a, alpha))
 elif a.cmd == 'onehead': import onehead; sys.exit(onehead.main(' '.join(a.a)))
+elif a.cmd == 'turn' and len(a.a) >= 6: headfilm = kit(); headfilm.turn(alpha(a.a[0], a.bg), headfilm.marks(a.a[2:]), a.a[1], a.kind, a.film, a.note)
+elif a.cmd == 'around' and len(a.a) == 5: m = dict(w.split('=') for w in a.a[3:]); kit().around(alpha(a.a[0]), alpha(a.a[1]), *[tuple(map(float, m[k].split(','))) for k in ('right', 'left')], a.a[2], a.film, a.note)
 elif a.cmd == 'cut':
     p, out, *names = a.a; os.makedirs(out, exist_ok=True); I = clean(alpha(p, a.bg), a.bg); col, al = I[..., :3], I[..., 3] / 255; m = nd.binary_opening(al > .5, iterations=2); l, n = nd.label(nd.binary_dilation(m, iterations=6))
     size = nd.sum(m, l, range(1, n + 1)); keep = sorted(np.argsort(size)[::-1][:len(names)] + 1, key=lambda k: np.where((l == k).any(0))[0][0])
