@@ -15,7 +15,11 @@ bb() { "$B" -b --disable-autoexec "$@" 2>&1; }
 pics() { L=(); for f in "$1"/*.png; do f_=$(basename "$f" .png); L+=("${f_#??_}=$f"); done; }      # pictures named NN_label: the label under each
 sheet() { uv run -q --script mq/sheet.py "$@"; }
 fresh() {                                                              # fresh OUTFILE: a new agent, who knows nothing of this run, judges the folder $R
-  if [ -n "${MQ_AGENT:-}" ]; then (cd "$R" && $MQ_AGENT "Read AGENTS.md in this folder and answer it. Write the same answer into answer.md there.") 2>/dev/null | tee "$1"; [ ! -s "$R/answer.md" ] || cp "$R/answer.md" "$1"      # what a program says after the answer is not the answer
+  if [ -n "${MQ_AGENT:-}" ]; then local p t=$SECONDS m=${MQ_REVIEW_MIN:-30}
+    (cd "$R" && exec $MQ_AGENT "Read AGENTS.md in this folder and answer it. Write the same answer into answer.md there. You have $((m / 2)) minutes in all: the pictures and their worst places closely, then the verdict. No measuring programs of your own: what is not written by then is lost.") > "$1" 2>/dev/null & p=$!
+    while kill -0 $p 2>/dev/null; do [ $((SECONDS - t)) -lt $((m * 60)) ] || { kill $p; break; }; sleep 1; done; wait $p 2>/dev/null      # one reviewer hung for two hours, another measured until its maker's own limit cut it off
+    [ ! -s "$R/answer.md" ] || cp "$R/answer.md" "$1"      # what a program says after the answer is not the answer
+    if [ -s "$1" ]; then cat "$1"; else echo "NO REVIEW came back in $(((SECONDS - t) / 60)) minutes. If this shell has a limit on address space (ulimit -v is $(ulimit -v)), start it again without: some agents' tools cannot start under one. Else go on without it and say so in NOTES.md."; fi
   else echo "No MQ_AGENT is set (agent.env), so start the reviewer yourself: a fresh agent or subagent that knows nothing of your work, in the folder"; echo "  $R"
        echo "with the one instruction: Read AGENTS.md in this folder and answer it. Save its answer as $1. Do not review your own work instead."; fi; }
 case "${1:-help}" in
