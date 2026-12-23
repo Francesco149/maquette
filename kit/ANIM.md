@@ -15,7 +15,7 @@ Best start is a **film of her**, read back onto her bones; then a library clip, 
 ./mq.sh look out/look_touch_wave_*.jpg out/look_close_wave_*.jpg; ./mq.sh watch wave      # 4. cell by cell, then once all through; done
 ```
 **1. Look at the beats** (each pose she rests in, the fastest moment on the way, each landing) and write one line for each into `NOTES.md`: shape of each hand, which way the palm faces, what it touches, face; film against clip. The film can be wrong (six fingers, a melting hand): then do what it means.
-Set right by hand only what `vary` cannot know, a line each: the **shape** of a hand `moves.shape(c, 15, 70, 'R', 'fist')` (fist point v pinch thumbup flat open unfurl cup soft; holding: grip penhold pinch_ball palm_ball), the palm `moves.facing(c, 'R', [(15, (0, 1, 0)), (70, (0, 1, 0))])` (the back of the hand looks back, so the palm to the viewer), a **touch** (the line `eye` prints), the face `c.key(f, {'face.laugh': .8})` on top of the film's. Body, head, feet, timing are the film's: do not re-key them.
+Set right by hand only what `vary` cannot know, a line each: the **shape** of a hand `moves.shape(c, 15, 70, 'R', 'fist')` (fist point v pinch thumbup flat open unfurl cup soft; holding: grip penhold pinch_ball palm_ball), the palm `moves.facing(c, 'R', [(15, (0, 1, 0)), (70, (0, 1, 0))])` (the back of the hand looks back, so the palm to the viewer), a **touch** (the line `eye` prints), the face `c.key(f, {'face.laugh': .8})` on top of the film's. Body, head, feet, timing are the film's: do not re-key them. Its dead end is cut off, a repeating `ready` or `idle` runs from beat to beat, and where she stands she breathes: all by itself (`moves.play(..., whole=True, breath=0)`: not).
 
 **2. Candidates, not tries.** Never bake one idea after the other: an idea about an arm, hand or cuff is a function in `vary/CLIP.py`, and eight are baked side by side: as drafts, the best three of each side with cloth. The first call writes that file from what the clip shows; read the sheet, add what is missing, call it again (nothing is baked twice).
 ```python
@@ -60,7 +60,7 @@ A clip you are happy with goes into the library for every other character: `./ma
 A racket, a fan, a slipper is modelled apart (`mq/prop.py`), lies on a bone under her hand, and is there only in clips that say so.
 ```python
 c = moves.play('forehand', 'forehand', time=[(0, 0), (14, 45), (19, 62), (24, 74), (60, 154)])      # filmed slowly, played at its real pace: (frame here, frame there)
-c.hold('racket')                             # all through, fingers closed on it; hold('ball', end=20): let go at 20
+c.hold('racket')                             # all through, fingers closed on it as it is (HELD in out/rig.log: which stands off); hold('ball', end=20): let go at 20
 c.mark('hit', 19)                            # a moment the game needs: goes out with the clip, with the racket's middle and facing
 ```
 - **The hit is the fastest frame of what she holds**, and the free arm is the slower one (gate `hit`; measured frame by frame, also in a draft). Blind reviewers called every stroke that broke this "lifted, not struck". It is timing: unwind later, keep the arm open through the hit, fold it after.
@@ -133,7 +133,7 @@ in an idle; hands reach the crown and cross on the chest, and go round the bust,
   hands and head rest for more than half of a gesture.
 - **Nothing is sudden.** No part of her gets anywhere in fewer than 4-5 frames, and what rests does not twitch: the check holds every bone to what a professional clip does (`twitch`, under 3). Keys are rounded by about a frame for you.
 - **Overlap and follow-through.** Hips lead, chest 1 frame later, head 2-3, arms 1-3,
-  hair and sleeves by the springs. Use `drag` and keys offset by a frame or two. A body part that arrives overshoots and
+  hair, sleeves, ears and tail by the springs (a tail bends along its length and sways a little; more: `c.spring('tail', wag=2, stiff=.035)`). Use `drag` and keys offset by a frame or two. A body part that arrives overshoots and
   settles back (one extra key, 3-6 frames later, a few degrees past and back).
 - **Arcs.** Hands, head and feet travel on curves.
 - **Squash and stretch [chibi: strong; full size: a third of it].** The body has no scale: squash with `root.z` down, knees bent, spine bent and head dipped;

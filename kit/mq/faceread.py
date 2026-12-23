@@ -14,30 +14,39 @@ if not info.get('mouth') or 'lips' not in str(ZF['names']): sys.exit('FACE she w
 cz, mw = info['mouth']; unit = info.get('unit') or float(np.abs(ZF['iris.L|v'][:, 0]).mean()); mouths = f'{WS}/mouths.json' if os.path.exists(f'{WS}/mouths.json') else f'{HERE}/mouths.json'; U = Unroll(f'{D}/{film}.mp4', f'{D}/{film}.fit.npz', f'{D}/face.npz', f'{D}/cams.json', view); T = min(len(U.V), len(U.G)); K = {}; FZ = U.Z
 # ---- mouth, looked at as large as a chibi's (a face a seventh of her height is a third as wide: every size below was found on a wide one)
 k_ = min(1., unit / .06); cz_, unit_ = (cz, unit); cz, unit, mw = cz / k_, unit / k_, mw / k_; big = lambda a, b, c, d, s: U.grid(a * k_, b * k_, c * k_, d * k_, s / k_)
-J = {k: v for k, v in json.load(open(mouths)).items() if k[0] != '_'}; S = 1800; x0, x1, z0, z1 = -.062, .062, cz - .058, cz + .042; X = big(x0, x1, z0, z1, S); sk = U.at(0, big(-.05, .05, cz + .03, cz + .042, 800)); skin = np.median(sk.reshape(-1, 3), 0); names = list(J); vec = lambda u, l: np.r_[np.asarray(u).ravel(), np.asarray(l).ravel()]
-rest = trace(U.at(0, X), skin, S, x0, z1, cz, .0018); w0 = np.linspace(-1, 1, N)[:, None] * [mw / unit, 0]; r0 = vec(w0, w0); B = np.stack([vec(J[n]['upper'], J[n]['lower']) - r0 for n in names], 1); op = np.array([J[n]['open'] for n in names]); C = np.full((T, len(names)), np.nan); tall = np.full(T, np.nan); err = np.full(T, np.nan)
+J = {k: v for k, v in json.load(open(mouths)).items() if k[0] != '_'}; S = 1800; x0, x1, z0, z1 = -.062, .062, cz - .1, cz + .042; X = big(x0, x1, z0, z1, S); sk = U.at(0, big(-.05, .05, cz + .03, cz + .042, 800)); skin = np.median(sk.reshape(-1, 3), 0); names = list(J); vec = lambda u, l: np.r_[np.asarray(u).ravel(), np.asarray(l).ravel()]
+rest = trace(U.at(0, X), skin, S, x0, z1, cz, .0018); w0 = np.linspace(-1, 1, N)[:, None] * [mw / unit, 0]; r0 = vec(w0, w0); JV = np.stack([vec(J[n]['upper'], J[n]['lower']) for n in names], 1); e0 = 0. * r0
+# The first frame is no riddle: it is her own picture, with the face she starts with (cams.json at_rest). A cat's mouth at rest was read as `upset`, a happy one as `smirk`, and every laugh came out as much too small
+AT = json.load(open(f'{D}/cams.json')).get('at_rest', {}); b0 = np.array([AT.get(n, 0.) for n in names]); t0 = 0.
+if rest is not None:
+    v0 = vec((rest['upper'] - [rest['upper'].mean(0)[0], cz]) / unit, (rest['lower'] - [rest['upper'].mean(0)[0], cz]) / unit); r0 = (v0 - JV @ b0) / (1 - b0.sum()) if b0.sum() < .4 else r0; e0 = v0 - r0 - (JV - r0[:, None]) @ b0; t0 = (rest['teeth'].max() + rest['low'].max()) / unit
+B = JV - r0[:, None]; op = np.array([J[n]['open'] for n in names]); C = np.full((T, len(names)), np.nan); tall = np.full(T, np.nan); err = np.full(T, np.nan)
+hi = lambda a: a[1:len(a) // 2:2].max() - a[len(a) // 2 + 1::2].min(); HG = np.array([hi(JV[:, k]) for k in range(len(names))]) - hi(r0)      # how far each shape opens
 SH = np.zeros((len(r0), 4)); SH[0::2, 0], SH[0::2, 1], SH[1::2, 2], SH[1::2, 3] = 1, -1, 1, -1
-teeth = np.array([max(J[n]['teeth']) + max(J[n]['low']) for n in names])
+teeth = np.array([max(J[n]['teeth']) + max(J[n]['low']) for n in names]); tn = max(0., t0 - teeth @ b0) if b0.sum() < .4 else 0.; teeth = teeth - tn
+FR = [None] * T; SETS = set()
 for t in range(T):
     m = trace(U.at(t, X), skin, S, x0, z1, cz, .0018)
     if m is None: continue
-    off = 0. if rest is None else (rest['upper'].mean(0)[0]); v = vec((m['upper'] - [off, cz]) / unit, (m['lower'] - [off, cz]) / unit) - r0; tall[t] = (m['upper'][:, 1].max() - m['lower'][:, 1].min()) / unit; best = None
-    use = op if m['open'] else ~op; tt = (m['teeth'].max() + m['low'].max()) / unit
-    def fit(ix):                                                           # few shapes mixed: a mixture of everything is nobody's mouth
-        n_ = len(ix); A = np.vstack([np.c_[B[:, ix], SH], np.r_[.12 * np.ones(n_), np.zeros(4)][None], np.r_[.35 * teeth[ix], np.zeros(4)][None], np.c_[np.zeros((4, n_)), .9 * np.eye(4)]]); y = np.r_[v, 0, .35 * tt, np.zeros(4)]; c, _ = nnls(A, y); e = np.linalg.norm(A[:len(v)] @ c - v) / np.sqrt(len(v)) + .05 * abs(teeth[ix] @ c[:n_] - tt) + .04 * c[n_:].sum(); return c[:n_], e      # where the mouth sits may slide a little (the head's pose is never exact): its shape counts
-    I = np.flatnonzero(use); one = sorted(I, key=lambda i: fit([i])[1])[:6]
-    for i in one:
-        c, e = fit([i]); e += .012 if c.sum() > 1.15 else 0
-        if best is None or e < best[0]: best = (e, [i], c)
-        for j in I:
-            if j != i:
-                c, e = fit([i, j]); e += .006 + (.012 if c.sum() > 1.15 else 0)
-                if e < best[0]: best = (e, [i, j], c)
-    err[t] = best[0]
-    if best[0] > .085: tall[t] = np.nan; continue                         # nobody's mouth: a hand is before it
-    C[t] = 0.; C[t, best[1]] = np.minimum(best[2], 1.1)
+    off = 0. if rest is None else (rest['upper'].mean(0)[0]); v = vec((m['upper'] - [off, cz]) / unit, (m['lower'] - [off, cz]) / unit) - r0 - e0; tall[t] = (m['upper'][:, 1].max() - m['lower'][:, 1].min()) / unit
+    use = op | (rest is not None and rest['open']) if m['open'] else ~op; tt = (m['teeth'].max() + m['low'].max()) / unit - tn
+    def fit(ix, v=v, tt=tt, use=use, h=tall[t] - hi(r0 + e0)):                                      # few shapes mixed: a mixture of everything is nobody's mouth
+        ix = list(ix)
+        if not use[ix].all(): return None, 9.
+        n_ = len(ix); A = np.vstack([np.c_[B[:, ix], SH], np.r_[.12 * np.ones(n_), np.zeros(4)][None], np.r_[.35 * teeth[ix], np.zeros(4)][None], np.r_[1.2 * HG[ix], np.zeros(4)][None], np.c_[np.zeros((4, n_)), .9 * np.eye(4)]]); y = np.r_[v, 0, .35 * tt, 1.2 * h, np.zeros(4)]; c, _ = nnls(A, y); c[:n_] = np.minimum(c[:n_], 1.) * min(1., 1.5 / max(np.minimum(c[:n_], 1.).sum(), 1e-9)); e = np.linalg.norm(A[:len(v)] @ c - v) / np.sqrt(len(v)) + .05 * abs(teeth[ix] @ c[:n_] - tt) + .12 * abs(HG[ix] @ c[:n_] - h) + .04 * c[n_:].sum(); return c[:n_], e + .006 * (n_ - 1) + ((.012 if {names[i] for i in ix} <= {'laugh', 'gasp', 'shout', 'aa', 'smileopen'} else .2) if c[:n_].sum() > 1.15 else 0)      # where the mouth sits may slide a little (the head's pose is never exact): its shape counts. Wider open than any one shape: two of the big ones on top of each other, half as much again and no more (their lips fold)
+    FR[t] = fit; I = np.flatnonzero(use); one = sorted(((i,) for i in I), key=lambda q: fit(q)[1])[:6]; two = {tuple(sorted((*i, j))) for i in one for j in I if j != i[0]}; SETS |= set(sorted([*one, *two], key=lambda q: fit(q)[1])[:4])
+SETS = sorted(SETS); tr = [t for t in range(T) if FR[t]]
+if tr:                                                                     # one mixture is kept while it does: frame by frame the best of two that are equally good changes all the time
+    R_ = [[FR[t](q) for q in SETS] for t in tr]; Q_ = np.array([[r[1] for r in x] for x in R_]); c = Q_[0]; bk = []
+    for q in Q_[1:]: k = int(c.argmin()); stay = c <= c[k] + .15; bk.append(np.where(stay, np.arange(len(c)), k)); c = np.where(stay, c, c[k] + .15) + q
+    k = int(c.argmin()); ks = [k]
+    for b_ in bk[::-1]: k = int(b_[k]); ks.append(k)
+    for t, k, x in zip(tr, ks[::-1], R_):
+        err[t] = x[k][1]
+        if err[t] > .085 + .07 * tall[t]: tall[t] = np.nan; continue      # nobody's mouth: a hand is before it
+        C[t] = 0.; C[t, list(SETS[k])] = x[k][0]
 ok = ~np.isnan(tall); i = np.arange(T)
-if ok.sum() > 3: C = np.stack([np.interp(i, i[ok], C[ok, k]) for k in range(len(names))], 1); C = median_filter(C, (3, 1), mode='nearest'); C = gaussian_filter1d(C, .55, axis=0, mode='nearest')
+if ok.sum() > 3: C = np.stack([np.interp(i, i[ok], C[ok, k]) for k in range(len(names))], 1); C = median_filter(C, (3, 1), mode='nearest'); C = gaussian_filter1d(C, .8, axis=0, mode='nearest')
 else: C[:] = 0.
 for k, n in enumerate(names):
     if C[:, k].max() > .12: K[n] = C[:, k]
@@ -53,6 +62,7 @@ for sd, s in (('L', 1), ('R', -1)):
         f = film_[t] - tone
         for k, r in enumerate(ref): Q[t, k] = min(float((np.abs(f[c_ + dy:d_ + dy, a + dx:b + dx] - r[c_:d_, a:b]).mean(-1) * M).sum()) + .05 * abs(dy) * M.sum() for dy in range(-14, 15, 2) for dx in (-3, 0, 3)) / M.sum()
     cost[sd] = Q
+for Q in cost.values(): Q += np.maximum(0., Q[:2, :1].mean(0) - Q[:2].mean(0) + .4) * (np.arange(len(st)) > 0)      # her first frame is state 0: what looks more like it than that (a fringe drawn a little otherwise) has so much to make good everywhere
 key = sorted({k for s in st for k in s}); V_ = np.array([[s.get(k, 0.) for k in key] for s in st])
 def path(Q):
     """One state a frame: like the film, and no farther from the last one than it must."""
@@ -65,6 +75,20 @@ pL, pR, pB = path(cost['L']), path(cost['R']), path(cost['L'] + cost['R']); shut
 def smooth(Y): return gaussian_filter1d(Y, .6, axis=0, mode='nearest')
 VB = V_[pB].copy(); VW = {}
 for t in np.flatnonzero(wink): sL, sR = shut(pL)[t], shut(pR)[t]; VB[t] = V_[(pR if sL > sR else pL)[t]]; VW.setdefault('blinkLeft' if sL > sR else 'blinkRight', np.zeros(T))[t] = min(1., max(sL, sR))
+def bow(im):
+    """How far the dark line of a shut eye rises in its middle over its two ends, both eyes together (pixels)."""
+    out = []
+    for s in (1, -1):
+        c, w, y0, y1 = (s * ex - bx[0]) * S2, .72 * hw * S2, int((bx[3] - ez - 1.1 * hh) * S2), int((bx[3] - ez + 1.1 * hh) * S2); q = im[max(y0, 0):y1, int(max(c - w, 0)):int(c + w)].min(-1); d = np.clip(110 - q, 0, None) + 1e-3; y = (d * np.arange(len(d))[:, None]).sum(0) / d.sum(0); u = np.linspace(-1, 1, len(y)); g = d.sum(0) > 60
+        if g.sum() > .5 * len(y): out.append(np.polyfit(u[g], y[g], 2)[0])
+    return np.mean(out) if out else np.nan
+one = lambda n: next((r for r, s in zip(ref, st) if s == {n: 1.}), None)
+if one('eyeJoy') is not None and one('blink') is not None:                # shut happily or just shut: in pixels nearly nothing, on a face everything. Where the pictures cannot tell (a half of each) the way the line is bent does
+    j_, b_ = bow(one('eyeJoy')), bow(one('blink')); kj, kb = key.index('eyeJoy'), key.index('blink')
+    if abs(j_ - b_) > 2:
+        for t in np.flatnonzero((np.minimum(VB[:, kj], VB[:, kb]) > .2) & ~wink):
+            a = float(np.clip((bow(film_[t] - tone) - b_) / (j_ - b_) * 3 - 1, 0, 1))
+            if a == a: q = max(.0, VB[t, kj] + VB[t, kb]); VB[t, kj], VB[t, kb] = q * a, q * (1 - a)
 VB = smooth(VB)
 for k, n in enumerate(key):
     if VB[:, k].max() > .12: K[n] = VB[:, k]
@@ -93,8 +117,8 @@ if BR:
             elif t: W_[sd][t] = W_[sd][t - 1]
     a, b = W_.get('L', W_.get('R')), W_.get('R', W_.get('L')); f = lambda y: np.clip(gaussian_filter1d(median_filter(y, 5), 1.), 0, 1.2)
     for k, n in enumerate(kn):
-        if n in ('browAngry', 'browSad'): nb[n] = f((a[:, k] + b[:, k]) / 2)
-        else: nb[n] = f(a[:, k]); nb[n.replace('Left', 'Right')] = f(b[:, k])
+        if n in ('browAngry', 'browSad'): nb[n] = AT.get(n, 0.) + f((a[:, k] + b[:, k]) / 2)
+        else: m = n.replace('Left', 'Right'); nb[n] = AT.get(n, 0.) + f(a[:, k]); nb[m] = AT.get(m, 0.) + f(b[:, k])
     for n, y in nb.items():
         if y.max() > .12: K[n] = y
 # and by their looks, as the eyes: a thin line in her hair is easily lost by a tracker. What differs from the hair round it counts (her fringe may hang a little elsewhere)
@@ -104,7 +128,7 @@ if E.get('brows'):
         a, b, c_, d_ = int((s * ex - .62 * unit - bx[0]) * S2), int((s * ex + .62 * unit - bx[0]) * S2), int((bx[3] - ez - 1.02 * unit) * S2), int((bx[3] - ez - .34 * unit) * S2); a, c_ = max(a, 5), max(c_, 9); b, d_ = min(b, W - 6), min(d_, H - 10)
         for t in range(T):
             for k, r in enumerate(rb): QB[t, k] += min(float(np.abs(fb[t][c_ + dy:d_ + dy, a + dx:b + dx] - r[c_:d_, a:b]).mean()) for dy in (-6, -3, 0, 3, 6) for dx in (-3, 0, 3))
-    kb = sorted({k for s in BS for k in s if k != 'happy'}); VK = np.array([[s.get(k, 0.) for k in kb] for s in BS]); V_, keep_ = VK, V_; pk_ = path(QB * 1.6); V_ = keep_; gain = (QB[:, 0] - QB[np.arange(T), pk_]) / np.maximum(QB[:, 0], 1e-6); w_ = gaussian_filter1d(np.clip((gain - .02) / .05, 0, 1), 1.5); Y = gaussian_filter1d(VK[pk_], 1., axis=0, mode='nearest')
+    QB += np.maximum(0., QB[:2, :1].mean(0) - QB[:2].mean(0) + .2) * (np.arange(len(BS)) > 0); kb = sorted({k for s in BS for k in s if k.startswith('brow')}); VK = np.array([[s.get(k, 0.) for k in kb] for s in BS]); V_, keep_ = VK, V_; pk_ = path(QB * 1.6); V_ = keep_; gain = (QB[:, 0] - QB[np.arange(T), pk_]) / np.maximum(QB[:, 0], 1e-6); w_ = gaussian_filter1d(np.clip((gain - .02) / .05, 0, 1), 1.5); Y = gaussian_filter1d(VK[pk_], 1., axis=0, mode='nearest')
     if gain.max() > .05:
         for k, n_ in enumerate(kb):
             y = Y[:, k] * w_ + nb.get(n_, np.zeros(T)) * (1 - w_); K.pop(n_, None)
