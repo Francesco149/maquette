@@ -208,11 +208,11 @@ class Rig:
         return d
 
     def arm_round(s, sx):
-        """The arm as the cloth feels it: three radii (shoulder, elbow, wrist) with straight walls between them, as marked and never less than her skin: a full arm in a cloth that knows only a slim one comes through it."""
+        """The arm as the cloth feels it: three radii (shoulder, elbow, wrist) with straight walls between them, as marked and never less than her skin and 3 thousandths of air: a full arm in a cloth that knows only a slim one comes through it."""
         sh, el, wr = s.R['shoulder' + sx] * 1.08, s.R['elbow' + sx] * .96, s.R['wrist' + sx] * 1.4; X = s.V('body'); sd = side(sx); r = {}
         for b, T in (('UpperArm', (.4, .55, .7, .85, 1.)), ('LowerArm', (.12, .3, .45))):
             p, q = (np.array(v) for v in s.bones[sd + b][:2]); t = (X - p) @ (q - p) / ((q - p) @ (q - p)); d = np.linalg.norm(X - p - t[:, None] * (q - p), axis=1)
-            for u in T: m = (np.abs(t - u) < .09) & (d < 2.2 * s.R['elbow' + sx]); r[b, u] = float(np.percentile(d[m], 80)) if m.sum() > 5 else 0.
+            for u in T: m = (np.abs(t - u) < .09) & (d < 2.2 * s.R['elbow' + sx]); r[b, u] = float(np.percentile(d[m], 80)) + .003 if m.sum() > 5 else 0.
         el = max(el, r['UpperArm', 1.], *((v - u * wr) / (1 - u) for (b, u), v in r.items() if b == 'LowerArm')); sh = max(sh, *(min((v - u * el) / (1 - u), sh * 1.3) for (b, u), v in r.items() if b == 'UpperArm' and u < .8)); return [sh, el, wr]
 
     def sew(s, n, top):
@@ -812,7 +812,7 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
             cuff = np.percentile((V - a0) @ ax, 97); neck = np.percentile((V - a0) @ ax, 3)
             for b in (sd + 'UpperArm', sd + 'LowerArm'):
                 m = np.array([names[d] == b for d in dom]); p, q = np.array(s.bones[b][0]), np.array(s.bones[b][1]); d = q - p; t = np.clip((X[m] - p) @ d / (d @ d), 0, 1); C = p + t[:, None] * d; u = (X[m] - a0) @ ax; mine = np.linalg.norm(X[m] - C, axis=1) < s.R['elbow' + sl['side']] * 1.5 if n not in getattr(s, 'sheets', {}) else np.ones(m.sum(), bool)      # her ribs are nearer to a long arm than to the spine: drawn toward it they would come out at the side
-                g = np.clip((cuff - .045 - u) / fade, 0, 1) * np.clip((u - max(neck, 0) - .01) / .025, 0, 1) * mine; g = g * g * (3 - 2 * g); sm_ = lambda x: np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1)); k_ = keep - .04 if not getattr(s, 'sheets', None) else .97 - .05 * sm_((t - .55) / .4) if b.endswith('UpperArm') else .92 + .08 * sm_(t / .5); Y[m] = C + (X[m] - C) * (1 - (1 - k_) * g)[:, None]      # a simulated sleeve slides back when the arm goes up: from the middle of the forearm on she is as she was modelled; a little slimmer round the elbow, where bones cannot fold cloth as sharply as it bends, and no more: it bares the upper arm too, and at two thirds the elbow was thinner than the wrist
+                g = np.clip((cuff - .045 - u) / fade, 0, 1) * np.clip((u - max(neck, 0) - .01) / .025, 0, 1) * mine; g = g * g * (3 - 2 * g); sm_ = lambda x: np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1)); k_ = keep - .04 if not getattr(s, 'sheets', None) else .90 + .07 * sm_((t - .2) / .3) - .05 * sm_((t - .55) / .4) if b.endswith('UpperArm') else .92 + .08 * sm_(t / .5); Y[m] = C + (X[m] - C) * (1 - (1 - k_) * g)[:, None]      # a simulated sleeve slides back when the arm goes up: from the middle of the forearm on she is as she was modelled; a little slimmer round the elbow, where bones cannot fold cloth as sharply as it bends, and no more: it bares the upper arm too, and at two thirds the elbow was thinner than the wrist
         shown = np.ones(len(X))                                            # a slit or a wrap shows the leg above the hem: there, and close to it, she keeps her shape
         if getattr(s, 'skirt', None):
             T = [BVHTree.FromPolygons([tuple(v) for v in s.V(n)], [tuple(p.vertices) for p in s.ob[n].data.polygons]) for n in s.skirt]; c0 = s.bones['hips'][0]; leg = np.array(['Leg' in names[d] for d in dom]) & (X[:, 2] > hem) & (X[:, 2] < s.J['hip.L'].z); bare = []

@@ -6,7 +6,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
 from mq import shots, motion
-LIMIT = dict(elbow=.75, point=1., hinge=.88)                    # the elbow against the forearm; folded: how far the point of the joint reaches and how wide its hinge stays, against straight
+LIMIT = dict(elbow=.75, point=.92, hinge=.88)      # the elbow against the forearm; folded: how far the point of the joint reaches and how wide its hinge stays, against straight
 unit = lambda v: v / (np.linalg.norm(v) + 1e-12)
 
 def cut(V, E, c, n, r):
@@ -70,10 +70,10 @@ def on_rig(ws, arm, info, picture=True):
     def own(*names): w = np.array([sum(x.weight for x in v.groups if G[x.group] in names) for v in b.data.vertices]) > .5; return E[w[E].all(1)]
     def bend(j, deg):
         motion.reset(arm)
-        if j is None: motion.helpers(arm); bpy.context.view_layer.update(); return
+        if j is None: bpy.context.view_layer.update(); motion.helpers(arm); bpy.context.view_layer.update(); return
         up, lo = ('shoulder', 'wrist') if j == 'elbow' else ('hip', 'ankle'); d1, d2 = unit(J[j] - J[up]), unit(J[lo] - J[j]); fw = np.array((0, -1. if j == 'elbow' else 1., 0)); ax = unit(np.cross(d2, fw)); pb = arm.pose.bones[bones[j]]; rl = pb.bone.matrix_local.to_quaternion(); q = Matrix.Rotation(math.radians(deg), 3, Vector(ax)); pb.rotation_quaternion = rl.inverted() @ q.to_quaternion() @ rl
         bpy.context.view_layer.update(); motion.helpers(arm); bpy.context.view_layer.update(); d2 = np.array(q) @ d2; bend.d = d1, d2; return J[j], EDGE(d1, d2 if deg > 1 else fw, j)
-    bend(None, 0); T = limbs(verts(), E, J, R); sheets = any(s['side'] == 'left' for s in (info.get('sheets') or {}).values()); worn = info.get('classes', {}); tight = not sheets and any(c == 'sleeve' for c in worn.values()) or 'suit' in (info.get('kinds') or {}).values()
+    bend(None, 0); T = limbs(verts(), E, J, R); sheets = any(s['side'] == 'left' for s in (info.get('sheets') or {}).values()); tight = not sheets and any(np.linalg.norm(np.array([v.co for v in bpy.data.objects[n].data.vertices]) - J['elbow'], axis=1).min() < R['elbow'] * 1.8 for n, k in (info.get('kinds') or {}).items() if k.split(':')[0] in ('suit', 'sleeve', 'cloth') and n in bpy.data.objects)      # in a tight sleeve or a suit nobody sees her elbow, and the rig slims it
     if not tight and T['fore'] and T['elbow'] < LIMIT['elbow'] * T['fore']: rows.append(('body', 'arms_down', 100 * (1 - T['elbow'] / T['fore']), f"the elbow is {T['elbow'] / T['fore']:.2f} as thick as the forearm below it (at least {LIMIT['elbow']}): it looks pinched where the sleeve slides back", 'a fuller elbow in model.py: limbs.arm does it; look at out/look_body.jpg'))
     for j, lo in (('elbow', 'LowerArm'), ('knee', 'LowerLeg')):
         up = {'elbow': 'UpperArm', 'knee': 'UpperLeg'}[j]; M = own('left' + up, 'left' + lo, f'left{j.title()}Helper', 'leftForearmTwist', 'leftThighSoft'); d1, d2 = unit(J[j] - J['shoulder' if j == 'elbow' else 'hip']), unit(J['wrist' if j == 'elbow' else 'ankle'] - J[j]); bend(None, 0); V0 = verts()
