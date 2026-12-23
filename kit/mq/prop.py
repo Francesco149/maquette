@@ -74,6 +74,53 @@ def lay(H, info, V, F):
     th = min((down(cost, s, [16, 12, 14, 12, 12], (-25, -45, -60, -12, -8), (110, 60, 60, 65, 80)) for s in ((40, 10, 0, 20, 20), (70, 0, 20, 30, 30), (30, 25, -20, 10, 30), (85, 10, 0, 10, 45), (10, 0, 0, 5, 5))), key=cost)
     tips = {f: min(min(gap(Q[f], H.r[f], k)) for k in (1, 2)) for f in FI} | {'Thumb': min(gap(H.thumb(th), rt, 2))}; return M, [round(float(v), 2) for f in FI for v in full(S[f])] + [round(float(v), 2) for v in th], {f: round(1000 * g, 1) for f, g in tips.items()}
 
+def snug(H, K, M, V, F, shape, how):
+    """The hand closed on the thing as it IS. hands.solve() knows a box and a disc; a thick cork handle or the heel of a slipper is neither, and fingers that found no blade stood in the air. Every finger lies on it with its last two bones, none goes in; the forefinger along a blade only if there is one under it;
+    at the back of a penhold the fingers are curled. The thing may slip a tenth of a hand toward where it is held best, it does not turn. Returns (its frame, the 29 angles, how far each finger is from it in hand lengths)."""
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    from mq.hands import FI, SEED, TH, down
+    T = BVHTree.FromPolygons(V.tolist(), F); R, U = M[:3, :3], H.L + sum(np.linalg.norm(q - p) for p, q in zip(H.j['Middle'], H.j['Middle'][1:])); D = ('Thumb',) + FI; big = float(np.ptp(V, 0).max())
+    def sd(P, o):
+        out = []
+        for q in (P - M[:3, 3] - o) @ R: c, n, _, d = T.find_nearest(Vector(q)); out.append(d if (Vector(q) - c).dot(n) > 0 else -d)
+        return np.array(out) / U
+    x0 = np.array(shape, float); bends = lambda x, i: [x[6 * i], x[6 * i + 3], x[6 * i + 4] - x[6 * i + 3], x[6 * i + 5] - x[6 * i + 4]]
+    def lay_(x, i, y):
+        x = np.array(x)
+        if i < 0: x[24:29] = y
+        else: x[6 * i:6 * i + 3] = y[0]; x[6 * i + 3:6 * i + 6] = np.cumsum(y[1:])
+        return x
+    at = {f: [np.concatenate([K.at[f][1], K.at[f][2]]), K.at[f][1], K.at[f][2]] for f in D}
+    def off(x, o): X = K.pose(x); return {f: [float(sd(X[at[f][k]], o).min()) for k in (1, 2)] for f in D}
+    def cost(x, o, f, y0, i):
+        X = K.pose(x); a = sd(X[at[f][1]], o); b = sd(X[at[f][2]], o); c = 900 * max(0., b.min() - .004) ** 2 + 500 * max(0., a.min() - .01) ** 2 + 1200 * float((np.minimum(np.r_[a, b] + .012, 0) ** 2).sum()) / 3
+        y = x[24:29] if i < 0 else np.array(bends(x, i)); c += 1.2e-5 * float(((y - y0) ** 2).sum())
+        for g in D:                                                        # beside its neighbours, not through them
+            if g != f:
+                for p in (1, 2):
+                    for q in (1, 2): e = float(np.linalg.norm((K.J[f][p] + K.J[f][p + 1] - K.J[g][q] - K.J[g][q + 1]) / 2)) / (H.r[f] + H.r[g]) - .85; c += 2. * min(0., e) ** 2
+        return c
+    def closed(o):
+        x = x0.copy(); tot = 0.
+        for i, f in [(1, 'Middle'), (2, 'Ring'), (3, 'Little'), (0, 'Index'), (-1, 'Thumb')]:
+            now = off(x, o)[f]; y = np.array(x[24:29]) if i < 0 else np.array(bends(x, i)); lo, hi = ((-40, -45, -40, -14, -10), (100, 60, 80, 70, 85)) if i < 0 else ((-22, -12, -5, -5), (24, 100, 112, 78)); S = [y]
+            if i < 0: S += [np.array(s, float) for s in ((40, 10, 0, 20, 20), (70, 0, 20, 30, 30), (20, 20, 40, 15, 20))]
+            elif how == 'pen' and i > 0: S = [np.array((y[0], 58., 74., 40.)), np.array((y[0], 80., 60., 30.)), np.array((y[0], 35., 85., 50.))]
+            elif max(now) > .035: S += [np.array((x[6] if i == 0 else y[0], *s), float) for s in ((25, 55, 35), (55, 70, 40), (75, 85, 45), (10, 80, 60))]
+            best = min((down(lambda q: cost(lay_(x, i, q), o, f, s, i), s, [8.] * len(s), lo, hi, 25) for s in S), key=lambda q: cost(lay_(x, i, q), o, f, S[0], i)); x = lay_(x, i, best); tot += cost(x, o, f, best, i)
+        return tot, x
+    ax = np.stack([H.m, H.a, H.pal]); o = np.zeros(3); best = closed(o); step = .06
+    for _ in range(2):                                                     # and the thing itself a little this way or that
+        for d in [s * a for a in ax for s in (1, -1)]:
+            q = o + d * step * U
+            if np.linalg.norm(q) > .13 * U or best[0] < .02: continue
+            if float(sd(H.w + np.outer(np.linspace(.3, .9, 5), H.m * H.L) + H.pal * H.floor * .6, q).min()) < 0: continue      # not into the palm
+            c = closed(q)
+            if c[0] < best[0] * .9: best, o = c, q
+        step *= .5
+    M = M.copy(); g = {f: max(v) for f, v in off(best[1], o).items()}; M[:3, 3] += o; return M, [round(float(v), 2) for v in best[1]], {f: round(v, 3) for f, v in g.items()}
+
 def sizes(HI):
     """How big her own racket is, as hands.solve() wants it: handle (half width, half thickness, length) and blade (radius, half thickness), read off the parts in their own frame. One size a grip: the first thing held that way."""
     import bpy
@@ -89,13 +136,13 @@ def rig(arm, HI, hand_mesh, shapes, holds=None):
     """The held things of build.json (HI) onto her rig: a bone prop_NAME under the hand, the parts laid into it, the hand's shape hold_NAME. Returns what clip, film and check need to know of them. holds: grips hands.py has solved itself, {name: at, along, face} at her left hand."""
     import bpy
     from mathutils import Matrix
-    from mq.hands import Hand
+    from mq.hands import Hand, Skin
     out = {}
     for name, I in HI.items():
         obs = [bpy.data.objects[n] for n in I['parts']]; W = [A([v.co for v in o.data.vertices], float) for o in obs]; g = 1 if I['hand'] == 'L' else -1; s = A([g, 1, 1]); V = np.vstack(W) * s; F = []; k = 0
         for o, w in zip(obs, W): F += [[i + k for i in (p.vertices if g > 0 else reversed(p.vertices))] for p in o.data.polygons]; k += len(w)
         H = Hand(arm.data.bones, hand_mesh); q = (holds or {}).get(SAME.get(I.get('how')))
-        if q: z, f = A(q['along'], float), A(q['face'], float); M = np.eye(4); M[:3, :3] = np.stack([np.cross(-f, z), -f, z], 1); M[:3, 3] = q['at']; shape, gaps = list(shapes[SAME[I['how']]]), {}
+        if q: z, f = A(q['along'], float), A(q['face'], float); M = np.eye(4); M[:3, :3] = np.stack([np.cross(-f, z), -f, z], 1); M[:3, 3] = q['at']; (M, shape, gaps) = snug(H, Skin(H, hand_mesh), M, V, F, shapes[SAME[I['how']]], I['how'])
         elif I.get('how') == 'palm': M = np.eye(4); M[:3, :3] = np.stack([H.a, -H.pal, H.m], 1); M[:3, 3] = H.w + H.m * H.L * I['grip'][2] + H.pal * (H.floor - V[:, 1].min()); shape, gaps = list(shapes['soft']), {}
         else: M, shape, gaps = lay(H, I, V, F)
         S = np.diag([-1., 1, 1, 1]); M = M if g > 0 else S @ M @ S; shapes['hold_' + name] = shape; b = 'prop_' + name; pa = {'L': 'left', 'R': 'right'}[I['hand']] + 'Hand'
@@ -106,7 +153,7 @@ def rig(arm, HI, hand_mesh, shapes, holds=None):
             Q = [bpy.data.objects[n].data for n in I['plate']]; mm = []
             for q in Q: X = A([v.co for v in q.vertices], float); n_ = M[:3, 1]; fl = [list(p.vertices) for p in q.polygons if abs(A(p.normal) @ n_) > .8]; mm.append(moments(X, fl))
             J.update(mid=((mm[0][0] + mm[1][0]) / 2).round(5).tolist(), half=round(float(np.linalg.norm(mm[0][0] - mm[1][0]) / 2), 5), cov=((mm[0][1] + mm[1][1]) / 2).tolist(), area=round(float(mm[0][2]), 6), n=(-M[:3, 1]).round(5).tolist())      # at rest, in the room: middle, spread and the way its first plate looks
-        out[name] = J; print(f'HELD {name}: in her {I["hand"]} hand, ' + ('each finger from it (thousandths of her height): ' + ', '.join(f'{f} {x:g}' for f, x in gaps.items()) if gaps else f'the shape {SAME.get(I.get("how"), "soft")}'))
+        out[name] = J; print(f'HELD {name}: in her {I["hand"]} hand, ' + ('each finger from it (shares of her hand; over .05: it stands off): ' + ', '.join(f'{f} {x:g}' for f, x in gaps.items()) if gaps else f'the shape {SAME.get(I.get("how"), "soft")}'))
     return out
 
 # ------------------------------------------------------------ in a clip (clip.py)
@@ -170,22 +217,24 @@ def cuts(K):
         if best[0]: out[n] = best
     return out
 def grasp(K):
-    """The fingers on it: how many lie on it (within 4 thousandths of her height), and whether one has sunk in (7)."""
+    """The fingers on it. A finger lies on it when its last two bones both do, within a twentieth of her hand (the tip alone, or a knuckle passing by, is no grip). Fewer than three, or one sunk in: a fault. One or two that stand off are said (~), with the finger's name."""
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
-    out = {}
+    N = ('thumb', 'forefinger', 'middle finger', 'ring finger', 'little finger'); out = {}
     for n, I in shown(K).items():
         if I.get('how') == 'palm': continue                                 # it lies on the palm
         o = next((o for o in K.meshes if o.name == 'hand.' + I['hand']), None)
         if o is None: continue
-        if o.name not in OWN: gi = {g.index: g.name for g in o.vertex_groups}; OWN[o.name] = A([next((i for i, f in enumerate(('Thumb', 'Index', 'Middle', 'Ring', 'Little')) if f in gi[max(v.groups, key=lambda x: x.weight).group]), -1) if v.groups else -1 for v in o.data.vertices])
-        V, F, k = [], [], 0
+        if o.name not in OWN: gi = {g.index: g.name for g in o.vertex_groups}; own = lambda b: next((2 * i + b.endswith('Distal') for i, f in enumerate(('Thumb', 'Index', 'Middle', 'Ring', 'Little')) if f in b and b.endswith(('Distal', 'Proximal' if i == 0 else 'Intermediate'))), -1); OWN[o.name] = A([own(gi[max(v.groups, key=lambda x: x.weight).group]) if v.groups else -1 for v in o.data.vertices])
+        V, F, k = [], [], 0; sd = 'left' if I['hand'] == 'L' else 'right'; hand = sum(K.arm.data.bones[sd + b].length for b in ('Hand', 'MiddleProximal', 'MiddleIntermediate', 'MiddleDistal'))
         for q in I['parts']: v, _, f = K.posed(K.bpy.data.objects[q]); V.append(v); F += [tuple(i + k for i in x) for x in f]; k += len(v)
-        T = BVHTree.FromPolygons(np.vstack(V).tolist(), F); H = K.posed(o)[0]; d = np.full(5, 9.)
+        T = BVHTree.FromPolygons(np.vstack(V).tolist(), F); H = K.posed(o)[0]; d = np.full(10, 9.)
         for i, w in enumerate(OWN[o.name]):
-            if w >= 0 and (h := T.find_nearest(Vector(H[i]), .03))[0] is not None: q = Vector(H[i]) - h[0]; d[w] = min(d[w], q.length * (1 if q.dot(h[1]) > 0 else -1))
-        if (d < .004).sum() < 3: out[n] = 'fewer than three fingers lie on it'
-        elif d.min() < -.007: out[n] = f"the {('thumb', 'index', 'middle', 'ring', 'little')[int(d.argmin())]} finger sinks into it"
+            if w >= 0 and (h := T.find_nearest(Vector(H[i]), .05))[0] is not None: q = Vector(H[i]) - h[0]; d[w] = min(d[w], q.length * (1 if q.dot(h[1]) > 0 else -1))
+        far = d.reshape(5, 2).max(1) / hand; off = [N[i] for i in np.flatnonzero(far > .05)]
+        if len(off) > 2: out[n] = f'only {5 - len(off)} fingers lie on it ({", ".join(off)} stand off)'
+        elif d.min() < min(-.007, -.07 * hand): out[n] = f'the {N[int(d.argmin()) // 2]} sinks into it'
+        elif off: out[n] = f'~{5 - len(off)} fingers lie on it, not the {" and the ".join(off)}'
     return out
 OWN = {}
 

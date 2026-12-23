@@ -499,8 +499,8 @@ def motion_checks(name, J):
     hp, hd = sv('hips') + sv('spine') + sv('chest'), sv('head') + sv('neck')
     if len(hp) > 8 and hp.std() > 0 and hd.std() > 0:
         lags = range(0, 6); cc = [np.corrcoef(np.roll(hp, l), hd)[0, 1] for l in lags]; notes.append(f'head follows the body {int(np.argmax(cc))} frames late (overlap; 0 reads stiff, 2-4 is usual)')
-    still = [d['frame'] for i, d in enumerate(D[1:]) if sum(sp[b][i] for b in bones) < .4]
-    if len(still) > n * .25: notes.append(f'{len(still)} of {n} frames have almost no motion: a held pose still needs a little life (breath, a settle)')
+    S = sum(np.array(sp[b]) for b in bones if not any(k in b for k in ('Leg', 'Foot', 'Toes', 'Knee', 'Helper', 'Twist'))); S = np.convolve(np.pad(S, 2, mode='edge'), np.ones(5) / 5, 'valid'); on = np.flatnonzero(np.r_[True, S > 1.2, True]); gap = np.diff(on) - 1; i = int(gap.argmax())
+    if gap[i] >= 20: notes.append(f'she stands like a photograph in frames {on[i] + 1}-{on[i] + gap[i]} (trunk, head and arms turn by less than 1.2 degrees a frame, all together): end the clip before (end=), or give the hold a breath (moves.breathe(c))')
     rng = {b: max(sp[b]) for b in ('hips', 'chest', 'head') if b in sp}; notes.append('fastest turn a frame: ' + ', '.join(f'{b} {v:.1f} deg' for b, v in rng.items()))
     return faults, notes
 
@@ -664,7 +664,7 @@ def run():
                 if r > lim: per.setdefault(('stretch', part), []).append((f, r))   # a skirt on columns: 3.2
             for h_, (cut, at_, bad) in prop.cuts(sys.modules['__main__']).items() if not ONLY else []:
                 if cut > .018: per.setdefault(('held', h_, at_), []).append((f, cut)); pts += bad
-            for h_, m_ in prop.grasp(sys.modules['__main__']).items() if not ONLY else []: per.setdefault(('grasp', h_, m_), []).append(f)
+            for h_, m_ in prop.grasp(sys.modules['__main__']).items() if not ONLY else []: per.setdefault(('grasp' if m_[0] != '~' else 'loose', h_, m_), []).append(f)
             FL.look()
             if not ONLY: FL.snap()
             tips.append([[list(Vector(posed(bpy.data.objects[n_])[0][i_]) - P['upperChest'].head) for i_ in sh['watch']] + [list(P[sh['side'] + 'LowerArm'].tail - P['upperChest'].head)] for n_, sh in SL.items()])
@@ -684,6 +684,7 @@ def run():
         for (k, h_, x_), fr in [(k, v) for k, v in per.items() if len(k) == 3]:
             del per[(k, h_, x_)]
             if k == 'grasp': faults.append(('held', f'{name}: {h_}: {x_}, frames {fr[0]}-{fr[-1]} ({len(fr)} frames)', fr))
+            elif k == 'loose': notes.append(f'{h_}: {x_[1:]}, frames {fr[0]}-{fr[-1]} ({len(fr)} frames)')
             else: faults.append(('held', f'{name}: {h_} cuts through {x_}, frames {fr[0][0]}-{fr[-1][0]} ({len(fr)} frames), worst at {max(fr, key=lambda x: x[1])[0]}: {max(x[1] for x in fr) * 1000:.0f} mm of it', [x for x, _ in fr]))
         for part in [p_ for k, p_ in per if k == 'pierce']: a_, b_ = pierce_words(name, part, per.pop(('pierce', part))); faults += a_; notes += b_
         for (k, part), fr in per.items():
