@@ -56,14 +56,15 @@ def tris(f): return np.array([(q[0], q[i], q[i + 1]) for q in f for i in range(1
 def drop(pts, V, T, front=True, which=False):
     """y of the surface (verts V, triangles T) under each front-picture point (x, z); nan where there is none."""
     P = A(pts).reshape(-1, 2); a, b, c = V[T[:, 0]], V[T[:, 1]], V[T[:, 2]]; out = np.full(len(P), np.nan); tri = np.full(len(P), -1)      # which: the triangle too
-    lo = np.minimum(np.minimum(a, b), c); hi = np.maximum(np.maximum(a, b), c)
-    for k, (x, z) in enumerate(P):
-        m = np.where((lo[:, 0] <= x + 1e-9) & (hi[:, 0] >= x - 1e-9) & (lo[:, 2] <= z + 1e-9) & (hi[:, 2] >= z - 1e-9))[0]
+    lo = np.minimum(np.minimum(a, b), c); hi = np.maximum(np.maximum(a, b), c); far = np.inf if front else -np.inf
+    under = lambda k, q: k[(lo[k, 0] <= np.fmax.reduce(q[:, 0]) + 2e-9) & (hi[k, 0] >= np.fmin.reduce(q[:, 0]) - 2e-9) & (lo[k, 2] <= np.fmax.reduce(q[:, 1]) + 2e-9) & (hi[k, 2] >= np.fmin.reduce(q[:, 1]) - 2e-9)]; near = under(np.arange(len(T)), P) if len(P) else []
+    for k in range(0, len(P), 16):                                     # neighbours on a line lie over the same few triangles
+        q = P[k:k + 16]; m = under(near, q)
         if not len(m): continue
-        p, d0, d1 = a[m], b[m] - a[m], c[m] - a[m]; D = d0[:, 0] * d1[:, 2] - d0[:, 2] * d1[:, 0]; ok = np.abs(D) > 1e-14; D = np.where(ok, D, 1)
+        x, z = q[:, :1], q[:, 1:]; p, d0, d1 = a[m], b[m] - a[m], c[m] - a[m]; D = d0[:, 0] * d1[:, 2] - d0[:, 2] * d1[:, 0]; ok = np.abs(D) > 1e-14; D = np.where(ok, D, 1)
         w1 = ((x - p[:, 0]) * d1[:, 2] - (z - p[:, 2]) * d1[:, 0]) / D; w2 = (d0[:, 0] * (z - p[:, 2]) - d0[:, 2] * (x - p[:, 0])) / D
-        i = ok & (w1 >= -1e-7) & (w2 >= -1e-7) & (w1 + w2 <= 1 + 1e-7)
-        if i.any(): y = (p[:, 1] + w1 * d0[:, 1] + w2 * d1[:, 1])[i]; j = y.argmin() if front else y.argmax(); out[k] = y[j]; tri[k] = m[i][j]
+        i = ok & (w1 >= -1e-7) & (w2 >= -1e-7) & (w1 + w2 <= 1 + 1e-7) & (lo[m, 0] <= x + 1e-9) & (hi[m, 0] >= x - 1e-9) & (lo[m, 2] <= z + 1e-9) & (hi[m, 2] >= z - 1e-9)
+        y = np.where(i, p[:, 1] + w1 * d0[:, 1] + w2 * d1[:, 1], far); j = y.argmin(1) if front else y.argmax(1); h = np.flatnonzero(i.any(1)); out[k + h] = y[h, j[h]]; tri[k + h] = m[j[h]]
     return (out, tri) if which else out
 
 def front(pts, V, T, h):
@@ -583,10 +584,7 @@ class Expr:
                 yy, xx = np.indices(a.shape); e = np.minimum.reduce([xx, yy, a.shape[1] - 1 - xx, a.shape[0] - 1 - yy])
                 a = a * np.clip(e / (.6 * s.edge[d.mat] * px * 2), 0, 1)   # the border is plain skin: fade it, so where the face curves away from the decal its edge never shows past the cheek
                 col = (col * a[..., None]).reshape(H, 2, W, 2, 3).sum((1, 3)); a = a.reshape(H, 2, W, 2).sum((1, 3)); col = col / np.maximum(a, 1e-9)[..., None]; a = a / 4
-                done = a > .02
-                for _ in range(8):                                     # bleed colour into the clear pixels: no dark fringe when filtered
-                    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                        sh = np.roll(done, (dy, dx), (0, 1)) & ~done; col[sh] = np.roll(col, (dy, dx), (0, 1))[sh]; done |= sh
+                paint.bleed(col, a > .02, 8)                           # colour into the clear pixels: no dark fringe when filtered
                 r, c_ = divmod(i, GRID[0]); img[r * H:(r + 1) * H, c_ * W:(c_ + 1) * W] = np.dstack([col, a])[::-1]
             out[d.mat] = img
         return out
@@ -599,22 +597,10 @@ def _raster(parts, box, W, H, tex, ss_=1):
     x0, z0, x1, z1 = box; W, H = W * ss_, H * ss_; dep = np.full((H, W), np.inf); col = np.zeros((H, W, 3)); who = np.full((H, W), -1); fid = np.full((H, W), -1)
     sx, sz = W / (x1 - x0), H / (z1 - z0)
     for pi, (p, V) in enumerate(parts):
-        I = tex[p.mat]; S = I.shape[0]
-        for fi, (q, c) in enumerate(zip(p.f, p.corner)):
-            for a, b, e in [(0, i, i + 1) for i in range(1, len(q) - 1)]:
-                P = V[[q[a], q[b], q[e]]]; t = np.c_[(P[:, 0] - x0) * sx, (P[:, 2] - z0) * sz]
-                lo = np.floor(t.min(0)).astype(int).clip(0); hi = np.ceil(t.max(0)).astype(int) + 1; hi = np.minimum(hi, [W, H])
-                if (hi <= lo).any(): continue
-                gx, gy = np.meshgrid(np.arange(lo[0], hi[0]) + .5, np.arange(lo[1], hi[1]) + .5); d0, d1 = t[1] - t[0], t[2] - t[0]; D = d0[0] * d1[1] - d0[1] * d1[0]
-                if abs(D) < 1e-12: continue
-                w1 = ((gx - t[0, 0]) * d1[1] - (gy - t[0, 1]) * d1[0]) / D; w2 = (d0[0] * (gy - t[0, 1]) - d0[1] * (gx - t[0, 0])) / D; w0 = 1 - w1 - w2
-                m = (w0 >= -1e-6) & (w1 >= -1e-6) & (w2 >= -1e-6)
-                if not m.any(): continue
-                y = w0 * P[0, 1] + w1 * P[1, 1] + w2 * P[2, 1]; Y, X = gy[m].astype(int), gx[m].astype(int); z = y[m]; k = z < dep[Y, X]
-                if not k.any(): continue
-                Y, X = Y[k], X[k]; uv = (w0[m][k, None] * c[a] + w1[m][k, None] * c[b] + w2[m][k, None] * c[e])
-                r_ = np.clip(((1 - uv[:, 1]) * S).astype(int), 0, S - 1); c2 = np.clip((uv[:, 0] * S).astype(int), 0, S - 1)
-                dep[Y, X] = z[k]; col[Y, X] = I[r_, c2, :3]; who[Y, X] = pi; fid[Y, X] = fi
+        I = tex[p.mat]; S = I.shape[0]; T, c, f = paint.fan(p); t = np.stack([(V[T, 0] - x0) * sx, (V[T, 2] - z0) * sz], -1); lo = np.floor(t.min(1)).astype(int).clip(0); wh = np.minimum(np.ceil(t.max(1)).astype(int) + 1, [W, H]) - lo
+        for r, X, Y, w, _ in paint.scan(t, lo, wh, 1e-12, np.nextafter(-1e-6, -1)):
+            y = w[:, 0] * V[T[r, 0], 1] + w[:, 1] * V[T[r, 1], 1] + w[:, 2] * V[T[r, 2], 1]; at = Y * W + X; k = np.lexsort((y, at)); k = k[np.r_[True, at[k][1:] != at[k][:-1]]] if len(k) else k; k = k[y[k] < dep[Y[k], X[k]]]; r, X, Y = r[k], X[k], Y[k]      # of all that lie on one pixel the front-most, the first of equals
+            uv = w[k, :1] * c[r, 0] + w[k, 1:2] * c[r, 1] + w[k, 2:] * c[r, 2]; dep[Y, X] = y[k]; col[Y, X] = I[np.clip(((1 - uv[:, 1]) * S).astype(int), 0, S - 1), np.clip((uv[:, 0] * S).astype(int), 0, S - 1), :3]; who[Y, X] = pi; fid[Y, X] = f[r]
     return col, dep, who, fid
 
 def finish():
