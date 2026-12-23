@@ -298,7 +298,7 @@ def pose(C, c, t, v, pad, ask, info):
             to()
             if ask and w > .3:                                             # fingers held as the clip holds them may meet a rounder chin: the skin of the hand says how far off it stays
                 for _ in range(3):
-                    deep = max(((C.hull_pen(arm.matrix_world @ P[b].matrix @ x), b) for b, x in C.hand_skin(sd)), key=lambda r: r[0][0], default=((-1, None), ''))[0]
+                    deep = max(((C.hull_pen(arm.matrix_world @ P[b].matrix @ x, pressed=True), b) for b, x in C.hand_skin(sd)), key=lambda r: r[0][0], default=((-1, None), ''))[0]
                     if deep[1] is None or deep[0] <= .003: break
                     push += deep[1] * (deep[0] - .002); to()
                 to('elbow'); left = C.STUCK.get(sd, 0.)

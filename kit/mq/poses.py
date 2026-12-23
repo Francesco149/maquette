@@ -32,6 +32,7 @@ POSES = {
                    'rightUpperArm': [('y', -20), ('z', 70)], 'rightLowerArm': [('x', -25)], 'leftUpperArm': [('y', -10), ('z', 45)], 'head': [('x', -20)]}, (0, 0, -.1)),
     'across':    (mirror({'leftUpperArm': [('y', 50), ('z', -80)], 'leftLowerArm': [('x', -45), ('z', -75)], 'spine': [('x', 5)]}), (0, 0, 0)),
 }
+PITS = ('arms_up', 'across', 'overhead')
 VIEWS = {'front': [0, 0], 'q': [40, 10], 'side': [90, 0]}
 
 def edges(o):
@@ -83,6 +84,8 @@ for n in want:
     P, root = POSES[n]; motion.pose(arm, P, root); Z and Z.get('stiff') or sleeve.settle(arm, RIGI, bpy.data.objects); bpy.context.view_layer.update(); rep[n] = strain()
     if CK: CK.look(n, rep[n])
     if not STATS: shots.run(None, f'{OUT}/{"zoom" if Z else "pose"}_{n}', dict(mode=Z.get('mode', 'tex') if Z else 'tex', res=Z.get('res', 700) if Z else 520, views=VIEWS, focus=Z and Z.get('focus')))
+    if n in PITS and not STATS and not Z:                                 # both armholes close to, from in front and from the side: seam, lining and skin tear here first
+        shots.ink(); q = {f'{OUT}/pit_{n}_{s}{v}.png': ([a * g, 8], [*(arm.matrix_world @ arm.pose.bones[sd + 'UpperArm'].head.lerp(arm.pose.bones[sd + 'UpperArm'].tail, .25)), 2.7 * abs(arm.data.bones['leftUpperArm'].head_local.x)]) for sd, s, g in (('left', 'L', 1), ('right', 'R', -1)) if sd + 'UpperArm' in arm.pose.bones for v, a in (('front', 20), ('side', 75))}; shots.many(q, 460); shots.ink(False)
 JOINTS = {'elbow 130': ({'leftLowerArm': [('x', -130)]}, 'leftLowerArm'), 'knee 110': ({'leftUpperLeg': [('x', -70)], 'leftLowerLeg': [('x', 110)]}, 'leftLowerLeg'),
           'arm raised': ({'leftUpperArm': [('y', -95)]}, 'leftUpperArm'), 'wrist twist 90': ({'leftHand': [('ly', 90)]}, 'leftHand')}
 def joint_volume():

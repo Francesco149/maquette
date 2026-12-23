@@ -11,7 +11,7 @@ place a point but never throw it."""
 import math, os, pickle
 import numpy as np
 from mq import deps                                                    # SciPy, where Blender has none
-from mq import steady
+from mq import soft, steady
 
 K_BONES = 24; THICK = .0015; LEAN = .012; DEEP = .36; CROOK = .5; PIT = .05; FINE = .017                                # bones a sleeve; cloth to lining; the share of a sleeve by the shoulder whose lining is painted like the cloth; the longest edge (body heights) that still folds well
 def sm(x): x = np.clip(x, 0, 1); return x * x * (3 - 2 * x)
@@ -345,13 +345,12 @@ class Sleeves:
         for nm, c in cls.items():
             if c == 'skin' and nm in objs: o = objs[nm]; gi = {g.index: g.name for g in o.vertex_groups}; skin.append((np.array([v.co for v in o.data.vertices]), [gi[max(v.groups, key=lambda x: x.weight).group] if v.groups else '' for v in o.data.vertices]))
         for L in s.sl: L['hand'] = Hand(s.bi, bt, skin, L['sd'], L['caps'][:2])
-        s.tr = []                                                      # the trunk: points spread over the robe, the sash and the skirt, skinned once a frame
+        s.tr = []                                                      # the trunk: points spread over her skin, the robe, the sash and the skirt, skinned once a frame
         for nm, c in cls.items():
             o = objs.get(nm)
-            if o is None or c not in ('cloth', 'band', 'skirt') or o.get('face_mode') == 'swap': continue
+            if o is None or c not in ('cloth', 'band', 'skirt') and nm != 'body' or o.get('face_mode') == 'swap': continue
             V = np.array([v.co for v in o.data.vertices]); I, W = skin_table(o, s.bi); Q = []
-            for p in o.data.polygons:
-                v = list(p.vertices)
+            for v in soft.trunk(o)[0] if nm == 'body' else [p.vertices for p in o.data.polygons]:      # her own skin too: a robe worn open leaves half of her to a sleeve
                 for a, b, d in [(v[0], v[i], v[i + 1]) for i in range(1, len(v) - 1)]:
                     k = max(1, int(np.ceil(max(np.linalg.norm(V[a] - V[b]), np.linalg.norm(V[b] - V[d]), np.linalg.norm(V[a] - V[d])) / .008)))
                     Q += [(a, b, d, 1 - (i + j) / k, i / k, j / k) for i in range(k + 1) for j in range(k + 1 - i)]

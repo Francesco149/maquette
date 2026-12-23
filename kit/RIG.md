@@ -8,7 +8,7 @@ You are the rigger. The model in `out/model.blend` is finished, code has given i
 ./mq.sh rig                     # bones, weights, eleven test poses. Reads RIG in clips.py. -> out/rig_report.md
 ```
 1. **Read `out/rig_report.md`**: the gates, what is wrong with its cure, and at the end what each part was taken for. Go through that list once against the pictures in `ref/`: a tail that is `cloth`, trousers that are a `skirt`, a nail that is not `on:hand.L` are wrong even where no gate says so.
-2. **Look at `out/look_rig.jpg`** (eleven poses, three views), large, and at `out/look_weights.jpg` (red: all of that bone, blue: nothing). Close to:
+2. **Look at `out/look_rig.jpg`** (eleven poses, three views), large, at `out/look_armpit.jpg` (both armholes close to, arms up, across, forward: skin, lining or a torn edge showing here shows in every clip) and at `out/look_weights.jpg` (red: all of that bone, blue: nothing). Close to:
    `./mq.sh poses arms_up,lunge '{"focus":[0,0,.5,.4],"views":{"front":[0,0],"back":[180,0],"side":[90,10]},"stiff":1}'` -> `out/look_rig_zoom.jpg` (focus: x, y, z, width; she is 1 high, her left is +x, front is -y; stiff: wide sleeves do not fall, seconds instead of minutes).
 3. **Mend the cause, all you saw at once**, and go again. First words, then weights, then the model. A line for each into `NOTES.md`: what was wrong, what you did.
 
@@ -30,7 +30,7 @@ RIG = dict(classes={'tail_ribbon': 'on:tail', 'poncho': 'cloth'}, smooth={'ponch
 | `span` | hose, shoulder strap in the air | both ends held where they touch, the middle gives |
 | `shoe` `head` `hair` | | stiff on the foot; stiff on the head; hangs from the head |
 
-`smooth`: rounds of blur over a part's weights (4 to 16) where it tears or creases. `paint`: (part, place, radius, bone, how much): pulls the weights in that ball to a bone; for a patch, never for a whole part: that is a wrong word. `soft=dict(bust=1., seat=.7, thigh=.6)`: what swings by itself.
+`smooth`: rounds of blur over a part's weights (4 to 16) where it tears or creases. `paint`: (part, place, radius, bone, how much): pulls the weights in that ball to a bone; for a patch, never for a whole part: that is a wrong word. `soft=dict(seat=.7, thigh=.6)`: what swings besides the bust (that by itself; `bust=0`: stiff).
 Bones: hips spine chest upperChest neck head, left/right + Shoulder UpperArm LowerArm Hand UpperLeg LowerLeg Foot Toes, IndexProximal...
 
 ## Which cure

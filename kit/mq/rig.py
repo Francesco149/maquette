@@ -570,7 +570,7 @@ class Rig:
         if not s.sheets: return
         S = SL.Sleeves(s.arm, dict(sheets=s.sheets, classes=s.cls, cloth=s.conf.get('cloth', {})), s.ob); Ms = TR = None
         for L in S.sl:
-            code = [open(os.path.join(os.path.dirname(os.path.abspath(__file__)), f)).read() for f in ('sleeve.py', 'steady.py')]; got, keep = s.known('rehearsal_' + L['part'], *code, s.V(L['part']), L['w'], *s.held_by(S), *[x for n, c in sorted(s.cls.items()) if c in ('cloth', 'band', 'skirt') and s.end_of(n) == n for x in (n, s.V(n))], s.conf.get('cloth', {}))      # how the robe beside it is weighted matters little here: the arms move, she stands
+            code = [open(os.path.join(os.path.dirname(os.path.abspath(__file__)), f)).read() for f in ('sleeve.py', 'steady.py', 'soft.py')]; got, keep = s.known('rehearsal_' + L['part'], *code, s.V(L['part']), L['w'], *s.held_by(S), *[x for n, c in sorted(s.cls.items()) if (c in ('cloth', 'band', 'skirt') or n == 'body') and s.end_of(n) == n for x in (n, s.V(n))], s.conf.get('cloth', {}))      # how the robe beside it is weighted matters little here: the arms move, she stands
             if got is not None: s.learnt(L, *got); continue
             if Ms is None: Ms = SL.rehearsal(S); TR = [S.trunk(M) for M in Ms]
             X = S.fall(L, Ms, TR, 30)[30::2]; D = s.sheet_D[L['part']]; w = L['w']
@@ -750,6 +750,24 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
             for i, k in zip(idx, e): me.vertices[i].co = me.vertices[i].co + me.vertices[i].normal * float(.003 * k)
             me.update()
 
+    def turned_in(s, r=.06, deep=.0025):
+        """Round an armhole the inside of a lined robe moves point for point with the outside over it and lies a little deeper: the front of the armpit is the sharpest fold there is, and in it a layer a millimetre behind comes out as a sliver of lining."""
+        from scipy.spatial import cKDTree
+        seams = [s.V(n)[s.sheets[n]['pins']] if n in s.sheets else s.V(n) for n, c in s.cls.items() if c == 'sleeve']; trunk = [n for n, c in s.cls.items() if s.kind[n] == 'cloth' and s.on_trunk(s.V(n))]
+        if not seams or not trunk: return
+        robe = cKDTree(np.vstack([s.V(n) for n in trunk])); seams = np.vstack([q[robe.query(q)[0] < .007] for q in seams])
+        if len(seams) < 4: return
+        for n in trunk:
+            me = s.ob[n].data; V = s.V(n); P_ = me.polygons; d = cKDTree(seams).query(V)[0]; k = s.skin['kd'].query(V)[1]; to = s.skin['V'][k] - V; N = np.array([v.normal for v in me.vertices]); inn = np.einsum('ij,ij->i', N, to) > .3 * np.linalg.norm(to, axis=1); out = [list(p.vertices) for p in P_ if not inn[list(p.vertices)].any()]
+            idx = np.flatnonzero(inn & (d < r))
+            if not len(idx) or not out: continue
+            O = BVHTree.FromPolygons([tuple(v) for v in V], out); names, W = s.weights[n]; W = W.copy(); W0 = W.copy()
+            for i in idx:
+                co, nr, fi, l = O.find_nearest(Vector(V[i]), .012)
+                if co is None or nr.dot(Vector(N[i])) > -.3 or l < 2e-4: continue      # nothing lies over it, or it is the turned edge itself
+                f = out[fi]; w = np.array([1 / (np.linalg.norm(V[j] - np.array(co)) + 1e-5) ** 2 for j in f]); e = float(np.clip((r - d[i]) / (.4 * r), 0, 1)); W[i] = W0[i] * (1 - e) + (w / w.sum()) @ W0[f] * e; me.vertices[i].co += Vector(N[i]) * deep * e
+            s.weights[n] = (names, W); me.update()
+
     def under(s, reach=.06):
         """Skin nobody sees copies the cloth right over it, so the two can never part: along the line from the bone through the skin, the
         first garment within `reach` (all of its weights where it lies close, fading to the skin's own). Not under a skirt (its columns
@@ -804,7 +822,7 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
     def slim(s, keep=.62, fade=.035):
         """Legs slim down where a skirt hides them, arms inside wide sleeves, as the shape key `fit` (on in the rig; a bare outfit turns it off): the valleys of the
         pleats sit deeper than its outside, and a full leg shows through them in every stride. Full size near the hem, where it is seen."""
-        if not getattr(s, 'skirt', None) and not getattr(s, 'sleeve', None) and 'suit' not in s.kind.values(): return
+        if not getattr(s, 'skirt', None) and not getattr(s, 'sleeve', None) and 'suit' not in s.kind.values() and not s.soft: return
         o = s.ob['body']; X = s.V('body'); Y = X.copy(); bl = [b for b in s.bones if not any(b.startswith(c) for c in s.chains) and not b.endswith(('Helper', 'Twist', 'Soft'))]; names = bl; dom = s.seg_dist(X, bl)[0].argmin(1)
         hem = max([v['hem'] for v in getattr(s, 'skirt', {}).values()] or [9.])
         for n, sl in getattr(s, 'sleeve', {}).items():                     # the arm inside its sleeve, full again toward the cuff
@@ -830,11 +848,12 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
         if in_.any():                                                      # inside a suit nobody sees her: she steps back toward her bones, or a low armpit drags her out through the waist; whole again where the suit ends
             from scipy.spatial import cKDTree
             A = cKDTree(X[~in_]).query(X)[0] if (~in_).any() else np.full(len(X), 1.); g = np.clip((A - .012) / fade, 0, 1) * in_; P_, Q_ = s.segs(bl); p, q = P_[dom], Q_[dom]; t = np.clip(((X - p) * (q - p)).sum(1) / ((q - p) ** 2).sum(1), 0, 1); C = p + t[:, None] * (q - p); Z = C + (X - C) * (1 - .32 * g)[:, None]; near = np.linalg.norm(Z - C, axis=1) < np.linalg.norm(Y - C, axis=1); Y[near] = Z[near]
-        tight = [n for n, c in s.cls.items() if c == 'sleeve' and n not in getattr(s, 'sheets', {})]; T = [BVHTree.FromPolygons([tuple(v) for v in s.V(n)], [tuple(p.vertices) for p in s.ob[n].data.polygons]) for n, c in s.cls.items() if s.kind[n] == 'cloth' and s.on_trunk(s.V(n))] if tight else []
-        if T:                                                              # round the seam of a tight sleeve two garments pull at one skin: under both, away from their edges, it steps back a little
-            T += [BVHTree.FromPolygons([tuple(v) for v in s.V(n)], [tuple(p.vertices) for p in s.ob[n].data.polygons]) for n in tight]; N = np.array([v.normal for v in o.data.vertices]); near = np.min([np.linalg.norm(X - np.array(s.J['shoulder' + sx]), axis=1) for sx in ('.L', '.R')], 0) < .8 * s.J['shoulder.L'].x; in_ = np.zeros(len(X))
-            for i in np.flatnonzero(near): in_[i] = any(t.ray_cast(Vector(X[i]) + Vector(N[i]) * 1e-4, Vector(N[i]), .03)[0] is not None for t in T)
-            E = np.array([e.vertices for e in o.data.edges]); n_ = np.bincount(E.ravel(), minlength=len(X)) + 1e-9; m_ = (np.bincount(E[:, 0], in_[E[:, 1]], len(X)) + np.bincount(E[:, 1], in_[E[:, 0]], len(X))) / n_; Y -= N * (.0045 * in_ * np.clip((m_ - .2) / .4, 0, 1))[:, None]
+        tight = [n for n, c in s.cls.items() if c == 'sleeve' and n not in getattr(s, 'sheets', {})]; T = [BVHTree.FromPolygons([tuple(v) for v in s.V(n)], [tuple(p.vertices) for p in s.ob[n].data.polygons]) for n, c in s.cls.items() if s.kind[n] == 'cloth' and s.on_trunk(s.V(n))] if tight or s.soft else []; bust = np.max([np.zeros(len(X))] + [soft.reach(X, d) for m, d in s.info.get('soft', {}).items() if soft.name(m) in s.soft and m.startswith('bust')], 0) > .1
+        if T:                                                              # round the seam of a tight sleeve two garments pull at one skin: under both, away from their edges, it steps back a little; and so does a breast that moves in its cloth
+            T += [BVHTree.FromPolygons([tuple(v) for v in s.V(n)], [tuple(p.vertices) for p in s.ob[n].data.polygons]) for n in tight]; N = np.array([v.normal for v in o.data.vertices]); near = np.min([np.linalg.norm(X - np.array(s.J['shoulder' + sx]), axis=1) for sx in ('.L', '.R')], 0) < .8 * s.J['shoulder.L'].x * bool(tight); in_ = np.zeros(len(X))
+            for i in np.flatnonzero(near | bust): in_[i] = any(t.ray_cast(Vector(X[i]) + Vector(N[i]) * 1e-4, Vector(N[i]), .03)[0] is not None for t in T)
+            E = np.array([e.vertices for e in o.data.edges]); n_ = np.bincount(E.ravel(), minlength=len(X)) + 1e-9; m_ = (np.bincount(E[:, 0], in_[E[:, 1]], len(X)) + np.bincount(E[:, 1], in_[E[:, 0]], len(X))) / n_; far = sort.KD(X[in_ == 0]).query(X)[0] if (in_ == 0).any() else np.full(len(X), 1.); more = .006 * bust * np.clip((far - .022) / .02, 0, 1)      # deep under the cloth of a breast nobody misses a finger's width of it
+            Y -= N * ((.0045 + more) * in_ * np.clip((m_ - .2) / .4, 0, 1))[:, None]
         if not o.data.shape_keys: o.shape_key_add(name='Basis', from_mix=False)
         k = o.shape_key_add(name='fit', from_mix=False); k.data.foreach_set('co', Y.astype(np.float32).ravel()); k.value = 1.
 
@@ -926,7 +945,7 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
 
     def run(s):
         s.classify(); s.skeleton(); s.hair_chains(); s.sleeve_chains(); s.allowance(); s.trim_lining(); s.skirt_chains(); s.lift_inner(); s.tail_chains(); s.helpers(); soft.bones(s); s.build_armature(); s.weights = {}; s.girth()
-        s.skin_weights(); s.cloth_weights(); s.armholes(); s.tuck(); s.layers(); s.eased(); s.hair_weights(); s.tail_weights(); s.helper_weights(); s.lining(); s.under(); s.ornaments(); s.sewn_on(); soft.weigh(s); s.mount(); s.feet(); s.bind(); s.slim(); s.rehearse()
+        s.skin_weights(); s.cloth_weights(); s.armholes(); s.tuck(); s.layers(); s.eased(); s.hair_weights(); s.tail_weights(); s.helper_weights(); s.lining(); s.turned_in(); s.under(); s.ornaments(); s.sewn_on(); soft.weigh(s); s.mount(); s.feet(); s.bind(); s.slim(); s.rehearse()
         hum = {b: b for b in s.bones if not any(b.startswith(c + '.') for c in s.chains) and not b.endswith(('Helper', 'Twist', 'Soft')) and not b.startswith('sleeve_')}
         from mq import hands, prop; HI = s.info.get('held') or {}; hm = [o for n, o in s.ob.items() if n.startswith('hand') and s.V(n)[:, 0].mean() > 0]
         shapes = holds = {}
