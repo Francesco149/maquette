@@ -81,6 +81,9 @@ def pace(T):
     for k in ('hips', 'chest', 'head', 'armL', 'armR'):
         v = np.array(T[k], float)[:, :6]; v = v * np.sign((v * v[:1]).sum(1, keepdims=True) + 1e-9) if k[0] != 'a' else v; s = s + np.degrees(np.linalg.norm(np.diff(v, axis=0), axis=1)) * (2 if k[0] != 'a' else 1)
     return np.convolve(np.pad(s, 2, mode='edge'), np.ones(5) / 5, 'valid')
+def lively(c):
+    """How much she acts at each frame of a played clip, 0 to 1, slowly rising and falling."""
+    K = c.take; s = pace(K.T) * K.rate; w = K.blur(np.r_[s, s[-1:]][:, None], 7.)[:, 0]; return np.interp(np.arange(c.frames + 1) * K.rate, np.arange(len(w) + 1), np.r_[w, w[0] if K.loop else w[-1]]).clip(3, 18) / 15 - .2
 STANCE = ('ready', 'idle', 'stance', 'wait', 'walk', 'run'); STILL, REST = 2.2, 12
 def cut(T, name):
     """The part of a film that is worth playing: (first frame, end, frames over which the end runs into the beginning). A film ends in its first picture, comes back to it early and stands there like a photograph for a second and a half: of that REST frames stay.

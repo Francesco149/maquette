@@ -553,11 +553,11 @@ def chains():
     return {k: sorted(v) for k, v in out.items()}
 
 class Springs:
-    def __init__(s, conf, film=None, frames=75, loop=False): s.film = film; s.beat = 2 * math.pi / (frames / max(1, round(frames / 75)) if loop else 75.); s.x = {}; s.p = {}; s.low = {}; s.conf = {k: dict(v, **conf.get(k, {})) for k, v in SPR.items()}
+    def __init__(s, conf, film=None, frames=75, loop=False, live=None): s.film = film; s.live = live; s.beat = 2 * math.pi / (frames / max(1, round(frames / 75)) if loop else 75.); s.x = {}; s.p = {}; s.low = {}; s.conf = {k: dict(v, **conf.get(k, {})) for k, v in SPR.items()}
     def trail(s, c, bs, X, Xp, cf, t, g):
         """One step of a tail. Every joint pulls its bone back to its rest place on the bone BEFORE it, as that is now, not to where a stiff tail would have it: what the hips do runs down it as a wave, later and larger toward the tip (a professional's tail: the tip bends 2 to 5 times as much as the root, 4 to 9 frames later).
-        And it is never quite still: a slow sway of its own, later at every joint. Ears only trail."""
-        p = P[bs[0]].parent.name; Q = delta(p); n = len(bs); own = cf['wag'] if p != 'head' else 0.; a = s.beat * t + (1.1 if c.endswith('.R') else 0.); out = [X[0]]
+        And it is never quite still: a slow sway of its own, later at every joint, larger where she acts. Ears only trail."""
+        p = P[bs[0]].parent.name; Q = delta(p); n = len(bs); own = 0. if p == 'head' else cf['wag'] * (1 + 1.8 * float(np.interp(t, np.arange(len(s.live)), s.live)) if s.live is not None else 1); a = s.beat * t + (1.1 if c.endswith('.R') else 0.); out = [X[0]]
         for i, b in enumerate(bs):
             d = Q @ rest_dir(arm, b); u = (i + .5) / n; side = d.cross(Vector((1, 0, 0)))
             if own and side.length > .1: d = Quaternion(side, math.radians(own * (1.6 + 3.2 * u) * math.sin(a - 2.6 * u))) @ d
@@ -673,7 +673,7 @@ def steady_chains(c, D, UP):
 
 def bake(c, conf, springs=True, data=None):
     name = c.name + ('' if springs else '_lod'); arm.animation_data_create(); arm.animation_data.action = None   # no action while simulating: it would be played back over the pose
-    film = c.take if getattr(c, 'take', None) and c.take.cloth and 'free' not in c.springs else None; lent = Lent.of(c, c.frames + (0 if c.loop else 1)) if springs else None; sp = Springs(conf.get('springs', {}) | {k: v for k, v in c.springs.items() if k not in ('free', 'soft')}, film, c.frames, c.loop); flesh = soft.Swing(NS, RIGI, c.springs.get('soft')) if springs else None; LOCKS.clear(); sub = 3; n = c.frames + (0 if c.loop else 1)
+    film = c.take if getattr(c, 'take', None) and c.take.cloth and 'free' not in c.springs else None; lent = Lent.of(c, c.frames + (0 if c.loop else 1)) if springs else None; sp = Springs(conf.get('springs', {}) | {k: v for k, v in c.springs.items() if k not in ('free', 'soft')}, film, c.frames, c.loop, library.lively(c) if c.take else None); flesh = soft.Swing(NS, RIGI, c.springs.get('soft')) if springs else None; LOCKS.clear(); sub = 3; n = c.frames + (0 if c.loop else 1)
     pre = c.frames * (1 if c.frames >= 120 else 2) if c.loop else 12; faces = face_parts(); MS = []; HIPS, UPS = [], []; SK = [b.name for b in B if b.name.startswith(('skirt', 'hair', 'tail_')) and '.' in b.name and P[b.name].parent]; rest_i = {b.name: b.matrix_local.inverted() for b in B}
     for i in range(-pre if springs and not lent else 0, n):      # nothing in the simple version remembers a run-up
         f = i % c.frames if c.loop else max(i, 0); CYCLE[0] = i // c.frames if c.loop else 0
