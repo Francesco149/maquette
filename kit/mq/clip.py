@@ -541,7 +541,7 @@ def face(c, t, objs):
 
 # ------------------------------------------------------------ springs
 SPR = {'hair': dict(stiff=.05, damp=.1, grav=1., pad=.008, limit=35), 'sleeve': dict(stiff=.1, damp=.12, grav=.8, pad=.018, limit=50), 'skirt': dict(stiff=.3, damp=.2, grav=.5, pad=.006, limit=25),
-       'tail': dict(stiff=.028, damp=.1, grav=0., pad=.006, limit=36, wag=1.2)}      # a tail and a long ear: each bone follows the one before it (Springs.trail), so they bend along their length; wag: how much a tail sways by itself (degrees more at every bone); limit: of each joint
+       'tail': dict(stiff=.028, damp=.1, grav=0., pad=.006, limit=33, wag=1.2)}      # a tail and a long ear: each bone follows the one before it (Springs.trail), so they bend along their length; wag: how much a tail sways by itself (degrees more at every bone); limit: of each joint
 LED = .55                                                                    # how far a third of a frame takes hair and skirt to where the film has them
 DRESSED = .034                                                               # a sleeve round an arm, for the hair
 def kind_of(ch): return 'skirt' if ch.startswith('skirt') else ch.split('_')[0]
