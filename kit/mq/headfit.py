@@ -150,8 +150,8 @@ def rims(H, P, E):
         if len(i): i = i[u[i].argmax()]; J.append(-r[1] * H.B[k[i]]); o.append(w - u[i])
     return np.array(J).reshape(-1, NC), np.array(o)
 
-def solve(H, V, c, rounds=10, sm=.15, small=.3, cap=.25, rim=()):
-    """One head for all pictures V (dicts: F picture in Lab, q pose, q0 where it is thought to be, far how far from there, weight): the field c, the poses beside it. rim: far outlines read off them (rims)."""
+def solve(H, V, c, rounds=10, sm=.15, small=.3, cap=.25):
+    """One head for all pictures V (dicts: F picture in Lab, q pose, q0 where it is thought to be, far how far from there, weight): the field c, the poses beside it."""
     A2 = []                                                            # the field is smooth: neighbours change alike
     I = np.arange(NC).reshape(len(HN), len(AN))
     for M in (I, I.T):
@@ -160,7 +160,6 @@ def solve(H, V, c, rounds=10, sm=.15, small=.3, cap=.25, rim=()):
             for a, b in zip(r, r[1:]): e = np.zeros(NC); e[[a, b]] = -.3, .3; A2.append(e)
     for r in I: e = np.zeros(NC); e[r[:2]] = 3, -3; A2.append(e)            # and no ridge runs down the middle
     A2 = np.array(A2); tot = sum(v['weight'] for v in V); R0 = A2.T @ A2 * 1.3e-5 / sm ** 2 + np.eye(NC) * 1.3e-5 / small ** 2; R0[I[-1], I[-1]] += 1.3e-5 / .05 ** 2; nose = basis(np.zeros(1), np.array([.6]))[0]; R0 += np.outer(nose, nose) * 10
-    if rim: R0[I[:, 0], I[:, 0]] += 1.3e-5 / .02 ** 2                      # her middle line is the side drawing's: what the far outline asks for belongs to the cheeks
     base = c * 0.
     for it in range(rounds):
         if it and it % 5 == 0: base = c                                    # smooth is asked of each step, not of the whole way: else a third of it is never gone
@@ -170,11 +169,27 @@ def solve(H, V, c, rounds=10, sm=.15, small=.3, cap=.25, rim=()):
             if R is None: back.append(None); continue
             J, D, r, w, E = R; px = H.W * q[3]; r = r / px; J = J / px; D = D / px; w = np.where(w <= 1, w / (1 + (r / max(.06, .2 - .025 * it)) ** 2), w); u, m = w[E[5]].sum(), w[~E[5]].sum(); w = np.where(E[5], np.clip(.6 * m / max(u, 1e-6), 1, 8), 1) * w; w *= v['weight'] / max(w.sum(), 1e-6) 
             S = pull(q, v['far'], H.W) * v['weight']; Jw = J * w[:, None]; Q = np.linalg.inv(Jw.T @ J + np.diag(S + 1e-7)); b = Jw.T @ r - S * (q - v['q0']); X = Jw.T @ D; N = N + (D * w[:, None]).T @ D - X.T @ Q @ X; g = g + (D * w[:, None]).T @ r - X.T @ Q @ b; back.append((Q, b, X))
-        for E in rim: J, o = rims(H, P, E); w = E['weight'] * np.minimum(1, .1 / np.maximum(abs(o), 1e-6)) / max(len(o), 1); N = N + (J * w[:, None]).T @ J; g = g + (J * w[:, None]).T @ o
         d = np.linalg.solve(N, g); d = np.clip(c + d, -cap, cap) - c; c = c + d
         for v, b in zip(V, back):
             if b: v['q'] = v['q'] + b[0] @ (b[1] - b[2] @ d)
     return c
+
+def polish(H, c, rim, ok):
+    """Cheek and jaw brought to the far outline the drawings show (rims): the softest pull that does it, from c or from nothing, as far as ok(field) lets it. The middle line is the side drawing's and stays."""
+    off = lambda c: float(np.sqrt(np.mean(np.concatenate([rims(H, H.bent(c), E)[1] for E in rim]).clip(-.3, .3) ** 2))); I = np.arange(NC).reshape(len(HN), len(AN)); best = (off(c), c); D = []
+    for M in (I, I.T):
+        for r in M:
+            for i, j, k in zip(r, r[1:], r[2:]): e = np.zeros(NC); e[[i, j, k]] = 1, -2, 1; D.append(e)
+    D = np.array(D); D = D.T @ D; still = np.zeros(NC); still[I[:, 0]] = 9; still[I[4:]] += .3      # the middle line and the eyes are not asked
+    for sm, c in ((a, b) for b in (c, c * 0) for a in (.02, .08, .3, 1.)):
+        d = c.copy()
+        for _ in range(6):
+            Q = [rims(H, H.bent(d), E) for E in rim]; J, o = np.vstack([a for a, _ in Q]), np.concatenate([b for _, b in Q]).clip(-.2, .2); new = np.clip(d + .6 * np.linalg.solve(J.T @ J / len(o) + sm * D + np.diag(still + 1e-3), J.T @ o / len(o) - sm * D @ (d - c)), -.35, .35)
+            t = next((t for t in (1, .6, .3) if ok(d + t * (new - d))), 0)
+            if not t: break
+            d = d + t * (new - d)
+            if off(d) < best[0] - .003: best = (off(d), d)
+    return best[1]
 
 def left(H, c, v):
     """What is still off in one picture, in W, by place: {place: (how far to the side the picture has it, how many points)}."""
@@ -342,9 +357,9 @@ def main():
     say = {}; zero = np.zeros(NC); copy = lambda G: [dict(v) for v in G]
     for v in D: say[v['name']] = at_places(solve(H, copy([v]), zero))
     if len(films) > 2: say[f'film ({len(films)} frames)'] = at_places(solve(H, copy(films), zero, rounds=8))
-    c = solve(H, V, zero, rim=rim); much = any(np.median(abs(o)) > .08 for E in rim for o in [rims(H, H.P, E)[1]] if len(o)) or max(abs(at_places(c)[n]) for n in ('eye', 'cheek')) > .07 if any(v['src'] == 'film' for v in V) else np.abs(c).max() > .04      # the film of a head that is right asked for .05
+    c = solve(H, V, zero); much = any(np.median(abs(o)) > .08 for E in rim for o in [rims(H, H.P, E)[1]] if len(o)) or max(abs(at_places(c)[n]) for n in ('eye', 'cheek')) > .07 if any(v['src'] == 'film' for v in V) else np.abs(c).max() > .04      # the film of a head that is right asked for .05
     X0, bad0 = form(H, ws, zero); C = c.reshape(len(HN), len(AN)); C[:3, 1:3] = np.maximum(C[:3, 1:3], C[:3, :1] - max(0, X0['curve'] - X0['need'] - .015))      # beside the mouth the cheek must go on falling back; further out it may be as full as it is drawn
-    share, new = next((t, b) for t in np.arange(20, -1, -1) / 20 for b in [form(H, ws, t * c)[1] - bad0] if not b or not t); why = form(H, ws, c)[1] - bad0; c = share * c; [v.update(q=pose(G, G.bent(c), v['q'], v['F'], v['far'] * .3, film=v['src'] == 'film')[0]) for v in V for G in [H.bare() if v.get('bare') else H]]; X1, bad1 = form(H, ws, c); say['together'] = at_places(c); before = [left(H, zero, dict(v, q=pose(*(lambda G: (G, G.P))(H.bare() if v.get('bare') else H), v['q'], v['F'], v['far'] * .3, film=v['src'] == 'film')[0])) for v in V]; after = [left(H, c, v) for v in V]
+    share, new = next((t, b) for t in np.arange(20, -1, -1) / 20 for b in [form(H, ws, t * c)[1] - bad0] if not b or not t); why = form(H, ws, c)[1] - bad0; c = share * c; held = lambda d: (lambda X, b: not b - bad0 and all(X[k] > X0[k] - .01 if k in ('room', 'curve') else X[k] < X0[k] + (1 if k == 'corner' else .01) for k in bad0))(*form(H, ws, d)); c1 = polish(H, c, rim, held) if rim else c; wider_ = not np.allclose(c1, c); c = c1; [v.update(q=pose(G, G.bent(c), v['q'], v['F'], v['far'] * .3, film=v['src'] == 'film')[0]) for v in V for G in [H.bare() if v.get('bare') else H]]; X1, bad1 = form(H, ws, c); say['together'] = at_places(c); before = [left(H, zero, dict(v, q=pose(*(lambda G: (G, G.P))(H.bare() if v.get('bare') else H), v['q'], v['F'], v['far'] * .3, film=v['src'] == 'film')[0])) for v in V]; after = [left(H, c, v) for v in V]
     for v in front: W_ = wider(H, v); print('without hair, from the front, her face is drawn wider (+) than yours by, each side: ' + ', '.join(f'{x:+.2f} at height {h}' for h, x in W_.items()) + ('   <- outline= of Face: what the hair hides was guessed too narrow or too wide' if max(map(abs, W_.values()), default=0) > .06 else ''))
     print('how much deeper (+) or nearer (-) each picture wants the places of her face, in half face widths:'); print(' ' * 22 + ''.join(f'{n:>8}' for n in PLACES))
     for n, d in say.items(): print(f'  {n:20}' + ''.join(f'{x:+8.2f}' for x in d.values()))
@@ -353,7 +368,7 @@ def main():
         if abs(x - z) > .15: print(f'NOT ONE HEAD: at the {n} the side drawings want {z:+.2f}, the three-quarter ones {x:+.2f}. No face does both; three quarters counts. Draw the side again over it if there is time')
     if not any(25 < abs(v['q'][0]) < 58 for v in V): print('NO PICTURE at three quarters: from the side alone nobody sees the cheeks. A three-quarter head (refs draw heads), or ./mq.sh film-head')
     print('the bare face as a form (limits: gates.json), before -> after: ' + ', '.join(f'{k} {X0[k]:.2f} -> {X1[k]:.2f}' + (' FAILS' if k in bad1 else '') for k in ('room', 'mouth', 'bump', 'corner', 'curve')))
-    if share < 1: print(f'HELD at {share:.0%}: all of it would break {", ".join(sorted(why))}. The drawings ask for more than one head can give: draw the odd one again, or leave the rest')
+    if share < 1: print(f'HELD at {share:.0%}: all of it would break {", ".join(sorted(why))}. The drawings ask for more than one head can give: draw the odd one again, or leave the rest' + ('; the far outline of the cheeks was followed apart from that, as far as a face allows' if wider_ else ''))
     size = lambda b: max((abs(x) for x, _ in b.values()), default=0); o = sorted(range(len(V)), key=lambda i: -size(before[i])); print('off by, in half face widths, before -> after:')
     for i in o[:10]: print(f"  {V[i]['name']:22} {V[i]['q'][0]:4.0f} deg  " + ', '.join(f'{n} {x:+.2f} -> {after[i].get(n, (0, 0))[0]:+.2f}' for n, (x, _) in before[i].items()))
     C = c.reshape(len(HN), len(AN)); rows_ = [(round(float(h), 2), *[round(float(x), 3) for x in r]) for h, r in zip(HN, C)]; json.dump(dict(say=say, reform=rows_, pictures=[dict(name=v['name'], pose=np.round(v['q'], 2).tolist(), good=v['good'], before=before[i], after=after[i]) for i, v in enumerate(V)]), open(ws + '/out/head.json', 'w'), indent=1, default=float); sheet(H, [V[i] for i in o], c, ws + '/out/look_head.jpg')

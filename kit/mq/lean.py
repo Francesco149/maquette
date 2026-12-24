@@ -131,7 +131,7 @@ def share(P, H):
 def hair(H, S, V, rounds=3, cap=.45):
     """The hair brought forward or back until its far outline is the drawn one, at the drawings' own angles; in front and from the side it keeps the outline it has. None: no drawing with hair says anything."""
     V = [v for v in V if not v['bald'] and abs(v['q'][2]) < 6]; n = len(AH) * len(HH); g = np.zeros(n); mov = np.isin(S.kind, (HAIR,)); I = np.arange(n).reshape(len(HH), len(AH)); reg = []
-    if not mov.any() or not any(abs(x) > .12 for v in V for w, hat, _ in [lean(v)] for n, x in w.items() if n in ('brow', 'fringe', 'crown') and not hat[n]): return None
+    if not mov.any() or not any(abs(x) > .2 for v in V if not v['bald'] for w, hat, _ in [lean(v)] for n, x in w.items() if n in ('brow', 'fringe', 'crown') and not hat[n]): return None
     for M in (I, I.T):
         for l in M:
             for a, b, c in zip(l, l[1:], l[2:]): e = np.zeros(n); e[[a, b, c]] = 1, -2, 1; reg.append(e)
@@ -182,7 +182,7 @@ def say(H, V):
     for v in V:
         w, hat, L = lean(v); v['lean'] = L; cov = {n: np.median(v['drawn'][2][(HS >= BANDS[n][0]) & (HS <= BANDS[n][1])]) > .5 for n in LOW}; T = []
         for n, x in w.items():
-            if not abs(x) > (.08 if BANDS[n][1] < 1 else .12) or v['bald'] and n in UP: continue
+            if not abs(x) > (.08 if BANDS[n][1] < 1 else .15) or v['bald'] and n in UP: continue
             T.append(f"her far {'hat, ' * bool(hat.get(n))}{WORD[n]} stands {abs(MM(H, x)):.0f} further {'out' if x > 0 else 'in' if BANDS[n][1] < 1 else 'back'} than drawn" + (', where a lock covers it: that lock is missing or too far out' if x > 0 and cov.get(n) and not v['bald'] else ''))
         out.append(f"  {v['name']} at {v['q'][0]:.0f} degrees: " + ('; '.join(T) or 'as drawn') + (f"\n    <- HER HEAD LEANS BACK: beside the drawing brow, fringe and crown lie {MM(H, L):.0f} further back than the cheek" if L > .2 else ''))
     return out
@@ -215,7 +215,7 @@ def finish(ws, H, S, V, c):
         T0, k = S.T, S.kind == HAIR; P = T0[k].reshape(-1, 3); D = np.zeros_like(P); D[:, 1] = H.W * share(P, H) @ g.ravel(); base = beside(ws, H, S)
         for t in (1, .8, .6, .4, .2, 0):
             S.T = T0.copy(); S.T[k] = (P + t * D).reshape(-1, 3, 3)
-            if not t or beside(ws, H, S) > base - .04: break
+            if not t or beside(ws, H, S) > base - .08: break
         g = g * t; most *= t
         if t < 1: words.append(f'  the hair is brought forward by {t:.0%} of what three quarters asks: more would move its locks away from where the side drawing has them. The two do not show one head of hair: give it body between front and side instead (locks that stand out there), or draw the side again')
     for v in V: v['first'], v['G0'] = v['built'], v['G']; v['G'], v['built'], v['hair'] = S.shown(v['q'], v['bald'], H)
