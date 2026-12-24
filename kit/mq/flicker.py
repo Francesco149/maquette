@@ -175,7 +175,7 @@ class Flicker:
                         yy, xx = np.nonzero(L == j + 1); at = hip[f] + (0, 0, .12) + R * ((xx.mean() + box[2]) / px - WIDE / 2) + U * ((yy.mean() + box[0]) / px - WIDE / 2); key = (s.who[c], f)
                         if z_[j] < 5 * SMALL and s.gap(f, np.stack([yy + box[0], xx + box[2]], 1), L == j + 1, box, (hip[f] + (0, 0, .12), R, U, D, px)): continue
                         if z_[j] > got.get(key, (0,))[0]: got[key] = (int(z_[j]), k, at)
-        got = {k_: v_ for k_, v_ in got.items() if s.K.cls.get(k_[0]) != 'held' and not (s.hit[k_[1]] and s.K.cls.get(k_[0]) in ('band', 'cloth', 'head', 'hair', 'skirt'))}      # a racket shows its face for two frames, and what an arm sweeps over is seen for two: that is a stroke
+        got = {k_: v_ for k_, v_ in got.items() if s.K.cls.get(k_[0]) != 'held' and not (s.hit[k_[1]] and (k_[0] == 'hair' or s.K.cls.get(k_[0]) in ('band', 'cloth', 'head', 'skirt')))}      # a racket shows its face for two frames, and what an arm sweeps over is seen for two: that is a stroke
         for nm in {k_[0] for k_ in got}:
             fr = sorted(f for a, f in got if a == nm); w = max(fr, key=lambda f: got[(nm, f)][0]); z, k, at = got[(nm, w)]; faults.append((f'{nm} flashes up for a frame or two where it is not before and after, {say(fr)}, worst at {w + 1}: {z / (RES / WIDE) ** 2 * 1e6:.0f} mm2 seen from {VIEWS[k][0]} deg', [f + 1 for f in fr]))
             for f in sorted(fr, key=lambda f: -got[(nm, f)][0])[:3]: moments.append((1 + got[(nm, f)][0] / 400, f, got[(nm, f)][2], f'{nm} flash', got[(nm, f)][1]))
