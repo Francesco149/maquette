@@ -27,6 +27,7 @@ def soft(c, s, k=1.):                                   # s: 'L' or 'R', it is c
 | `offset(c, s, [(f, dict(out= fwd= elbow= bend= side= up= reach= x= y= z=)), ...])` | arm path and elbow; x y z (body heights): a hand that touches her, moved. `turn(c, a, b, s, elbow=9)` is the same held from a to b |
 | `crook(c, s, [(f, deg), ...])` | the elbow swung round, the hand where it is: takes over a wrist's twist, turns the hanging corner of a sleeve in or out. Try both signs |
 | `wrist(c, s, [(f, deg), ...])`, `aim(c, s, [(f, (x, y, z)), ...])`, `facing` | the palm turned about the hand's length; where the knuckles point; where the back of the hand looks |
+| `joints(c, s, [(f, dict(roll= bend= side= elbow=)), ...])`, `other(c, s, 'CLIP', a, b)` | the angles check `arm` speaks of, set outright; this arm from another reading |
 | `lag(c, s, a, b, frames)` | this side later (or sooner) than the other: two arms never move as one |
 | `sleeve(c, s, bare=.15, reach=.25, take=1)` | how much of a raised forearm shows, how far the sleeve grows with it, another fall of the same cloth |
 
@@ -41,7 +42,7 @@ Every call re-reads your whole context: one look per question, one sheet per loo
 |---|---|
 | `./mq.sh vary CLIP [FILE] [NAMES] [--draft] [--at L:20,50 R:18] [--view side] [--rounds 1]` | above. NAMES: only these, and sums: `tuck*1.4+cuff soft+cuff`. `--draft`: no cloth at all, for hands and fingers. -> `out/look_vary_CLIP.jpg` |
 | `./mq.sh anim CLIP --draft` | a minute: body, hands, face, hair, wide sleeves stiff, and **every fault of the motion** (jumps, twitches, hands inside her, feet), not the sleeves'. `beside`, `hand`, `eye` |
-| `./mq.sh anim CLIP [--fast]` | with its cloth and every check: FAIL lines with frames. A motion with a fault gets no cloth (or `--anyway`). A bad sleeve is taken again by itself, up to five times. Without `--fast` the pictures too: `out/look_anim_CLIP.jpg`, `look_trail_CLIP.jpg` (paths), `look_worst_CLIP.jpg`, `out/anim/CLIP.mp4`, `CLIP_close.mp4` |
+| `./mq.sh anim CLIP [--fast]` | with its cloth and every check: FAIL lines with frames. A motion with a fault gets no cloth (or `--anyway`). A bad sleeve is taken again, up to five times. Without `--fast` the pictures too: `out/look_anim_CLIP.jpg`, `look_trail_CLIP.jpg` (paths), `look_worst_CLIP.jpg`, `out/anim/CLIP.mp4`, `CLIP_close.mp4` |
 | (both) | `out/look_flicker_CLIP.jpg`: the moments where something changes most from one frame to the next (red: a fault). **Look at it every time**: on no other sheet. `out/look_time_CLIP.jpg`: time as a picture; what snaps is a step |
 | `./mq.sh hand CLIP FILM L [arm] [FRAMES]` | one hand followed through the clip under the film's, and on its own from four sides; in words where wrist or fingers go too far, how far it is from the film. FRAMES: `12`, `20,24,28` or `20-60` |
 | `./mq.sh beside CLIP FILM [body \| face \| handL \| handR] [FRAMES]` | the film above, your clip below, through the film's cameras, large |
@@ -63,8 +64,8 @@ c = moves.play('forehand', 'forehand', time=[(0, 0), (14, 45), (19, 62), (24, 74
 c.hold('racket')                             # all through, fingers closed on it as it is (HELD in out/rig.log: which stands off); hold('ball', end=20): let go at 20
 c.mark('hit', 19)                            # a moment the game needs: goes out with the clip, with the racket's middle and facing
 ```
-- **The hit is the fastest frame of what she holds**, and the free arm is the slower one (gate `hit`; measured frame by frame, also in a draft). Blind reviewers called every stroke that broke this "lifted, not struck". It is timing: unwind later, keep the arm open through the hit, fold it after.
-- **Film from a stance that holds it**: a baked `ready` clip with `c.hold`, then `./mq.sh film-start ready`. The racket then says where the hand is and how it is turned: do not re-key that hand. `moves.through(c, 'L', [frames])`: the free arm only through its good poses.
+- **The hit is the fastest frame of what she holds**, and the free arm is the slower one (gate `hit`). It is timing: unwind later, keep the arm open through the hit, fold it after.
+- **Film from a stance that holds it**: a baked `ready` clip with `c.hold`, then `./mq.sh film-start ready`. The racket then says where the hand is and how it is turned: do not re-key that hand, unless `film`'s NOTE or `hand CLIP FILM R arm` says it was misread. `moves.through(c, 'L', [frames])`: the free arm only through its good poses.
 - **A stroke is filmed in extreme slow motion, one stroke a film, then `time=` gives it its pace** (wording and paces: ACTIONS.md "Strokes"). Backhands do not film: they come out as forehands; key one.
 
 ## Without a film: motion made by people
@@ -139,15 +140,13 @@ in an idle; hands reach the crown and cross on the chest, and go round the bust,
 - **Squash and stretch [chibi: strong; full size: a third of it].** The body has no scale: squash with `root.z` down, knees bent, spine bent and head dipped;
   stretch with root up, legs straight, arms up, head up.
 - **Exaggeration [chibi]** is for emotes, jumps and reactions, not for rest and walking: there head turns and tilts 1.5-2x what a person does, hands open wide or curl tight. Feet lift clearly off the ground.
-- **Walks.** `walk` is the everyday one, `march` big and proud.
 - **Wide sleeves are cloth** (simulated when a clip is baked: weight, air, the arm inside, her clothes beside them) and baked onto bones. Key the arm and the hand, never the sleeve. The cloth knows every
   finger; where skin still comes through it, `sleeve` says what (thumb, forearm), through which wall and when: turn that hand off the cloth (`facing`, `aim`, `crook`), or `take=1`. If five takes
   of it fail, the arm asks too much of it: give it room (a few degrees more `out`), or a frame or two more for
   the move. **Soft parts**: a bust swings by itself and gives way to an arm, a sleeve, what she holds; seat, thighs, belly when `RIG = dict(soft=dict(seat=.7, thigh=.6))` says so (then `./mq.sh rig`); less in one clip: `c.spring('soft', bust=.4)`. Do not key them. An arm may lie on it: no need to route it round. Other cloth: `RIG = dict(cloth=dict(grav=9.8, air=14, drag=1.6))`, then `./mq.sh rig`.
-- **An arm has ends** (check `arm`). The kit swings the elbow and steadies the hand by itself where an arm would pass them, and prints a NOTE: then a key of yours turns against the film. Turn the palm once, for the hit; never outward on the way up and back again.
+- **An arm has ends** (check `arm`). The kit swings the elbow and steadies the hand by itself where an arm would pass them, and prints a NOTE: then a key of yours turns against the film, or the film was misread. Turn the palm once, for the hit; never out on the way up and back again.
 - **The arms.** They hang as close as her clothes let them (`BODY['hang']`); arms held off the body all the time read as a doll. A hand that
   rests must rest ON something (`moves.fold`, `hand_ik` to a bone), never hover; in an idle the arms are at rest and head, eyes and breath do the acting. [chibi] They are short: a hand reaches her cheek only with the elbow out and up.
-- **Contacts.** Feet are planned (`plant`), never tuned by leg angles.
 - **Appeal.** Asymmetry, a slight head tilt in holds, the face playing along.
 
 ## Done when

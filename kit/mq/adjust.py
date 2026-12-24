@@ -37,6 +37,28 @@ def aim(c, s, keys, ease=6):
     """Where the knuckles point (from wrist to middle knuckle), as her chest sees it: x to her left, y back, z up. aim(c, 'R', [(21, (-.4, -.1, .9)), (27, (.4, -.1, .9))]). A film read back often points them into the camera. The palm comes along."""
     H, _ = _take(c, s, 'hand'); v, w = _keys(c, keys, ease, len(H)); d0 = _unit(H[:, :3]); d1 = _unit(d0 * (1 - w)[:, None] + _unit(v) * w[:, None]); x = np.cross(d0, d1); l = np.linalg.norm(x, axis=1); m = l > 1e-6; a = np.arctan2(l, (d0 * d1).sum(1)); H[m, 3:6] = _turn(H[m, 3:6], x[m] / l[m, None], a[m]); H[:, :3] = d1; return c
 
+def joints(c, s, keys, ease=6):
+    """The joints themselves, in the degrees the check `arm` and ./mq.sh hand CLIP FILM R arm speak of (armfacts.py), whatever the film has: roll (0 the thumb up, + the palm turned up), bend (toward the palm +), side (toward the thumb +), elbow (0 straight). joints(c, 'R', [(15, dict(roll=-75, side=-25)), (32, dict(roll=-50, side=-30, elbow=20))]). What a key does not name stays as it is; the upper arm stays."""
+    from mq import armfacts as F
+    A, g = _take(c, s); H, _ = _take(c, s, 'hand'); d, h, k, back = _unit(A[:, :3]), _unit(A[:, 3:6]), _unit(H[:, :3]), _unit(H[:, 3:6]); own = F.facts((d, h, _turn(d, h, np.radians(A[:, 6])), k, -back, g)); own['roll'], own['bend'] = own.pop('rolled'), own.pop('bent'); on = np.zeros(len(A), bool); names = {n for _, q in keys for n in q}
+    if names - {'roll', 'bend', 'side', 'elbow'}: raise TypeError(f'joints() knows roll, bend, side, elbow, not {sorted(names - {"roll", "bend", "side", "elbow"})}')
+    for n in names: v, w = _keys(c, [(f, q[n]) for f, q in keys if n in q], ease, len(A)); x = own[n] + w * (v[:, 0] - own[n]); own[n] = x; on |= w > 0
+    if 'elbow' in names: A[:, 6] = own['elbow']
+    l = _turn(d, h, np.radians(A[:, 6])); r, b, e = (np.radians(own[n]) for n in ('roll', 'bend', 'side')); t = np.cross(h, l) * np.cos(r)[:, None] - g * h * np.sin(r)[:, None]; p = np.cross(l, t) * g; m = np.sin(b)[:, None] * p + np.sin(e)[:, None] * t; m = m + l * np.sqrt(np.maximum(.01, 1 - (m * m).sum(1)))[:, None]; m = _unit(m)
+    x = np.cross(l, m); H[on, :3] = m[on]; H[on, 3:6] = -_turn(p, _unit(x), np.arctan2(np.linalg.norm(x, axis=1), (l * m).sum(1)))[on]; return c
+
+def other(c, s, clip, a, b, ease=6):
+    """This arm, hand and shoulder from another reading (a second film of the same move, a library clip) between frames a and b, laid on this clip's own time: other(c, 'R', 'forehand2', 3, 68)."""
+    n = c.take.like(clip).T; _, w = _keys(c, [(a, 1), (b, 1)], ease, len(_take(c, s)[0])); w = w[:, None]
+    for k in ('arm', 'hand', 'clav'):
+        x, y = c.take.T.get(k + s), n.get(k + s)
+        if x is None or y is None: continue
+        y = y.copy()[:len(x)]; y = np.concatenate([y, np.repeat(y[-1:], len(x) - len(y), 0)]); q = x.shape[1] == 4
+        if q: y[(x * y).sum(1) < 0] *= -1
+        x[:] = x * (1 - w) + y * w
+        for i, j in ((0, 4),) if q else ((0, 3), (3, 6)): x[:, i:j] = _unit(x[:, i:j])
+    return c
+
 def lag(c, s, a, b, frames, ease=6):
     """This arm, hand and fingers so many frames later (negative: sooner) between frames a and b: the two sides no longer move as one."""
     from mq import moves

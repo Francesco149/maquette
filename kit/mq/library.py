@@ -279,7 +279,8 @@ def pose(C, c, t, v, pad, ask, info):
             x = Vector(rv); r = Quaternion(U @ x.normalized(), math.radians(x.length)) if x.length > 1e-6 else Quaternion(); q = r @ d; C.set_limb('arm', sd, q, bend, hinge=(r @ h - q * (r @ h).dot(q)).normalized())
             if Wh: C.set_world(arm, nm + 'Hand', r @ Wh); upd()
         bo, bf = v(f'arm{sd}.out') + K.out, v(f'arm{sd}.fwd'); base = Vector()
-        if bo or bf: q = d.rotation_difference(U @ C.dir_of(o + bo, f + bf, g)); x, a_ = (U.inverted() @ q @ U).to_axis_angle(); base = Vector(x) * math.degrees(a_)
+        if bo or bf:                                                       # o and f are not quite this arm's own (rest_angles): what they are off by comes in with the first 8 deg of an offset: at once, the arm steps where one begins and ends
+            e = U @ C.dir_of(o, f, g); w = float(sm(np.float64(math.hypot(bo, bf) / 8.))); q = Quaternion().slerp(e.rotation_difference(d), 1 - w) @ d.rotation_difference(U @ C.dir_of(o + bo, f + bf, g)); x, a_ = (U.inverted() @ q @ U).to_axis_angle(); base = Vector(x) * math.degrees(a_)
         k = ('turn', sd); e = C.curve(c, k, t); e = Vector(e) if e is not None else Vector()
         if ask: C.NEED.setdefault(k, {})[int(round(t))] = tuple(lacks(C, sd, base + e, U.inverted() @ d, g, pad, put))
         put(base + e); info['fix'][sd] = e.length

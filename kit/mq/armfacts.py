@@ -26,6 +26,15 @@ def facts(R):
     t = np.cross(p, m) * g; x = np.cross(m, l); t2 = about(t, unit(x), np.degrees(np.arctan2(np.linalg.norm(x, axis=-1), dot(m, l)))); s = lambda v: np.degrees(np.arcsin(np.clip(v, -1, 1)))
     return dict(turned=np.degrees(np.arctan2(dot(np.cross(n, h), d), dot(n, h))) * -g, elbow=np.degrees(np.arctan2(np.linalg.norm(np.cross(d, l), axis=-1), dot(d, l))), rolled=np.degrees(np.arctan2(-g * dot(t2, h), dot(t2, np.cross(h, l)))), bent=-s(dot(l, p)), side=-s(dot(l, t)))
 
+def of_film(Z, s, rot=None):
+    """The same of a film as it was read (filmfit.py's npz), or of a clip on that rig: rot, bone -> its own turn a frame. s: 'left' or 'right'."""
+    ix = {str(b): i for i, b in enumerate(Z['bones'])}; R = Z['rest'][:, :3, :3]; H = lambda b: Z['rest'][ix[s + b]][:3, 3]; g = 1 if s == 'left' else -1; D = {}
+    if rot is None: C = np.swapaxes(Z['G'][:, ix['upperChest'], :3, :3] @ R[ix['upperChest']].T, 1, 2); D = {b: C @ Z['G'][:, ix[s + b], :3, :3] @ R[ix[s + b]].T for b in ('UpperArm', 'LowerArm', 'Hand')}
+    else:
+        W = np.eye(3)
+        for b in ('Shoulder', 'UpperArm', 'LowerArm', 'Hand'): M = R[ix[s + b]]; W = W @ M @ mats(rot[s + b]) @ M.T; D[b] = W
+    a, h = H('LowerArm') - H('UpperArm'), D['Hand'] @ R[ix[s + 'Hand']]; return facts((D['UpperArm'] @ a, D['UpperArm'] @ unit(np.cross(a, (0., -1., 0.))), D['LowerArm'] @ (H('Hand') - H('LowerArm')), h[:, :, 1], -h[:, :, 2], g))
+
 def past(F):
     """How far past its end each joint is, in every frame (deg; 0 and less: it can)."""
     return {**{k: np.maximum(F[k] - b, a - F[k]) for k, (a, b) in END.items()}, 'wrist': (np.hypot(F['bent'] / WRIST[0], F['side'] / WRIST[1]) - 1) * WRIST[1]}
@@ -48,19 +57,19 @@ def steadied(F, hits):
 
 def hidden(info, sd): return any(n.endswith('.' + sd) for n in info.get('sheets') or {})      # in a wide sleeve nobody sees which way the elbow folds
 SAY = dict(turned=('upper arm is turned {:.0f} deg {} in its shoulder', ('inward', 'outward')), rolled=('forearm is rolled {:.0f} deg, palm {}', ('down', 'up')), wrist=('wrist is bent {:.0f} deg', ('', '')))
-def faults(name, B, data, info):
-    out = []
+def faults(name, B, data, info, film=None):
+    out = []; look = lambda sd, i, j: f"Look first whether the film's arm does that: ./mq.sh hand {name} {film} {sd} arm {i}-{j}. If not, it was read wrong there: key its joints (moves.joints) or take it from another reading (moves.other). If it is a key of yours: " if film else ''
     for sd in 'LR':
         nm = 'left' if sd == 'L' else 'right'
         if hidden(info, sd) or any(nm + b not in B for b in ('Hand', 'MiddleProximal', 'IndexProximal', 'LittleProximal')): continue
         F = facts(arm_of(B, {nm + b: [d['rot'][nm + b] for d in data] for b in ('Shoulder', 'UpperArm', 'LowerArm', 'Hand')}, sd))
         _, most, i, j = roll(F)
-        if abs(most) > OVER: out.append(('arm', f'{name}: her {nm} hand rolls over by {abs(most):.0f} deg between frames {i + 1} and {j + 1}, shoulder and forearm together: no stroke does. Take back the keys that turn the palm there (moves.wrist, facing), or give the way there more frames', list(range(i + 1, j + 2))))
+        if abs(most) > OVER: out.append(('arm', f'{name}: her {nm} hand rolls over by {abs(most):.0f} deg between frames {i + 1} and {j + 1}, shoulder and forearm together: no stroke does. {look(sd, i, j)}Take back the keys that turn the palm there (moves.wrist, facing), or give the way there more frames', list(range(i + 1, j + 2))))
         for k, x in past(F).items():
             bad = np.flatnonzero(x > 0)
             if not len(bad): continue
             i = int(x.argmax()); at = ', '.join(f'{q[0] + 1}-{q[-1] + 1}' for q in np.split(bad, np.flatnonzero(np.diff(bad) > 1) + 1)); v = np.hypot(F['bent'], F['side'])[i] if k == 'wrist' else abs(F[k][i]); s, w = SAY[k]
-            out.append(('arm', f"{name}: her {nm} {s.format(v, w[int(k != 'wrist' and F[k][i] > 0)])}: no arm does that, frames {at}, worst at {i + 1}. {'Point the knuckles more along the forearm (moves.aim)' if k == 'wrist' else 'No other elbow helps: turn that hand less (moves.wrist, facing)'}, or take back the key that turns it", [int(j) + 1 for j in bad]))
+            out.append(('arm', f"{name}: her {nm} {s.format(v, w[int(k != 'wrist' and F[k][i] > 0)])}: no arm does that, frames {at}, worst at {i + 1}. {look(sd, bad[0], bad[-1])}{'point the knuckles more along the forearm (moves.aim)' if k == 'wrist' else 'no other elbow helps, turn that hand less (moves.wrist, facing)'}, or take back the key that turns it", [int(j) + 1 for j in bad]))
     return out
 
 STEP, MOST = 5., 90.

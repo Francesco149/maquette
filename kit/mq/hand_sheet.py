@@ -4,7 +4,8 @@
 # ///
 """hand_sheet.py plan|sheet WORKSPACE CLIP FILM L|R [arm] [N | f,f,f | START-END | video]   (./mq.sh hand): one hand, close to, all through the clip.
 out/look_hand_CLIP_L.jpg: the film above, the clip below, through each camera of the film that sees the hand; out/look_round_CLIP_L.jpg: the same moments on the clip's hand alone, from its palm, its back, the thumb's edge, the fingertips.
-Printed: where the wrist is bent or twisted further than a wrist goes, where hand or finger turn suddenly, how far the hand is from the film's, how wide arm and hand are drawn in both. arm: the forearm instead. video: every frame, as out/hand_CLIP_L.mp4."""
+arm: the forearm instead, and its joints in degrees, the film's beside yours (what moves.joints keys).
+Printed: where the wrist is bent or twisted further than a wrist goes, where hand or finger turn suddenly, how far the hand is from the film's, how wide arm and hand are drawn in both. video: every frame, as out/hand_CLIP_L.mp4."""
 import sys, os, json, math, subprocess, numpy as np, cv2
 from PIL import Image, ImageDraw, ImageFont
 mode, WS, clip, film, side, *A = sys.argv[1:]; D = f'{WS}/out/film'; O = f'{WS}/out/hand/{clip}_{side}'; J = json.load(open(f'{D}/cams.json')); Z = np.load(f'{D}/{film}.fit.npz'); P = np.load(f'{D}/pts.npz'); fps = float(Z['fps']); T = len(Z['G']); n = round((T - 1) / fps * 30); arm = 'arm' in A; vid = 'video' in A; spec = next((a for a in A if a[0].isdigit()), '8'); nm = 'left' if side == 'L' else 'right'
@@ -88,4 +89,8 @@ for v in S['views']:
         b = across(np.array(png(v['name'], f)).astype(int), (c(q['el']) - mid) * k + size / 2, (c(q['wrist']) - mid) * k + size / 2, v['px'] * k); a and W['film'].append(a); b and W['clip'].append(b)
 if W['film'] and W['clip']:
     import warnings; warnings.simplefilter('ignore'); a, b = (np.nanmedian(np.array(W[k], float), 0) for k in ('film', 'clip')); t_ = lambda x: f'{x:.0f}' if np.isfinite(x) else '?'; say.append('drawn how wide, film / yours: ' + ', '.join(f'{w} {t_(x)} / {t_(y)}' for w, x, y in zip(('forearm above the wrist', 'wrist', 'hand'), a, b)) + '. One clip can mislead; thinner in all of them is the model, not the clip')
+if arm:                                                                    # the joints as a doctor reads them (armfacts.py)
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); from mq import armfacts
+    R_ = json.load(open(AN))[clip]['data']; A_ = armfacts.of_film(Z, nm); B_ = armfacts.of_film(Z, nm, {nm + b: [q['rot'][nm + b] for q in R_] for b in ('Shoulder', 'UpperArm', 'LowerArm', 'Hand')})
+    say.append('joints, film / yours: ' + '; '.join(f'{f}: ' + ' '.join(f'{w} {A_[k][tm(f)]:.0f}/{B_[k][min(f, len(R_) - 1)]:.0f}' for w, k in (('elbow', 'elbow'), ('roll', 'rolled'), ('bend', 'bent'), ('side', 'side'))) for f in F))
 print(f'HAND {clip} {side}:\n  - ' + '\n  - '.join(say))

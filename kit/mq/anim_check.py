@@ -506,7 +506,7 @@ def motion_checks(name, J):
             if m['name'] == 'hit': i = np.arange(len(s)); lim[(i > m['frame'] - 15) & (i < m['frame'] + 8)] = 55. if any(k in b for k in ('Arm', 'Hand', 'Shoulder', 'Elbow')) else 30.
         for i in np.where((s > lim) & (s > 3.5 * med))[0]:
             faults.append(('pops', f'{name}: {b} jumps {s[i]:.0f} deg between frames {i + 1} and {(i + 1) % n + 1} (its usual pace {med:.1f})', [int(i) + 1])); break
-    faults += armfacts.faults(name, C.B, D, info); fixes = [max(d['fix'].values()) for d in D]
+    faults += armfacts.faults(name, C.B, D, info, J.get('film')); fixes = [max(d['fix'].values()) for d in D]
     if max(fixes) > 20: notes.append(f'the arm solve moved an arm up to {max(fixes):.0f} deg (frames {[d["frame"] for d, f in zip(D, fixes) if f > 20][:6]}): key that arm further from the body so the solve does not decide the pose')
     sv = lambda b: np.array(sp.get(b, [0]))
     hp, hd = sv('hips') + sv('spine') + sv('chest'), sv('head') + sv('neck')
