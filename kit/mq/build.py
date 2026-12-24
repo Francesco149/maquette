@@ -61,6 +61,13 @@ def main():
         nm = lambda q: getattr(q, 'name', q if isinstance(q, str) else None); paint.LAYERS[:] = [l for l in paint.LAYERS if nm(l[0]) not in gone]
         print(f'STARTED from {name}: {len(geom.PARTS)} parts kept, {len(gone)} taken away')
     env['start_from'] = start_from
+    said = json.load(open(WS + '/params.json')) if os.path.exists(WS + '/params.json') else {}; PARAMS = {}
+    def param(name, default, lo, hi, what=''):
+        """A number somebody may turn later without reading the source: LENGTH = param('length', 1., .6, 1.5, 'of the whole crown'). params.json beside model.py says another; build.json lists them all."""
+        PARAMS[name] = dict(default=default, lo=lo, hi=hi, what=what); return type(default)(min(max(said.get(name, default), lo), hi))
+    env['param'] = param
+    if os.path.exists(WS + '/frame.json'):                                # a part made for a frame (PART.md): her measures, and the egg all hair sits on
+        fr = env['FRAME'] = json.load(open(WS + '/frame.json')); from mq import fit; e_ = fit.Skull(fr['face'], fr['kind']); env['EGG'] = geom.Skull(e_.c, *e_.r)
     try:
         for f in [WS + '/model.py'] + sorted(glob.glob(WS + '/parts/*.py')): exec(compile(open(f).read(), os.path.relpath(f, WS), 'exec'), env)      # model.py, then parts/*.py in order, one namespace
     except Exception:
@@ -114,7 +121,7 @@ def main():
     info['twice'] = paint.TWICE; info['meant'] = paint.MEANT
     for t in sorted(paint.TWICE, key=lambda t: -t['texels'])[:5]: print(f"NOTE {t['part']}: {t['texels']} texels are claimed by two places that want different colours, most at {t['at'][0]} {t['rgb'][0]} and {t['at'][1]} {t['rgb'][1]}")
     info['held'] = prop.HELD; info['soft'] = {k: v for p in parts for k, v in getattr(p, 'soft', {}).items()}; info['expr'] = ex; info['tris'] = tris; info['face'] = env.get('FACE') and dict(part=env['FACE'].part.name, W=env['FACE'].W, chin=env['FACE'].chin, H=env['FACE'].H, ny=env['FACE'].ny)
-    json.dump(info, open(WS + '/out/build.json', 'w'), indent=1)
+    info['params'] = PARAMS; json.dump(info, open(WS + '/out/build.json', 'w'), indent=1)
     bpy.ops.wm.save_as_mainfile(filepath=WS + '/out/model.blend')
     for o in bpy.data.objects:
         try: o.select_set(True)

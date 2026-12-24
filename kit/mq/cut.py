@@ -1,5 +1,6 @@
 """A finished character taken apart into items that fit a frame: once a character, then wear.py puts any of them on anybody of that frame.
   blender -b --disable-autoexec -P mq/cut.py -- frame RUN CUTS.py LIB          her body becomes the frame of her kind (LIB/KIND/frame): CUTS.BASE names its parts, default body and hands
+  blender -b --disable-autoexec -P mq/cut.py -- take WORKSPACE KIND SLOT/NAME LIB      a part made on the frame itself (PART.md), built with ./mq.sh build: nothing to fit, it only gets weights
   blender -b --disable-autoexec -P mq/cut.py -- items RUN CUTS.py LIB [SLOT/NAME ...]      her items, or only these
 
 CUTS.py: KIND = 'chibi'; ITEMS = {'top/kosode': ['kosode', 'sleeve.*'], ...} (slot/name: patterns of part names); STIFF = [[patterns], ...] one line a piece that keeps its shape; LAYER = {'top/kosode': 1} where the slot's own order is wrong.
@@ -159,6 +160,18 @@ def items(run, cuts, lib, only):
         info['kinds'] = {n: w for n, w in S.rig.get('kinds', S.cls).items() if n in names and w in ('head', 'hair', 'shoe', 'band', 'skirt', 'sleeve', 'cloth', 'suit', 'tail', 'span') or n in names and w.split(':')[0] in ('on', 'over', 'tail')}; keep(obs, f"{lib}/{cuts['KIND']}/{it}", info)
         print(f"ITEM {it}: {len(names)} parts, {info['tris']} triangles" + (f", {info['inside'][0]} of {info['inside'][1]} points inside her, the worst {info['inside'][2]} mm; hides {sum(map(len, info['covers'].values()))} of her ({covers.n} before its edge)" if 'inside' in info else '') + (f", lifts her {info['lift'] * 1000:.0f} mm" if info.get('lift') else ''))
 
+def take(ws, kind, it, lib):
+    F = Frame(lib, kind); slot, name = it.split('/'); info = json.load(open(ws + '/out/build.json')); ob = {n: o for n, o in load(ws + '/out/model.blend').items() if n in info['parts']}; kd = K.cKDTree(F.skin.V); out = dict(slot=slot, name=name, kind=kind, of='made', layer=dict(under=0, socks=1, bottom=2, dress=2, top=3, shoes=3, waist=4, neck=4, arm=4, hat=5).get(slot, 0), stiff=[], faults=[], W=F.face['W'], params=info.get('params', {}), parts={n: {k: v.get(k) for k in ('mat', 'kind', 'sym')} for n, v in info['parts'].items()}, tris=info['tris'])
+    for n, o in ob.items(): X = K.xyz(o); weigh(o, [[('head', 1.)]] * len(X) if slot in HEAD + ('hair_top',) else [F.skin.W[i] for i in kd.query(X)[1]]); o.name = n
+    if slot in ('hair', 'hair_top'): U = np.linalg.norm(F.skull.unit(np.vstack([K.xyz(o) for o in ob.values()])), axis=1); print(f'HAIR lies {U.min():.3f} to {U.max():.3f} from the middle of the egg (1 is its surface; under 1.0 it is inside the scalp)')
+    if slot not in HEAD + ('hair_top', 'tail', 'held', 'neck', 'nails'):
+        V, Q, k = [], [], 0
+        for o in ob.values(): y = K.xyz(o); V.append(y); Q += [[i + k for i in p.vertices] for p in o.data.polygons]; k += len(y)
+        c = {}; [c.setdefault(n, []).append(i) for (n, i), x in zip(F.skin.own, covers(F.skin, np.vstack(V), Q)) if x]; out['covers'] = c
+    crop(list(ob.values())); keep(list(ob.values()), f'{lib}/{kind}/{it}', out); print(f"ITEM {it}: {len(ob)} parts, {info['tris']} triangles; parameters: {', '.join(out['params']) or 'none'}")
+
 if __name__ == '__main__':
-    a = sys.argv[sys.argv.index('--') + 1:]; bpy.ops.wm.read_factory_settings(use_empty=True); e = {}; exec(open(a[2]).read(), e); run = os.path.abspath(a[1]); lib = os.path.abspath(a[3])
+    a = sys.argv[sys.argv.index('--') + 1:]; bpy.ops.wm.read_factory_settings(use_empty=True); e = {}
+    if a[0] == 'take': take(os.path.abspath(a[1]), a[2], a[3], os.path.abspath(a[4])); sys.exit()
+    exec(open(a[2]).read(), e); run = os.path.abspath(a[1]); lib = os.path.abspath(a[3])
     frame(run, e, lib) if a[0] == 'frame' else items(run, e, lib, a[4:])

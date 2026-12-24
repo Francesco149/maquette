@@ -64,7 +64,8 @@ def main():
     sc = mid(K.xyz(scalp), wide(F.face['W'])); hats = [K.tree(*join(h)) for h in of('hat')]
     for h in hats: sc, _ = under_hat(sc, h, F.skull, .006)
     C.put(scalp, sc)
-    for i in of('hair', 'hat', 'hair_ornament'):
+    if hats: [IT.pop(it) for it, i in list(IT.items()) if i['slot'] == 'hair_top']      # a crown is for bare heads: under a hat the hair ends as it was made
+    for i in of('hair', 'hair_top', 'hat', 'hair_ornament'):
         k = wide(i['W'])
         if abs(k - 1) > .005: [C.through(o, lambda Q: mid(Q, k)) for o in i['ob'].values()]
     hats = [K.tree(*join(h)) for h in of('hat')]
@@ -106,7 +107,7 @@ def main():
         W = fold(C.weights(o)); low = B1['head'][0][2]
         def g(Q):
             Y = Q if plain else D.warp(Q, W, own)
-            if not plain and slot not in C.HEAD + ('hair',): Y = Y + D.rounds(Y, sh, B1, F.skin.radius)
+            if not plain and slot not in C.HEAD + ('hair_top',): Y = Y + D.rounds(Y, sh, B1, F.skin.radius)
             if slot == 'hair' and sh['hair_length'] != 1: Y = Y.copy(); Y[:, 2] = np.where(Y[:, 2] < low, low + (Y[:, 2] - low) * sh['hair_length'], Y[:, 2])
             return Y + [0, 0, lift]
         C.through(o, g)
