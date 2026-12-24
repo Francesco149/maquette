@@ -9,7 +9,7 @@ HANG = 34.                                                                   # t
 def U(): return BODY['leg'] / .305
 def soft_knees(): return min(1., max(.3, 1. - (BODY['leg'] - .33) / .13))      # how far she sinks at rest: a chibi's short legs stand soft, a grown woman's nearly straight
 
-from mq.adjust import offset, crook, wrist, aim, lag, sleeve                   # small changes to one arm of a played clip
+from mq.adjust import offset, crook, wrist, aim, joints, other, lag, sleeve                  # small changes to one arm of a played clip
 
 def follow(c, head=2.6, wrists=2.2):
     """Overlap: the spine, head, arms and fingers trail the hips by fractions of a frame up to a few frames."""
@@ -117,7 +117,7 @@ def play(name, clip=None, frames=None, speed=1., amount=1., stride=1., out=None,
     """Motion made by people, on her (mq/library.py; what there is: ./mq.sh library). play('talk', 'idle_talking'). speed or frames: its time; amount: larger or smaller about its mean pose; stride: of the steps; out: the arms further
     from the body (deg; by itself 7 in wide sleeves); stance: how wide she stands; carriage: how far she holds herself as herself (1) or as the one who made it (0; by itself .85, and 0 for a clip kept from one of ours, whose stance is hers already); start, end: a part of a one-shot; time=[(0, 0), (12, 40), (17, 52), (50, 154)]: frame here, frame there, a curve through them: a stroke filmed slowly, played at its real pace. A film's dead end is cut off (whole=True: it is not), and where she stands she breathes (breath: how much). Then make it hers: every channel keyed on it is an offset, hand_ik and the face as always."""
     from mq import library
-    K = library.Take(library.find(clip or name, ws or WS or '.'), frames, speed, amount, mirror, start, end, time, whole); L = BODY['leg']; step = math.hypot(*K.go) * K.n / 2.
+    like = lambda n: library.Take(library.find(n, ws or WS or '.'), frames, speed, amount, mirror, start, end, time, whole); K = like(clip or name); K.like = like; L = BODY['leg']; step = math.hypot(*K.go) * K.n / 2.
     K.carry((0. if K.own else .85) if carriage is None else carriage); K.stride = stride * (min(1., .205 / L / max(step, 1e-6)) if BODY.get('hem', .3) < .1 and step > 0 else 1.); K.out, K.stance = (7. if BODY.get('wide') and not K.own else 0.) if out is None else out, stance      # a floor-length skirt has only so much cloth
     c = Clip(name, K.frames, loop=K.loop, travel=(K.go[0] * K.n * L * K.stride, K.go[1] * K.n * L * K.stride, 0) if K.loop else (0, 0, 0)); c.take = K; n = K.frames
     if K.face:                                                           # a clip of ours brings its face

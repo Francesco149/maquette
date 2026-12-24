@@ -35,6 +35,7 @@ def delta(b):
 CLIPS = {}
 class Clip:
     def __init__(s, name, frames, loop=False, travel=(0, 0, 0), fps=30):
+        if name in CLIPS and name[0] != '_': raise TypeError(f"a clip called '{name}' is made twice: each moves.play or Clip is a clip of its own, and of two with one name only the last would play. Another reading's arm: moves.other(c, 'R', 'ITS_NAME', FROM, TO)")
         s.name, s.frames, s.loop, s.travel, s.fps = name, int(frames), loop, Vector(travel), fps
         s.keys = {}; s.drag = {}; s.ik = {}; s.contacts = {'L': [], 'R': []}; s.springs = {}; s.plants = {'L': [], 'R': []}; s.airs = []; s.layers = []; s.take = None; s.sleeves = {}; s.held = {}; s.marks = []; CLIPS[name] = s
     def key(s, frame, ch=None, ease='auto', root=None, **kw):
@@ -873,6 +874,6 @@ if __name__ == '__main__':
             pickle.dump(RUN[name + '_lod']['Ms'] if SLV.on else None, open(B_ + '.lod', 'wb')); print(f'LOD {name}'); continue
         solve_pass(c, conf); data = []; bake(c, conf, True, data); meshes_out(False); t = c.take if getattr(c, 'take', None) and c.take.cloth and 'free' not in c.springs else None
         pickle.dump(RUN.get(name, {}) | dict(curve=dict(CURVE), drop=dict(DROP), touch={k: getattr(c.take, k) for k in ('table', 'now') if hasattr(c.take, k)}, loop=c.frames if c.loop else 0, fps=c.fps, each=c.sleeves, film=t and dict(name=t.name, mirror=t.mirror, own=t.own, when=[float(t.when(f)) for f in range(c.frames + 1)])), open(B_ + '.run', 'wb'))
-        json.dump({name: dict(frames=c.frames, loop=c.loop, fps=c.fps, travel=list(c.travel), contacts=c.contacts, marks=[m for d in data for m in d.pop('marks')], held=list(c.held), **(dict(when=[round(c.take.when(f), 2) for f in range(c.frames + 1)]) if c.take and c.take.tm is not None else {}), data=data)}, open(f'{WS}/out/anim/{name}.json', 'w'))
+        json.dump({name: dict(frames=c.frames, loop=c.loop, fps=c.fps, travel=list(c.travel), contacts=c.contacts, marks=[m for d in data for m in d.pop('marks')], held=list(c.held), film=os.path.basename(c.take.src).split('.')[0] if c.take and c.take.film else None, **(dict(when=[round(c.take.when(f), 2) for f in range(c.frames + 1)]) if c.take and c.take.tm is not None else {}), data=data)}, open(f'{WS}/out/anim/{name}.json', 'w'))
         deform(True); bpy.ops.wm.save_as_mainfile(filepath=f'{WS}/out/anim/{name}.blend', copy=True); deform(False)
         print(f'BAKED {name}: {c.frames} frames, arm fixes up to {max([max(d["fix"].values()) for d in data] + [0]):.0f} deg')
