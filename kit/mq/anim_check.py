@@ -20,6 +20,7 @@ The checks:
             outside but through its open edge
   through   cloth does not pass through other cloth: no more of a sleeve sits inside the robe, sash or skirt than at rest (an early rig had half a bag in
             the hakama with every other check green), nor does the hanging hair
+  hair      a lock that lay on her still does: it does not float in front of her nor stand out level for longer than a swing lasts, nor sink into her (lies.py; from the front nobody sees it)
   hang      a wide sleeve has weight: its lowest corner does not stay above the wrist for more than a third of a second
   arm       no shoulder, forearm or wrist turns past what a joint can (armfacts.py)
   inside    arm and hand vertices must not go deeper into the torso or head than at rest (the hulls clip.py measures), bare skin or clothes
@@ -38,7 +39,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from bpy_extras.object_utils import world_to_camera_view
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
-from mq import shots, flicker, prop, fall, soft, armfacts
+from mq import shots, flicker, prop, fall, soft, armfacts, lies
 import mq.clip as C
 
 A = sys.argv[sys.argv.index('--') + 1:]; WS = os.path.abspath(A[0]); DRAW = [int(x) for x in A[A.index('--draw') + 1].split('/')] if '--draw' in A else None
@@ -649,6 +650,7 @@ def run():
         V, _, _ = posed(bpy.data.objects[n]); REST[n] = np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1) if len(E) else np.zeros(0)
     # MQ_LIGHT: a candidate of vary.py differs in an arm: what the robe and the skirt cover is as it was, only sleeves, hands and flicker are looked at
     REST_ = not (LIGHT or ONLY); cov = coverage() if REST_ else {}; REST_ and hidden_at_rest(); in_sleeve(); hidden_edges(); lining_edges(); base = {} if ONLY else arm_verts(); deep_in(True); pierced(True); report = []; gates = {}; LAST = {}; SL = {n: sh for n, sh in SHEETS.items() if judged(n)}
+    HAIR = [o for o in meshes if cls.get(o.name) == 'hair' and any(g.name.startswith('hair') for g in o.vertex_groups)] if REST_ else []; ON = lies.Trunk(arm, info, meshes, min(v.co.z for o in HAIR for v in o.data.vertices) - .1) if HAIR else None; LAY = lies.Watch(ON, HAIR) if ON and ON.F else None
     if WITH: fall.put(arm, WS, WANT[0], WITH)
     def half(f, fn, *a):
         if f % (3 if DRAFT else 2 if LIGHT else 1) == 1 % (3 if DRAFT else 2 if LIGHT else 1) or fn not in LAST: LAST[fn] = fn(*a)      # every other frame will do for a candidate, every third for a draft
@@ -656,7 +658,7 @@ def run():
     for name, J in AJ.items():
         if WANT and name not in WANT: continue
         use(name); FL = flicker.Flicker(sys.modules['__main__']); FL.frame = framing(J); n = J['frames'] + (0 if J['loop'] else 1); D = J['data']; os.makedirs(f'{OUT}/anim/{name}', exist_ok=True)
-        faults, notes = motion_checks(name, J); per = {}; worst = []; tips = []; tucked = {}; TUCK.clear()
+        faults, notes = motion_checks(name, J); per = {}; worst = []; tips = []; lay = []; tucked = {}; TUCK.clear()
         for f in range(1, n + 1):
             sc.frame_set(f); bpy.context.view_layer.update(); pts = []
             if f == 1: sc.frame_set(2); sc.frame_set(1); bpy.context.view_layer.update()   # a fresh action evaluates late once
@@ -685,6 +687,7 @@ def run():
                 if cut > .018: per.setdefault(('held', h_, at_), []).append((f, cut)); pts += bad
             for h_, m_ in prop.grasp(sys.modules['__main__']).items() if not ONLY else []: per.setdefault(('grasp' if m_[0] != '~' else 'loose', h_, m_), []).append(f)
             FL.look()
+            if LAY: ON.pose(); lay.append(LAY.look({o.name: posed(o)[0] for o in HAIR}))
             if not ONLY: FL.snap()
             tips.append([[list(Vector(posed(bpy.data.objects[n_])[0][i_]) - P['upperChest'].head) for i_ in sh['watch']] + [list(P[sh['side'] + 'LowerArm'].tail - P['upperChest'].head)] for n_, sh in SL.items()])
             worst.append((len(pts), f, pts))
@@ -699,6 +702,7 @@ def run():
             if any(ONLY in f[1] for f in faults) or any(len(v) > dict(lining=2, hang=10, pierce=3).get(k[0], 0) for k, v in per.items()): FL.views = {}
             for f in range(1, n + 1) if FL.views else []: sc.frame_set(f); bpy.context.view_layer.update(); FL.snap()
         ff, fn, moments = FL.judge(J['loop'], [m['frame'] - 1 for m in J.get('marks', []) if m['name'] == 'hit']); faults += [('flicker', f'{name}: {t}', fr) for t, fr in ff]; notes += fn
+        for t, fr, f, p_ in LAY.faults(lay) if LAY else []: faults.append(('hair', f'{name}: {t}', fr)); worst += [(1000, f, [p_])] if p_ is not None else []      # look_worst shows it from the side
         hits = [m['frame'] - 1 for m in J.get('marks', []) if m['name'] == 'hit'] if J.get('held') and not J['loop'] else []; hf, hn = FL.strike(hits); faults += [('hit', f'{name}: {t}', fr) for t, fr in hf]; notes += hn
         for (k, h_, x_), fr in [(k, v) for k, v in per.items() if len(k) == 3]:
             del per[(k, h_, x_)]
@@ -721,7 +725,7 @@ def run():
         json.dump(faults, open(f'{OUT}/anim/{TO or name}.faults.json', 'w'), default=int)
         if ONLY: return
         no = ('sleeve', 'lining', 'through', 'hang') if DRAFT and SHEETS else ()
-        gates[name] = {k: sum(1 for f in faults if f[0] == k) == 0 for k in ('seen', 'covered', 'sleeve', 'lining', 'through', 'hang', 'arm', 'inside', 'feet', 'floor', 'pops', 'flicker', 'stretch') + (('held',) if J.get('held') else ()) + (('hit',) if hits else ()) if k not in no}
+        gates[name] = {k: sum(1 for f in faults if f[0] == k) == 0 for k in ('seen', 'covered', 'sleeve', 'lining', 'through', 'hang', 'hair', 'arm', 'inside', 'feet', 'floor', 'pops', 'flicker', 'stretch') + (('held',) if J.get('held') else ()) + (('hit',) if hits else ()) if k not in no}
         report += [f'## {name} ({J["frames"]} frames{", loop" if J["loop"] else ""}{": a DRAFT, no sleeve was laid or judged" if no else ": a draft" if DRAFT else ""})', ''] + [f'- FAIL {k}: {m}' for k, m, _ in faults] + [f'- note: {m}' for m in notes] + ['']
         worst.sort(key=lambda w: -w[0]); shots_w = []
         for k, (cnt, f, pts) in enumerate(worst[:3]):
