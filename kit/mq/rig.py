@@ -821,7 +821,7 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
 
     def slim(s, keep=.62, fade=.035):
         """Arms slim down inside wide sleeves, what a suit hides steps back, as the shape key `fit` (on in the rig; a bare outfit turns it off). Not the legs under a skirt: at two thirds, whole again near the hem, they had
-        a knee like a wrist and a calf by the ankle, and every slit, step and swing shows them; full legs came through no skirt in any clip tried."""
+        a knee like a wrist and a calf by the ankle, and every slit, step and swing shows them; full legs came through no skirt in the clips tried, and where a robe is cut too close `skin` and `covered` say so."""
         if not getattr(s, 'sleeve', None) and 'suit' not in s.kind.values() and not s.soft: return
         o = s.ob['body']; X = s.V('body'); Y = X.copy(); bl = [b for b in s.bones if not any(b.startswith(c) for c in s.chains) and not b.endswith(('Helper', 'Twist', 'Soft'))]; names = bl; dom = s.seg_dist(X, bl)[0].argmin(1)
         for n, sl in getattr(s, 'sleeve', {}).items():                     # the arm inside its sleeve, full again toward the cuff
