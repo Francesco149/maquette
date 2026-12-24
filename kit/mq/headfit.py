@@ -160,6 +160,7 @@ def solve(H, V, c, rounds=10, sm=.15, small=.3, cap=.25, rim=()):
             for a, b in zip(r, r[1:]): e = np.zeros(NC); e[[a, b]] = -.3, .3; A2.append(e)
     for r in I: e = np.zeros(NC); e[r[:2]] = 3, -3; A2.append(e)            # and no ridge runs down the middle
     A2 = np.array(A2); tot = sum(v['weight'] for v in V); R0 = A2.T @ A2 * 1.3e-5 / sm ** 2 + np.eye(NC) * 1.3e-5 / small ** 2; R0[I[-1], I[-1]] += 1.3e-5 / .05 ** 2; nose = basis(np.zeros(1), np.array([.6]))[0]; R0 += np.outer(nose, nose) * 10
+    if rim: R0[I[:, 0], I[:, 0]] += 1.3e-5 / .02 ** 2                      # her middle line is the side drawing's: what the far outline asks for belongs to the cheeks
     base = c * 0.
     for it in range(rounds):
         if it and it % 5 == 0: base = c                                    # smooth is asked of each step, not of the whole way: else a third of it is never gone

@@ -110,13 +110,13 @@ def shown(S, q, bald, H):
 Shell.shown = shown
 def middle(H, q): return np.array([hf.project(np.array([[H.cx, H.ny + .25 * H.W, H.chin + h * H.H]]), H.at, q)[0][0] for h in HS])
 def built(K, q, H):
-    """The same of the model's own picture."""
-    E, O, C = [], [], []
+    """The same of the model's own picture, and where the outline is neither hair nor skin: a hat."""
+    E, O, C, U = [], [], [], []
     for (mx, my), h in zip(middle(H, q), HS):
         j = int(my)
-        if not 2 <= j < N - 2: E.append(np.nan); O.append(np.nan); C.append(False); continue
-        k = K[j]; z = np.flatnonzero(k == SKIN); e = z.min() if len(z) and h < .86 else np.nan; E.append((mx - e) / PX); g = (k >= 0) & (k != EAR); O.append(edge(g[:int(mx) + 1][::-1]) / PX); C.append(bool(e == e and (k[max(0, int(e) - 14):max(1, int(e) - 8)] >= 0).any()))
-    return np.array(E), np.array(O), np.array(C)
+        if not 2 <= j < N - 2: E.append(np.nan); O.append(np.nan); C.append(False); U.append(False); continue
+        k = K[j]; z = np.flatnonzero(k == SKIN); e = z.min() if len(z) and h < .86 else np.nan; E.append((mx - e) / PX); g = (k >= 0) & (k != EAR); o = edge(g[:int(mx) + 1][::-1]); O.append(o / PX); U.append(k[int(mx - o + 2)] == REST if o == o else False); C.append(bool(e == e and (k[max(0, int(e) - 14):max(1, int(e) - 8)] >= 0).any()))
+    return np.array(E), np.array(O), np.array(C), np.array(U)
 Shell.tone = lambda s, k: (lambda i: np.array([s.tex[m][int((1 - u[1]) * s.tex[m].shape[0]) % s.tex[m].shape[0], int(u[0] * s.tex[m].shape[1]) % s.tex[m].shape[1]] for m, u in zip(s.mat[i], s.uv[i].mean(1)) if m in s.tex]))(np.flatnonzero(s.kind == k))
 
 def measure(ws, H=None, T=None):
@@ -130,8 +130,8 @@ def share(P, H):
     a, h, t = abs(P[:, 0] - H.cx) / H.W, (P[:, 2] - H.chin) / H.H, (P[:, 1] - H.ny) / H.W; return (hf.hat(h, HH)[:, :, None] * hf.hat(a, AH)[:, None]).reshape(len(P), -1) * np.clip((2.8 - t) / 1.4, 0, 1)[:, None]
 def hair(H, S, V, rounds=3, cap=.45):
     """The hair brought forward or back until its far outline is the drawn one, at the drawings' own angles; in front and from the side it keeps the outline it has. None: no drawing with hair says anything."""
-    V = [v for v in V if not v['bald']]; n = len(AH) * len(HH); g = np.zeros(n); mov = np.isin(S.kind, (HAIR,)); I = np.arange(n).reshape(len(HH), len(AH)); reg = []
-    if not V or not mov.any(): return None
+    V = [v for v in V if not v['bald'] and abs(v['q'][2]) < 6]; n = len(AH) * len(HH); g = np.zeros(n); mov = np.isin(S.kind, (HAIR,)); I = np.arange(n).reshape(len(HH), len(AH)); reg = []
+    if not mov.any() or not any(abs(x) > .12 for v in V for w, hat, _ in [lean(v)] for n, x in w.items() if n in ('brow', 'fringe', 'crown') and not hat[n]): return None
     for M in (I, I.T):
         for l in M:
             for a, b, c in zip(l, l[1:], l[2:]): e = np.zeros(n); e[[a, b, c]] = 1, -2, 1; reg.append(e)
@@ -172,15 +172,19 @@ def sheet(H, V, path):
         R.append(np.hstack([A, B, C, L] if old else [A, B, L]))
     if R: cv2.imwrite(path, np.vstack(R), [cv2.IMWRITE_JPEG_QUALITY, 88])
 MM = lambda H, x: 1000 * H.W * x
+WORD = dict(jaw='jaw', mouth='cheek at mouth height', cheek='cheek under the eye', brow='hair at the brow', fringe='fringe', crown='crown', top='top of the head'); LOW, UP = ('mouth', 'cheek'), ('brow', 'fringe', 'crown', 'top')
+def lean(v):
+    """How much further back than her cheek her brow, fringe and crown lie, beside the drawing. A hat that stands out further than drawn says nothing about her head."""
+    w = bands(v); hat = {n: v['built'][3][(HS >= BANDS[n][0]) & (HS <= BANDS[n][1])].mean() > .5 for n in UP}; a, b = [w[n] for n in LOW if w[n] == w[n]], [w[n] for n in UP if w[n] == w[n] and not (hat[n] and w[n] > 0)]; return w, hat, float(np.mean(a) - np.mean(b)) if a and b and not v['bald'] else np.nan
 def say(H, V):
     """In words, thousandths of her height."""
-    out = []; WORD = dict(jaw='jaw', mouth='cheek at mouth height', cheek='cheek under the eye', brow='head at the brow', fringe='head at the fringe', crown='crown', top='top of the head')
+    out = []
     for v in V:
-        w = bands(v); cov = {n: bool(np.median(v['drawn'][2][(HS >= lo) & (HS <= hi)])) for n, (lo, hi) in BANDS.items()}; far = [n for n, x in w.items() if x == x and abs(x) > (.08 if n in ('jaw', 'mouth', 'cheek') else .12)]
-        if v['bald']: far = [n for n in far if n in ('jaw', 'mouth', 'cheek')]
-        L = [f"her far {WORD[n]} stands {abs(MM(H, w[n])):.0f} further {'out' if w[n] > 0 else 'in' if BANDS[n][1] < 1 else 'back'} than drawn" + (' (there a lock covers it: bring that lock in, or the cheek back)' if w[n] > 0 and n in ('mouth', 'cheek') and cov[n] and not v['bald'] else '') for n in far]
-        lo, hi = [np.nanmean([w[n] for n in k]) if any(w[n] == w[n] for n in k) else np.nan for k in (('mouth', 'cheek'), ('brow', 'fringe', 'crown', 'top'))]; v['lean'] = lo - hi
-        out.append(f"  {v['name']} at {v['q'][0]:.0f} degrees: " + ('; '.join(L) or 'the far outline as drawn') + (f"\n    <- HER HEAD LEANS BACK: brow and crown lie {MM(H, lo - hi):.0f} further back than the cheek does, beside the drawing" if lo - hi > .2 and not v['bald'] else ''))
+        w, hat, L = lean(v); v['lean'] = L; cov = {n: np.median(v['drawn'][2][(HS >= BANDS[n][0]) & (HS <= BANDS[n][1])]) > .5 for n in LOW}; T = []
+        for n, x in w.items():
+            if not abs(x) > (.08 if BANDS[n][1] < 1 else .12) or v['bald'] and n in UP: continue
+            T.append(f"her far {'hat, ' * bool(hat.get(n))}{WORD[n]} stands {abs(MM(H, x)):.0f} further {'out' if x > 0 else 'in' if BANDS[n][1] < 1 else 'back'} than drawn" + (', where a lock covers it: that lock is missing or too far out' if x > 0 and cov.get(n) and not v['bald'] else ''))
+        out.append(f"  {v['name']} at {v['q'][0]:.0f} degrees: " + ('; '.join(T) or 'as drawn') + (f"\n    <- HER HEAD LEANS BACK: beside the drawing brow, fringe and crown lie {MM(H, L):.0f} further back than the cheek" if L > .2 else ''))
     return out
 def rim(H, V):
     """What the pictures say of the far outline of cheek and jaw, for headfit.solve. Where a lock covers it the cheek may end anywhere behind it: then it counts only if hers does not even reach the lock."""
@@ -190,6 +194,15 @@ def rim(H, V):
         d, b = v['drawn'], v['built']; k = (HS < .86) & (HS > .12) & (abs(d[0] - b[0]) < .5) & (True if v['bald'] else ~d[2] | (d[0] > b[0]))
         if k.sum() > 2: out.append(dict(yaw=v['q'][0], h=HS[k], want=d[0][k], weight=1.2 / n if v['bald'] else .8))
     return out
+def agree(H, T, ws, V):
+    """What front and side drawing say the far outline of a head must be at the angle of each three-quarter drawing: [(name, rows [(height, drawn, a round head's, a box's)])]."""
+    foc = T['face_focus']; O = {}; eye = (H.P[H.iris[1][0]][1] - H.ny - .25 * H.W) / H.W if 1 in H.iris else 0
+    for n, yaw in (('front', 0), ('side', 90)):
+        I = cv2.imread(f'{ws}/ref/face_{n}.png', cv2.IMREAD_UNCHANGED).astype('f4'); s = I.shape[1] / foc[3]; q = np.array([yaw, 0, 0, s, 0, 0.]); q[4:] = I.shape[1] / 2 - hf.project(np.array([foc[:3]]), H.at, q)[0][0]; _, a, q = frame(I[..., :3], I[..., 3] / 255, q, H.W); O[n] = np.array([edge(a[int(y), :int(x) + 1][::-1]) / PX if 2 <= int(y) < N - 2 else np.nan for x, y in middle(H, q)])
+    return [(v['name'], [(h, d, *expect(w, f, v['q'][0])) for h, d, w, f in zip(HS, v['drawn'][1], O['front'], O['side'])]) for v in V if not v['bald']]
+def expect(w, f, yaw, c=1.):
+    """The far outline at yaw of a head w wide to that side and f deep in front of the measure's middle line, c from there to its widest place: (round, as far out as any shape goes)."""
+    a = np.radians(yaw); return np.hypot(w * np.cos(a), (f + c) * np.sin(a)) - c * np.sin(a), w * np.cos(a) + f * np.sin(a)
 def finish(ws, H, S, V, c):
     """(what the far outline says in words, FACE.hair's rows or None); look_lean.jpg with the head as both corrections make it."""
     words = ['the far outline at three quarters, thousandths of her height (red drawn, green yours: out/look_lean.jpg):'] + say(H, V); old = {v['name']: bands(v) for v in V}; P = S.T.reshape(-1, 3).copy(); P[:, 1] += H.W * H.fade(P) @ c; S.T = P.reshape(-1, 3, 3); g = hair(H, S, V); most = 0 if g is None else np.abs(g).max()
@@ -201,4 +214,7 @@ def finish(ws, H, S, V, c):
 def main():
     ws = os.path.abspath(sys.argv[1]); H, S, V = measure(ws); sheet(H, V, ws + '/out/look_lean.jpg'); print('\n'.join(say(H, V)))
     for v in V: print('  %-9s' % v['name'] + f"{v['q'][0]:.0f} deg  lean {v['lean']:+.2f}  " + '  '.join(f'{k} {x:+.2f}' for k, x in bands(v).items()))
+    for n, R in agree(H, json.load(open(ws + '/ref/task.json')), ws, V):
+        for b, (lo, hi) in BANDS.items():
+            if lo > 1: x = np.array([[d - e, u - d] for h, d, e, u in R if lo <= h <= hi and d == d and u == u]); print(f'  {n} {b}: drawn beyond a round head by {np.median(x[:, 0]):+.2f}, room to the outermost any head has {np.median(x[:, 1]):+.2f}' if len(x) else f'  {n} {b}: -')
 if __name__ == '__main__': main()
