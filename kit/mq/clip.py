@@ -121,7 +121,7 @@ def dir_of(out, fwd, s):
     return Vector((s * math.sin(o), -math.sin(f), -math.cos(o) * math.cos(f))).normalized()
 
 def rest_angles(d, s):
-    """out and fwd (degrees) of a direction, the inverse of dir_of."""
+    """out and fwd (degrees) of a direction: dir_of's inverse where either is 0, else off by a few degrees (an arm raised to the front by many). The keys of finished clips are tuned on it as it is; library.pose lets no step come of it."""
     return math.degrees(math.atan2(s * d.x, -d.z)), math.degrees(math.atan2(-d.y, (d.x * d.x + d.z * d.z) ** .5))
 
 REST = {}
