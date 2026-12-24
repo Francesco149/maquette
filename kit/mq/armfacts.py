@@ -5,7 +5,7 @@
 A wrist's place and a palm leave a whole circle of elbows, and shoulder, forearm and wrist share the turn between them: `settle` takes over the whole clip the elbow a person would, only in a clip whose own goes past the end of a joint, and only near there: hand and what it holds stay to the millimetre. A hand that rolls right over and back within a second (a film's plate read wrong, a key on top that turns against it) is steadied, as little as will do; its wrist, and all of it at the hit, stay."""
 import math
 import numpy as np
-END = dict(turned=(-88., 110.), rolled=(-105., 105.)); WRIST = (90., 55.); OVER, WHILE = 220., 24      # measured: clips of people and finished ones stay inside (a hand rolls over by 195 at most in 24 frames), arms somebody calls broken do not
+END = dict(turned=(-88., 110.), rolled=(-110., 110.)); WRIST = (90., 62.); OVER, WHILE = 220., 24      # measured on the library, on films and on finished clips: what looks right stays inside but for a few frames another elbow mends; a hand rolls over by 195 at most in 24 frames
 dot = lambda a, b: (a * b).sum(-1)
 unit = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
 def about(v, ax, deg): a = np.radians(deg)[..., None]; return v * np.cos(a) + np.cross(ax, v) * np.sin(a) + ax * dot(ax, v)[..., None] * (1 - np.cos(a))
