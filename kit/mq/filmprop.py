@@ -7,21 +7,30 @@ def chroma(a):
     """Colour without its brightness (L*a*b*, brightness counted a third): a film shades what the start picture has flat."""
     q = cv2.cvtColor(np.asarray(a, np.float32) / 255, cv2.COLOR_BGR2LAB); q[..., 0] *= .33; return q
 def third(VV, prop, cams):
-    """A colour that is neither plate's and lies on one of them (a slipper's strap; a bed the film paints red and leaves a yellow rim of): -> [(which plate, colour)], or nothing. Told from what is around it: it is nowhere on her in the first frame, touches that plate and not the other, is a good part of it, the two together are one solid patch no larger than a plate, which that plate's own colour alone is far from, and it is there, the same, in many of the frames that show but a part of that plate."""
-    C = [chroma(np.array([[c[::-1]]], np.uint8))[0, 0] for c in prop['rgb']]; gap = np.linalg.norm(C[0] - C[1]); got = []; part = [0, 0]; bin_ = lambda L: tuple(np.clip((L / [3, 5, 5] + [2, 26, 26]).astype(int), 0, 51).reshape(-1, 3).T)
+    """Two things a film does with the colours it was given. It paints the side its first frame does not show in a shade of its own (a green far brighter than the model's): -> shade {which plate: colour}. And a colour that is neither plate's and lies on one of them (a slipper's strap; a bed the film paints red and leaves a yellow rim of): -> on [(which plate, colour)]. Both are nowhere on her in the first frame, the same in many frames, and a solid patch of a plate's size; the first has that plate's hue, the second touches that plate and not the other, is a good part of it, the two together no larger than a plate, which that plate's own colour alone is far from."""
+    C = [chroma(np.array([[c[::-1]]], np.uint8))[0, 0] for c in prop['rgb']]; gap = np.linalg.norm(C[0] - C[1]); got = []; own = [[], []]; part = [0, 0]; bin_ = lambda L: tuple(np.clip((L / [3, 5, 5] + [2, 26, 26]).astype(int), 0, 51).reshape(-1, 3).T)
     for V, cam in zip(VV, cams):
         full = prop['area'] * float(cam[9]) ** 2; r = int(1.6 * full ** .5); H, W = V[0].shape[:2]; S, m0 = first(prop, cam, H, W); q = np.stack([*np.meshgrid(np.arange(W), np.arange(H))], -1) - m0; off = np.einsum('...i,ij,...j->...', q, np.linalg.inv(S + np.eye(2) * 9), q) > 9; L0 = chroma(V[0])[off]; pal = np.zeros((52, 52, 52), np.float32); np.add.at(pal, bin_(L0), 1); pal = cv2.dilate((pal > .015 * full).astype(np.uint8).reshape(52, -1), np.ones((3, 1))).reshape(52, 52, 52); pal = np.stack([cv2.dilate(q, np.ones((3, 3))) for q in pal])
         for t in range(0, len(V), 2):
             L = chroma(V[t]); D = [np.linalg.norm(L - c, axis=-1) for c in C]; M = [cv2.morphologyEx(((D[i] < min(30, .5 * gap)) & (D[i] < D[1 - i])).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)) for i in (0, 1)]; new = ((pal[bin_(L)].reshape(H, W) == 0) & (np.minimum(*D) > 20)).astype(np.uint8); new = cv2.morphologyEx(new, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)); n, lab, st, ce = cv2.connectedComponentsWithStats(new)
             for i in (0, 1): k = cv2.connectedComponentsWithStats(M[i])[2][1:, 4]; part[i] += int(k.size and .04 * full < k.max() < .6 * full)
             for j in range(1, n):
-                if not .25 * full < st[j, 4] < 1.2 * full: continue
+                if not .12 * full < st[j, 4] < 1.2 * full: continue
+                c = np.median(L[lab == j], 0); turn = [abs((hue(c) - hue(q) + 180) % 360 - 180) for q in C]; mine = (np.linalg.norm(L0 - c, axis=1) < 8).sum() > .04 * full
+                if min(turn) < 30 and np.hypot(*c[1:]) > 25:      # a plate in another light keeps its hue
+                    if not mine and whole((lab == j).astype(np.uint8), 0, full): own[int(np.argmin(turn))].append(c)
+                    continue
+                if mine or st[j, 4] < .25 * full: continue
                 g = cv2.dilate((lab == j).astype(np.uint8), np.ones((9, 9), np.uint8)); a = [int((m & g).sum()) for m in M]; i = int(a[1] > a[0])
-                c = np.median(L[lab == j], 0); turn = [abs((hue(c) - hue(q) + 180) % 360 - 180) for q in C]      # a plate in another light keeps its hue
-                if a[i] < max(12, .02 * st[j, 4]) or a[1 - i] > .25 * a[i] or int((M[i] & cv2.dilate(g, np.ones((15, 15), np.uint8))).sum()) > .6 * full or (min(turn) < 30 and np.hypot(*c[1:]) > 25) or (np.linalg.norm(L0 - c, axis=1) < 8).sum() > .04 * full: continue
+                if a[i] < max(12, .02 * st[j, 4]) or a[1 - i] > .25 * a[i] or int((M[i] & cv2.dilate(g, np.ones((15, 15), np.uint8))).sum()) > .6 * full: continue
                 if whole((lab == j).astype(np.uint8), M[i], full): got.append((i, *c, st[j, 4] / full))
-    if len(got) < 12: return []
-    X = np.array(got); mid = np.median(X[:, 1:4], 0); same = np.linalg.norm(X[:, 1:4] - mid, axis=1) < 14; i = int(np.median(X[same, 0])); return [(i, mid)] if same.sum() >= max(12, .7 * len(X), .25 * part[i]) and (X[same, 0] == i).mean() > .9 else []
+    shade = {}
+    for k, X in enumerate(own):
+        if len(X) < 12: continue
+        X = np.array(X); q = np.median(X, 0)
+        if (np.linalg.norm(X - q, axis=1) < 14).mean() > .7: shade[k] = q
+    if len(got) < 12: return shade, []
+    X = np.array(got); mid = np.median(X[:, 1:4], 0); same = np.linalg.norm(X[:, 1:4] - mid, axis=1) < 14; i = int(np.median(X[same, 0])); return shade, [(i, mid)] if same.sum() >= max(12, .7 * len(X), .25 * part[i]) and (X[same, 0] == i).mean() > .9 else []
 def first(prop, cam, H, W): P = np.stack([cam[:3], -cam[3:6]]) * float(cam[9]); return P @ prop['cov'] @ P.T, P @ (prop['mid'] - cam[6:9]) + [W / 2, H / 2]      # the plate in the first frame, as this camera sees it: spread, middle
 hue = lambda c: np.degrees(np.arctan2(c[2], c[1]))
 def whole(x, m, full):
@@ -51,6 +60,7 @@ def observe(V, prop, cam):
         return m, no
     for f in V:
         L = chroma(f); best = None; D = [np.linalg.norm(L - c, axis=-1) for c in C]
+        for k, c in prop.get('shade', {}).items(): D[k] = np.minimum(D[k], 1.5 * np.linalg.norm(L - c, axis=-1))
         for i in (0, 1):
             m = ((D[i] < min(30, .5 * gap)) & (D[i] < D[1 - i])).astype(np.uint8); m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)); m, no = laid(m, i); m2 = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8)); n, lab, st, ce = cv2.connectedComponentsWithStats(m2)      # fingers across it cut it in two
             for j in range(1, n):
