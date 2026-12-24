@@ -1,4 +1,4 @@
-# The project page: site/ as it is, plus the film from the newest release that has it (large files stay out of git).
+# The project page: site/ as it is, plus the film and the pictures and clips of the characters' pages from their releases (large files stay out of git).
 name: page
 on:
   push: { branches: [master], paths: [site/**, .github/workflows/pages.yml] }
@@ -12,6 +12,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: gh release download film --dir site/vid --pattern 'film-*.mp4' && ls -la site/vid
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: gh release download cast --pattern cast-1.tar --output - | tar -x -C site && du -sh site/cast/*
         env: { GH_TOKEN: "${{ github.token }}" }
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

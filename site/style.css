@@ -43,6 +43,10 @@ header.stage { padding-bottom: clamp(2rem, 5vw, 3.5rem) }
 #ruler { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none }
 .tag { position: absolute; bottom: .4rem; font: 500 .8rem JBMono, monospace; background: var(--paper); padding: .1rem .4rem; z-index: 1 } .tag.l { left: 0 } .tag.r { right: 0 }
 
+#cast .two { align-items: end; margin-bottom: 1.8rem } #cast .two > * { margin: 0 }
+.cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem } .cards a { text-decoration: none; display: block; line-height: 1.4 } .cards video { width: 100%; border-radius: 6px; background: var(--c); box-shadow: 0 0 0 0 var(--ink); transition: box-shadow .15s } .cards a:hover video { box-shadow: 0 0 0 4px var(--ink) }
+.cards strong { display: block; font: italic 900 2.3rem/1 Sofia, sans-serif; margin: .9rem 0 .4rem } .cards strong::after { content: " →"; font-style: normal } .cards span { display: block; color: var(--soft); font-size: 1rem } .cards a:hover { color: var(--ink) } .rule { border-top: 1px solid var(--line) }
+
 .dark { background: var(--dark); color: #e6ebe0 } #taught { margin-top: 4.5rem } .loops + .cols { margin-top: 2.6rem } .cols + .loops { margin-top: 2.6rem } .dark .cols + .cols { margin-top: 2.2rem; padding-top: 2.2rem; border-top: 1px solid #2b3d34 } .loops + .cap { margin-bottom: 2.6rem }
 pre { margin: 0; overflow-x: auto; font: 500 .86rem/1.65 JBMono, monospace; padding: 1.2rem 1.3rem; background: #16251d; border-radius: 6px; color: #d4e2d8 }
 pre i { color: #8fa598; font-style: normal } pre.paper { background: #f7f6ec; color: var(--ink) } pre.paper b { color: var(--red); font-weight: 500 }
@@ -64,6 +68,7 @@ footer { border-top: 1px solid var(--line); padding-block: 2rem 3rem; color: var
 
 @media (max-width: 860px) {
   .two, .two.rev, .cols { grid-template-columns: minmax(0, 1fr) } .two.rev > .text { order: 0 } .board { max-width: 420px } .profile text { font-size: 21px }
+  .cards { grid-template-columns: 1fr 1fr; gap: 1.4rem 1rem } .cards strong { font-size: 1.9rem } #cast .two { gap: 1rem }
   .loops.pairs { grid-template-columns: 1fr } .loops.pairs figure:first-child { grid-column: auto } .loops.pairs figure:first-child video { aspect-ratio: 15 / 13 }
   .loops { grid-template-columns: 1fr 1fr } .loops figure, .loops .half { grid-column: auto } .loops .half video { aspect-ratio: 1 } .loops figure:first-child { grid-column: span 2 } .loops figure:first-child video { aspect-ratio: 3 / 2; object-fit: cover; object-position: 50% 40% } .say { flex-direction: column; align-items: stretch } .probe { min-height: 24em; font-size: .78rem }
 }

@@ -42,8 +42,8 @@ git clone https://github.com/Francesco149/maquette && cd maquette
 
 | | |
 |---|---|
-| Modelling a chibi from a turnaround | works: two characters finished so far |
-| Full-size figures, slim to curvy | the whole chain works on a test doll (`examples/doll_full`): model, face, rig, clips, soft parts that swing. No character from a drawing yet |
+| Modelling a chibi from a turnaround | works: Kaede, [Kotama](https://francesco149.github.io/maquette/kotama.html) and [Strelka](https://francesco149.github.io/maquette/strelka.html), each step on show |
+| Full-size figures, slim to curvy | works: [Rabu](https://francesco149.github.io/maquette/rabu.html) and [Shino](https://francesco149.github.io/maquette/shino.html), with soft parts that swing. More can go wrong than with a chibi: knees, armpits, a neckline that moves |
 | Starting a second character from a finished one | works, speed not measured |
 | **Rig and animation** | **work in progress.** The ready moves are clean (nothing snaps, cloth included, each joint as steady as in professional clips) but the hand-written ones are not as natural as a good animator's. So the agent now starts from a library of clips made by a person, fitted to her body, or lets a video model act an action out on her and keys from that |
 
@@ -59,5 +59,5 @@ Agents started in the background run shell commands without asking you each time
 
 ## Licence
 
-The code is [MIT](LICENSE). What you make with it is yours. Kaede, the character in the film, with her drawing, pictures and film, is not part of the licence. The clips in [`kit/library`](kit/library/README.md), most of them by [Quaternius](https://quaternius.com), are CC0. The page's fonts are under the [OFL](site/fonts/OFL.txt).
+The code is [MIT](LICENSE). What you make with it is yours. Kaede and the other characters on the project page, with their drawings, pictures and films, are not part of the licence. The clips in [`kit/library`](kit/library/README.md), most of them by [Quaternius](https://quaternius.com), are CC0. The page's fonts are under the [OFL](site/fonts/OFL.txt).
 Not affiliated with OpenAI, Google, Microsoft, Anthropic or the Blender Foundation.

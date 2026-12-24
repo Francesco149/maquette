@@ -1,0 +1,28 @@
+/* The characters' own pages (written by a program): style.css, tinted with each one's colour (--c, her backdrop) and a deep one for words (--deep). */
+.cast { --dark: color-mix(in srgb, var(--c) 10%, #0b0f0d); --mint: color-mix(in srgb, var(--c) 70%, #fff) }
+.cast .stage { background: radial-gradient(130% 90% at 50% 35%, color-mix(in srgb, var(--c) 44%, #0b0f0d), var(--dark) 78%) }
+.cast .bar { flex-wrap: wrap; gap: .3rem 1.4rem } .cast .bar strong a { text-decoration: none; color: inherit } .bar [aria-current] { text-decoration-color: var(--c); text-decoration-thickness: .2em }
+.who { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 1rem clamp(2rem, 5vw, 4.5rem); align-items: end; margin-bottom: 2rem } .who h1 { font-size: clamp(4rem, 12vw, 8.6rem); margin: 0; line-height: .82; padding-bottom: .08em } .who p { max-width: 58ch } .who p:last-child { margin: 0 }
+.four, .three { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem } .three { grid-template-columns: repeat(3, 1fr); margin: 1.4rem 0 1rem } .three.n2 { grid-template-columns: repeat(2, 1fr); max-width: 780px }
+.cast figure { margin: 0; min-width: 0 } .cast figure video, .cast figure img { width: 100%; height: auto; border-radius: 6px; background: var(--c) } .cast figcaption { font: 500 .88rem/1.4 JBMono, monospace; padding-top: .5rem; color: var(--soft) } .cast .stage figcaption, .tint figcaption { color: color-mix(in srgb, var(--c) 35%, #cfd8d0) }
+.cast img { cursor: zoom-in } img.z { position: fixed; inset: 0; width: 100vw !important; height: 100dvh !important; object-fit: contain; background: #0b0f0df2 !important; z-index: 9; cursor: zoom-out; border-radius: 0 !important }
+
+.tint { background: var(--dark); color: #e9ede4 } .tint :focus-visible { outline-color: var(--c) }
+#film h2 + p { margin-bottom: 1.6rem } #grow { width: 100%; border-radius: 6px; background: var(--dark); cursor: pointer } #seek { width: 100%; margin: .9rem 0 0; display: block; height: 1.8rem; accent-color: var(--c) } #cap { display: none }
+
+.step { padding-block: clamp(2.4rem, 5vw, 3.8rem); border-top: 1px solid var(--line) } .step:first-child { border: 0; padding-top: clamp(3.5rem, 8vw, 6.5rem) } .steps { padding-bottom: clamp(2rem, 5vw, 4rem) }
+.t { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 0 clamp(2rem, 5vw, 4.5rem); align-content: start } .t > * { grid-column: 2 } .t > h2, .t > h3, .t > h4 { grid-column: 1; margin: 0 } .t > h2 { font-size: clamp(2rem, 3.4vw, 2.7rem); grid-row: 1 / span 9 } .t > h3 { font-size: clamp(2rem, 3.4vw, 2.7rem); grid-row: 1 / span 9 } .t > h4 { font: 800 1.5rem/1.1 Sofia, sans-serif; grid-row: 1 / span 9 }
+.clock { font: 500 .95rem/1.5 JBMono, monospace; color: var(--deep); margin-bottom: .5rem } .tint .clock { color: var(--c) }
+.pics { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 1rem; margin-top: 1.5rem; align-items: start } .pics.n1 { max-width: 640px } .pics.n2 { max-width: 900px }
+.ba { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1.5rem } .ba.n1 { max-width: 900px } .side { background: #dddccb; border-radius: 8px; padding: .8rem } .side.done { background: color-mix(in srgb, var(--c) 45%, var(--paper)) } .side > b { font: 800 1.25rem/1 Sofia, sans-serif } .side > div { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: .6rem; margin-top: .6rem } .cast .side figcaption { color: var(--ink) }
+
+#moves article { margin-top: clamp(3rem, 7vw, 5.5rem) } .reading { margin-bottom: 1.6rem !important } #moves ul { margin: 0 0 1.1rem; padding-left: 1.1em; max-width: 62ch } #moves li { margin-bottom: .5rem } #moves li::marker { color: var(--c) }
+dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); gap: 1.6rem 1.5rem; margin: 1.6rem 0 2.2rem } dt { font: 900 italic 2.6rem/1 Sofia, sans-serif; color: var(--deep); white-space: nowrap } dd { margin: .3rem 0 0; color: var(--soft); font-size: 1rem; line-height: 1.35 }
+.btn.quiet { background: none; color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink) } .btn.quiet:hover { color: #fff; background: var(--green); box-shadow: none } .go { display: flex; flex-wrap: wrap; gap: .8rem }
+
+@media (max-width: 860px) {
+  .cast .bar { gap: .3rem 1rem; font-size: .95rem } .ba.n1 { grid-template-columns: 1fr 1fr; gap: .6rem } .ba.n1 .side { padding: .5rem } dl { grid-template-columns: 1fr 1fr } .reading { overflow-x: auto } .cast .reading img { width: 860px; max-width: none }
+  .who, .t { grid-template-columns: minmax(0, 1fr) } .t > *, .t > h2, .t > h3, .t > h4 { grid-column: 1; grid-row: auto } .t > h2, .t > h3 { margin-bottom: .4rem } .t > h4 { margin-bottom: .6rem }
+  .four { grid-template-columns: 1fr 1fr } .ba:not(.n1) { grid-template-columns: minmax(0, 1fr) } .pics { grid-auto-flow: row; grid-template-columns: 1fr 1fr } .pics.n1 { grid-template-columns: 1fr } .pics.n3 figure:first-child { grid-column: 1 / -1 }
+  .three { grid-template-columns: 1fr 1fr } .three.n3 figure:last-child { grid-column: 1 / -1; order: -1 } #cap { display: block; min-height: 3.2em; margin: .5rem 0 0; font-weight: 600 }
+}

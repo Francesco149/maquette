@@ -18,6 +18,7 @@
 <header class="stage">
   <nav class="wrap bar">
     <strong>maquette</strong>
+    <a href="#cast">Characters</a>
     <a href="#yours">Use it</a>
     <a href="https://github.com/Francesco149/maquette">GitHub</a>
   </nav>
@@ -27,12 +28,25 @@
       <source src="vid/film-540p.mp4" type="video/mp4" media="(max-width: 640px)">
       <source src="vid/film-1080p.mp4" type="video/mp4">
     </video>
-    <p class="cap">Fifteen hours in 74 seconds, no sound. Nothing is staged: the session's 1,430 commands were replayed from its log, and the replay ends in the delivered file, byte for byte. Only the closing turn shows something newer: her sleeves, <a href="#sleeves">cut again</a> so that they can hang.</p>
+    <p class="cap">Kaede, the first one: fifteen hours in 74 seconds, no sound. Nothing is staged: the session's 1,430 commands were replayed from its log, and the replay ends in the delivered file, byte for byte. Only the closing turn shows something newer: her sleeves, <a href="#sleeves">cut again</a> so that they can hang. Her arms, hands and mouth were rebuilt after that: the rest of this page shows her as she is now.</p>
   </div>
 </header>
 
 <main>
-<section class="wrap two" id="measure">
+<section class="wrap" id="cast">
+  <div class="two">
+    <h2>Four more, with every step on show</h2>
+    <p>Each of them began as a few drawings. An agent modelled her, gave her a skeleton and taught her four moves, with the kit on this page. Her own page shows every build in order, what went wrong and how it was put right.</p>
+  </div>
+  <div class="cards">
+      <a href="kotama.html" style="--c: #dab689"><video src="cast/kotama/win.mp4" poster="cast/kotama/win.jpg" muted loop playsinline preload="none" width="720" height="960"></video><strong>Kotama</strong><span>A cat spirit, 412 years old, who wears her heated table: the quilt as a skirt, the top as a hat.</span></a>
+      <a href="rabu.html" style="--c: #c98ea2"><video src="cast/rabu/win.mp4" poster="cast/rabu/win.jpg" muted loop playsinline preload="none" width="720" height="960"></video><strong>Rabu</strong><span>She calls herself the umpire. The score on her hip says 11 to 0, and it never changes.</span></a>
+      <a href="shino.html" style="--c: #9e95bf"><video src="cast/shino/ready.mp4" poster="cast/shino/ready.jpg" muted loop playsinline preload="none" width="720" height="960"></video><strong>Shino</strong><span>Landlady of a hot-spring inn. Her racket is one of the guest slippers.</span></a>
+      <a href="strelka.html" style="--c: #7c9cbc"><video src="cast/strelka/win.mp4" poster="cast/strelka/win.jpg" muted loop playsinline preload="none" width="720" height="960"></video><strong>Strelka</strong><span>A dog-girl cosmonaut, back from orbit, who has been fetching balls ever since.</span></a>
+  </div>
+</section>
+
+<section class="wrap two rule" id="measure">
   <div class="text">
     <h2>It measures the drawing</h2>
     <p>Language models draw well, but when they guess where a point goes, they guess badly. So this one does not guess. The drawing and the 3D scene share one frame: she is 1 tall, and her feet stand at 0. The agent asks for a line across the drawing and gets every colour edge on it. Then it types those numbers into the model.</p>
@@ -74,7 +88,7 @@ FACE = Face(.126, .6245, .719, -.129, EYE,
             profile=PROFILE, outline=OUTLINE, …)
 EXPR = Expr(FACE, mouth=(.6542, .0085))</code></pre>
       <img src="img/turn.webp" width="1305" height="678" loading="lazy" alt="The finished model as clay with its wire, from three-quarter, side and back">
-      <p class="cap">73 parts, 7,780 quads, no triangles, six textures.</p>
+      <p class="cap">85 parts, 8,621 quads, 42 triangles, six textures.</p>
     </div>
   </div>
 </section>
@@ -123,7 +137,7 @@ EXPR = Expr(FACE, mouth=(.6542, .0085))</code></pre>
   </div>
   <div class="cols">
     <p>GPT-6.3 Astra worked for 15 hours without a person touching the mesh: 1,438 calls, and it looked at 1,837 pictures. It read 154 million tokens, 94% of them from cache, and wrote 0.8 million. At list prices that is 160 to 190 US dollars; we ran it on a ChatGPT plan.</p>
-    <p>Two thirds of that came after every check was green. Four blind reviews in a row still said FAIL, with seven, five, five and three serious faults. The agent worked on the last three by itself, and no fifth reviewer looked. The kit now asks for one review and then stops, and a second character can start from the body and face of the first. How much faster that is, we have not measured yet.</p>
+    <p>Two thirds of that came after every check was green. Four blind reviews in a row still said FAIL, with seven, five, five and three serious faults. The agent worked on the last three by itself, and no fifth reviewer looked. The kit now asks for one review and then stops. <a href="strelka.html">Strelka</a>, the latest, took under eight hours, her four clips included.</p>
   </div>
 </section>
 
@@ -165,25 +179,25 @@ EXPR = Expr(FACE, mouth=(.6542, .0085))</code></pre>
       </div>
       <div>
         <h3>From a film of herself</h3>
-        <p>Nobody has animated her giggle. So a video model acts it out, starting from a render of her. The kit then reads the film by comparing her with herself: it renders her once more with her head nodded, her eyes shut, her mouth open, and knows how each of those looks.</p>
-        <p>Hands, head, back, weight and face become keys. Most drafts pass every check untouched. The agent adds what the film cannot tell, such as which fingers point.</p>
+        <p>Nobody has animated her giggle. So a video model acts it out, starting from a render of her that shows the front, the side and her face at once. Every point of that first picture is a known point of her. The kit follows them through the film and moves her bones along.</p>
+        <p>That gives a draft. The agent then lays the clip under the film, looks close, and puts right what a film cannot tell: what the fingers do, what a hand touches, how a cuff falls.</p>
       </div>
     </div>
     <div class="loops pairs">
       <figure><video src="vid/pair_giggle.mp4" muted loop playsinline preload="none" width="960" height="832"></video><figcaption>giggle: film, rig</figcaption></figure>
-      <figure><video src="vid/pair_startle.mp4" muted loop playsinline preload="none" width="960" height="832"></video><figcaption>startled: film, rig</figcaption></figure>
+      <figure><video src="vid/pair_hair.mp4" muted loop playsinline preload="none" width="960" height="832"></video><figcaption>hair: film, rig</figcaption></figure>
       <figure><video src="vid/pair_wave.mp4" muted loop playsinline preload="none" width="960" height="832"></video><figcaption>wave: film, rig</figcaption></figure>
     </div>
     <p class="cap">Left, the video model's film. Right, the same moment on the rig. The film is only the teacher: its hands melt, its arms grow, and now and then it adds a third. The clip is bones and simulated cloth.</p>
     <div class="loops pairs">
       <figure><video src="vid/pair_cheer.mp4" muted loop playsinline preload="none" width="960" height="832"></video><figcaption>cheer: film, rig</figcaption></figure>
-      <figure><video src="vid/pair_think.mp4" muted loop playsinline preload="none" width="960" height="832"></video><figcaption>think: film, rig</figcaption></figure>
-      <figure><video src="vid/pair_sneeze.mp4" muted loop playsinline preload="none" width="960" height="832"></video><figcaption>sneeze: film, rig</figcaption></figure>
+      <figure><video src="vid/pair_pout.mp4" muted loop playsinline preload="none" width="960" height="832"></video><figcaption>pout: film, rig</figcaption></figure>
+      <figure><video src="vid/pair_peace.mp4" muted loop playsinline preload="none" width="960" height="832"></video><figcaption>peace: film, rig</figcaption></figure>
     </div>
     <h3 class="after">Then everybody can</h3>
     <div class="bodies"><video src="vid/bodies.mp4" muted loop playsinline preload="none" width="1440" height="832"></video></div>
     <p class="cap">One clip, three bodies: the girl it was made on, a taller one in wider clothes, and the kit's test doll. A finished clip goes into the library as places, not as angles. A hand on the mouth finds the mouth of whoever plays it, and everybody starts from her own way of standing. The library now holds 38 clips by an animator and 28 of our own.</p>
-    <p class="cap">It is not finished. Fingers and palms are still set by hand, crossed arms are not read, a hand above the cheek is out of reach for arms this short, and running or sitting needs other clothes than these. If you know how to do this well, <a href="https://github.com/Francesco149/maquette/issues">tell us</a>.</p>
+    <p class="cap">It is not finished. A film does not say what fingers do, a full turn cannot be read yet, a hand above the cheek is out of reach for arms this short, and running or sitting needs other clothes than Kaede's. If you know how to do this well, <a href="https://github.com/Francesco149/maquette/issues">tell us</a>.</p>
   </div>
 </section>
 
@@ -199,7 +213,7 @@ EXPR = Expr(FACE, mouth=(.6542, .0085))</code></pre>
     </div>
     <div>
       <h3>You bring the models</h3>
-      <p>An agent that can look at pictures. We recommend <strong>GPT-6.3 Astra</strong>, in Freehand or Codex, because it sees finer detail than any other model we tried. We have no affiliation with OpenAI. Others can be plugged in; only Astra has finished a character so far.</p>
+      <p>An agent that can look at pictures. We recommend <strong>Claude Opus</strong>, in Claude Code, or <strong>GPT-6.3 Astra</strong>, in Freehand or Codex: both have finished several characters. We are not affiliated with anyone. Others can be plugged in; nobody has finished a character with them yet.</p>
       <p>An image generator, if you have only one drawing. We used Nano Banana 3.</p>
       <p>Blender 5.3, uv and ffmpeg, on macOS or Linux.</p>
     </div>
@@ -209,7 +223,7 @@ EXPR = Expr(FACE, mouth=(.6542, .0085))</code></pre>
 </main>
 
 <footer class="wrap">
-  <p>The code is MIT licensed. Kaede, her drawing, model and film are not part of that licence. Not affiliated with OpenAI, Google, Microsoft or the Blender Foundation. This page sets no cookies and counts nobody.</p>
+  <p>The code is MIT licensed. The characters, their drawings, models and films are not part of that licence. Not affiliated with Anthropic, OpenAI, Google, Microsoft or the Blender Foundation. This page sets no cookies and counts nobody.</p>
 </footer>
 <script src="page.js"></script>
 </body>
