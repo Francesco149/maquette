@@ -44,7 +44,7 @@ def prop_loss(G):
     e = 0.; D = G[:, ix[PROP + 'Hand']] @ iG0[ix[PROP + 'Hand']]; R_ = D[:, :3, :3]; m = torch.einsum('tij,j->ti', R_, pm) + D[:, :3, 3]; n = torch.einsum('tij,j->ti', R_, pn); C = R_ @ pc @ R_.transpose(1, 2)
     for o in obs:
         q = o['prop']; A_ = torch.stack([o['r'], -o['u']]) * o['px']; d = torch.linalg.cross(o['r'], o['u']); c = (m + n * (q['side'] * ph)[:, None] - o['o']) @ A_.T + torch.tensor([o['wh'][0] / 2, o['wh'][1] / 2], dtype=torch.float32); hub = lambda x: torch.where(x < 1, .5 * x * x, x - .5); seen = (q['side'] != 0).float(); sure = q['sure'] * TRUST
-        e = e + (hub((c - q['c']).norm(dim=1) / o['px'] * 1000 / 7.) * (sure + (.12 + .5 * (1 - TRUST)) * seen) * 26).sum() / T + (hub(((A_ @ C @ A_.T - q['K']) / (p0 * o['px'] ** 2)).flatten(1).norm(dim=1) / .10) * sure * 16).sum() / T + (torch.relu(.06 - q['side'] * (n @ d)) * (.3 * seen * TRUST + sure) * 240).sum() / T
+        e = e + (hub((c - q['c']).norm(dim=1) / o['px'] * 1000 / 7.) * (sure + (.12 + .5 * (1 - TRUST) * (q['area'] > .1)) * seen) * 26).sum() / T + (hub(((A_ @ C @ A_.T - q['K']) / (p0 * o['px'] ** 2)).flatten(1).norm(dim=1) / .10) * sure * 16).sum() / T + (torch.relu(.06 - q['side'] * (n @ d)) * (.3 * seen * TRUST + sure) * 240).sum() / T
     return e / len(obs) + (hub(torch.atan2(torch.linalg.cross(n, PW).norm(dim=1), (n * PW).sum(1)) / .2) * (PS + .15) * TRUST).sum() * 9 / T
 def exp(w):
     """Turn vectors to matrices."""
@@ -221,18 +221,20 @@ with torch.no_grad():                                                      # an 
             good = np.flatnonzero(~bad.numpy())
             for n in ('UpperArm', 'Elbow', 'Twist', 'Hand', 'Shoulder'): x = X[s + n].detach().numpy(); X[s + n].copy_(torch.tensor(np.stack([np.interp(np.arange(T), good, x[good, i]) for i in range(x.shape[1])], 1), dtype=torch.float32))
             print(f'{s} arm: {int(bad.sum())} frames begun anew')
+SPECK = .12                                                                 # less of it is a speck of that colour: the plate is hidden or smeared, and nobody relied on it
 def untrue(G):
-    """Frames in which the held thing's plate cannot be what the film shows: turned as it would have to be, most of it is not there; or it asks for a joint past its end. And why."""
-    D = G[:, ix[PROP + 'Hand']] @ iG0[ix[PROP + 'Hand']]; n = torch.einsum('tij,j->ti', D[:, :3, :3], pn); lack = torch.zeros(T); good = torch.zeros(T); part = torch.ones(T)
-    for o in obs: q = o['prop']; want = (n @ torch.linalg.cross(o['r'], o['u'])).abs(); s = (q['side'] != 0) & (want > .35); r = q['area'] / want.clamp_min(.05); lack += s & (r < .45); good += s & (r >= .45); part = torch.where(s, torch.minimum(part, r), part)
-    a, r, b, c = joints(G, PROP); past = torch.stack([a - 110, -88 - a, r.abs() - 110, ((b / 90) ** 2 + (c / 62) ** 2).sqrt() * 62 - 62]).max(0).values; small = lack > good; past = past.where(past > 5, past * 0); w = lambda x: cv2.morphologyEx(x.numpy().astype(np.uint8)[None], cv2.MORPH_CLOSE, np.ones((1, 5), np.uint8))[0] > 0; m = w(small | (past > 0)); m = cv2.morphologyEx(np.uint8(m)[None], cv2.MORPH_OPEN, np.ones((1, 3), np.uint8))[0] > 0
-    return torch.tensor(m), small, past, part
+    """Frames in which the held thing's plate cannot be what the film shows: turned as it would have to be, most of it is not there; or it lies elsewhere than it is seen; or it asks for a joint past its end. And why."""
+    D = G[:, ix[PROP + 'Hand']] @ iG0[ix[PROP + 'Hand']]; n = torch.einsum('tij,j->ti', D[:, :3, :3], pn); m = torch.einsum('tij,j->ti', D[:, :3, :3], pm) + D[:, :3, 3]; far = torch.zeros(T); lack = torch.zeros(T); good = torch.zeros(T); part = torch.ones(T); see_ = [(o['prop'], (n @ torch.linalg.cross(o['r'], o['u'])).abs()) for o in obs]; own = [float(q['area'][0] / w[0]) for q, w in see_ if q['side'][0] != 0 and w[0] > .35]; own = min(1., max(.3, float(np.median(own)))) if own else 1.      # what a film shows of a whole plate: in the first frame she stands as she was drawn
+    for q, want in see_: r = q['area'] / want.clamp_min(.05) / own; s = (q['side'] != 0) & (want > .35) & (r > SPECK); lack += s & (r < .45); good += s & (r >= .45); part = torch.where(s, torch.minimum(part, r), part)
+    for o in obs: q = o['prop']; c = torch.stack([o['wh'][0] / 2 + (m - o['o']) @ o['r'] * o['px'], o['wh'][1] / 2 - (m - o['o']) @ o['u'] * o['px']], 1); far += ((q['side'] != 0) & (q['area'] > SPECK * own)) * (((c - q['c']).norm(dim=1) / o['px'] > .08) * 2. - 1)
+    a, r, b, c = joints(G, PROP); past = torch.stack([a - 110, -88 - a, r.abs() - 110, ((b / 90) ** 2 + (c / 62) ** 2).sqrt() * 62 - 62]).max(0).values; small = lack > good; past = past.where(past > 5, past * 0); w = lambda x: cv2.morphologyEx(x.numpy().astype(np.uint8)[None], cv2.MORPH_CLOSE, np.ones((1, 5), np.uint8))[0] > 0; away = far > 0; m = w(small | away | (past > 0)); m = cv2.morphologyEx(np.uint8(m)[None], cv2.MORPH_OPEN, np.ones((1, 2), np.uint8))[0] > 0      # a single frame is smoothed over anyway
+    return torch.tensor(m), small, away, past, part
 ENDS = True; run(520, .6, 1., .8)
 if PROP:
-    with torch.no_grad(): m, small, past, part = untrue(fk(X))
+    with torch.no_grad(): m, small, away, past, part = untrue(fk(X))
     if m.any():
-        k = np.flatnonzero(m.numpy()); at = ', '.join(f'{g[0] / fps * 30:.0f}-{g[-1] / fps * 30:.0f}' for g in np.split(k, np.flatnonzero(np.diff(k) > 1) + 1)); why = ([f'as little as {float(part[m & small].min()):.0%} of its side is seen'] if (m & small).any() else []) + ([f'to hold it so a joint would go {float(past[m].max()):.0f} deg past its end'] if (m & (past > 0)).any() else [])
-        print(f"NOTE the {held} is not read right in frames {at} (30 a second): {' and '.join(why)}. There the arm goes by its own points and only by where the {held} is: hold it against the film (./mq.sh hand CLIP FILM {PROP[0].upper()} arm)", flush=True)
+        k = np.flatnonzero(m.numpy()); at = ', '.join(f'{g[0] / fps * 30:.0f}-{g[-1] / fps * 30:.0f}' for g in np.split(k, np.flatnonzero(np.diff(k) > 1) + 1)); why = ([f'as little as {float(part[m & small].min()):.0%} of its side is seen'] if (m & small).any() else []) + (['it is seen elsewhere than she could hold it'] if (m & away).any() else []) + ([f'to hold it so a joint would go {float(past[m].max()):.0f} deg past its end'] if (m & (past > 0)).any() else [])
+        print(f"NOTE the {held} is not read right in frames {at} (30 a second): {'; '.join(why)}. There the arm goes by its own points and by where the {held} is, not by how it is turned: hold the clip against the film (./mq.sh hand CLIP FILM {PROP[0].upper()} arm)", flush=True)
         TRUST = 1 - m.float()
         good = np.flatnonzero(~m.numpy())
         if len(good):
