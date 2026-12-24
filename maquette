@@ -38,7 +38,7 @@ doctor)
   if [ -n "${FREEHAND_SESSION:-}" ]; then me=Freehand; m=$(python3 -c "import json,os; print(json.load(open(os.environ['FREEHAND_SESSION'] + '/config.json')).get('model', ''))" 2>/dev/null || true)
   elif [ -n "${CLAUDECODE:-}" ]; then me='Claude Code'
   elif [ -n "${CODEX_THREAD_ID:-}${CODEX_SANDBOX:-}${CODEX_SANDBOX_NETWORK_DISABLED:-}" ]; then me=Codex; m=$(sed -n 's/^model *= *"\(.*\)"/\1/p' "${CODEX_HOME:-$HOME/.codex}/config.toml" 2>/dev/null | head -1 || true); fi
-  if [ -n "$me" ]; then case "$m" in *astra*) say ok 'you are' "$m in $me: fit to model, no need to ask for another";; *) say note 'you are' "$me${m:+, $m}";; esac; fi
+  if [ -n "$me" ]; then case "$m" in *astra*|*opus*) say ok 'you are' "$m in $me: fit to model, no need to ask for another";; *) say note 'you are' "$me${m:+, $m}";; esac; fi
   if [ -f "$H/config.env" ]; then say ok config.env "$H/config.env"; else say unset config.env 'cp config.example.env config.env'; fi
   if [ -n "${MQ_AGENT:-}" ]; then if command -v "${MQ_AGENT%% *}" >/dev/null; then say ok MQ_AGENT "$MQ_AGENT"; else say MISSING MQ_AGENT "${MQ_AGENT%% *} is not installed"; ok=0; fi
   else f=; for a in freehand codex claude gemini opencode; do command -v $a >/dev/null && f="$f $a"; done; say unset MQ_AGENT "the modelling agent and the blind reviewer; found here:${f:- none} (docs/models.md)"; fi

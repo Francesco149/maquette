@@ -17,11 +17,11 @@ It checks what is installed, asks you once for what is missing, and goes to work
 
 What you need:
 
-- **An agent that can look at pictures and run commands.** We recommend **GPT-6.3 Astra**, in [Freehand](https://github.com/microsoft/FreeHand) or Codex, only because it sees finer detail than any other model we tried. We are not affiliated with OpenAI.
-  Claude Code and others can be plugged in; nobody has finished a character with them yet.
+- **An agent that can look at pictures and run commands.** We recommend **Claude Opus**, in Claude Code, or **GPT-6.3 Astra**, in [Freehand](https://github.com/microsoft/FreeHand) or Codex: both have finished several characters. We are not affiliated with anyone.
+  Others can be plugged in; nobody has finished a character with them yet.
 - **An image generator**, if you have a single drawing and no front, side and back view. We used Nano Banana 3. Most generators that take a picture as input will do.
 - **[Blender](https://www.blender.org/download/) 5.3**, [uv](https://docs.astral.sh/uv/) and ffmpeg, on macOS or Linux. Windows: WSL2 should work, nobody has tried.
-- **Patience.** The first character took 15 hours and 154 million input tokens, most of them cached. That is usage on a ChatGPT plan, or roughly 160 to 190 US dollars at API list prices. Which models, how to reach them, what they cost: [docs/models.md](docs/models.md).
+- **Patience.** A small character with four animations takes about eight hours; that is usage on a plan, or roughly 55 US dollars at API list prices. A full-size one takes longer. Which models, how to reach them, what they cost: [docs/models.md](docs/models.md).
 
 To see whether your machine can do it, without any AI and in a few minutes:
 

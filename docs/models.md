@@ -4,10 +4,11 @@ maquette brings no model and no key. It needs one agent that can look at picture
 
 ## The agent
 
-**Recommended: GPT-6.3 Astra** (`gpt-6.3-astra`) at `high` effort. The work is mostly looking: is this lash two pixels too thick, does this sleeve sink into the skirt. Astra sees finer detail than any other model we
-tried. We are not affiliated with OpenAI and get nothing for saying so. It is also the only model that has finished a character with this kit so far: if you try another, please tell us how it went.
+**Recommended: Claude Opus** (`opus`, Opus 5.6) at `medium` effort, or **GPT-6.3 Astra** (`gpt-6.3-astra`) at `high`. The work is mostly looking: is this lash two pixels too thick, does this sleeve sink into the skirt. Both have
+finished several characters with this kit (Opus only chibi ones so far). Opus at `xhigh` gives a model and a rig no better than at `medium`; its clips are livelier, in about half as much time again. We are not affiliated with anyone and get
+nothing for saying so. If you try another model, please tell us how it went.
 
-Ways to it: a ChatGPT plan (sign in with Codex or Freehand, the runs count against the plan), an OpenAI API key, or a gateway that carries it.
+Ways to them: a plan (Claude Code; Codex or Freehand for Astra; the runs count against the plan), an API key, or a gateway that carries them.
 
 `MQ_AGENT` in `config.env` is the command that starts a fresh agent on one task, without questions, in the current folder. It takes the prompt as its last argument, must be able to run shell commands, and must be able to **look at
 picture files**. It is used for background runs and for the blind review.
@@ -16,7 +17,7 @@ picture files**. It is used for background runs and for the blind review.
 |---|---|---|
 | [Freehand](https://github.com/microsoft/FreeHand) | `freehand --model gpt-6.3-astra --effort high -p` | yes: it made the first character. Stops after 1000 turns; the kit continues the session |
 | [Codex CLI](https://developers.openai.com/codex/cli) | `codex exec --model gpt-6.3-astra -c model_reasoning_effort=high --sandbox danger-full-access --skip-git-repo-check` | short test. Its sandbox blocks the graphics card and `uv`, so Blender hangs in it: it has to run without |
-| [Claude Code](https://code.claude.com/docs) | `claude --model opus --effort high --permission-mode acceptEdits --allowedTools Bash,Read,Edit,Write -p` | short test, no whole character yet |
+| [Claude Code](https://code.claude.com/docs) | `claude --model opus --effort medium --permission-mode acceptEdits --allowedTools Bash,Read,Edit,Write -p` | yes: whole characters, from the drawings to the clips |
 | any other | a command of that shape; a small wrapper script is fine | |
 
 These commands let the agent run shell commands on its own. Read your program's documentation on sandboxing first, and use a container or a spare machine if that worries you.
@@ -25,8 +26,8 @@ No `MQ_AGENT` at all also works: the agent you are talking to does the modelling
 
 **Looking at pictures.** `./mq.sh look FILE` shrinks a picture to a readable size and prints where it is; the agent opens it with its own picture tool. In Freehand it is shown directly. If your program needs a command to show a picture, set `MQ_LOOK`.
 
-**What a run takes.** The first character, from nothing, at the highest effort: 15 hours, 1,438 calls, 154 million input tokens (94% of them cached), 0.79 million output tokens. At OpenAI's list prices of December 2026 that is
-roughly 160 to 190 US dollars; on a ChatGPT plan it is usage. The kit has since learned to stop earlier and to start from a finished character (`--base`), which should cost far less; that is not measured yet. All checks passed for the first time after less than five hours.
+**What a run takes.** A chibi from nothing with four clips, Opus at `medium`: 7 hours 40 minutes, 380 calls, 69 million input tokens (nearly all cached), 0.52 million output tokens, 54 US dollars at the list prices of December 2026; on a plan it is usage. Model 2 h 40, rig 1 h 40,
+films 1 h 30, clips about an hour each and up to three side by side. A full-size character in layered clothes takes longer. Starting from a finished one (`--base`) should cost far less; that is not measured yet.
 
 ## The image generator
 

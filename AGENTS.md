@@ -21,14 +21,14 @@ in their own environment or signs in with the program's own login.
 |---|---|---|
 | No drawing named | Which picture? Is it their design, or may they use it? | one clear full-body picture, nothing cropped |
 | The design leaves something open | Only what changes the model: empty hands? what is under the cape? who is she (two sentences help the animation later) | your best guess, stated |
-| You are not GPT-6.3 Astra (`doctor` says what you are, if it can tell), and `MQ_AGENT` is not set | Which model shall do the modelling? How can they reach it: a ChatGPT plan, an API key, a gateway? | **GPT-6.3 Astra**, at high effort |
-| They cannot or will not use Astra | Which of the models they have? You yourself are an answer | the strongest one that sees fine detail in pictures. Say plainly that only Astra has finished a character so far |
+| You are neither Claude Opus nor GPT-6.3 Astra (`doctor` says what you are, if it can tell), and `MQ_AGENT` is not set | Which model shall do the modelling? By a plan, an API key, a gateway? | **Claude Opus** at medium or **GPT-6.3 Astra** at high effort |
+| They have neither | Which of the models they have? You yourself are an answer | the strongest one that sees fine detail in pictures. Say that only these two have finished characters so far |
 | No turnaround (front, side, back) and no image tool of your own, `MQ_IMAGE` not set | Can they draw or supply one? Else which image generator can they use? | **Nano Banana 3**; any generator that takes a picture as input will do |
 | Always: the video model | Nothing to ask, something to **tell**. `doctor` says whether this machine can run one. If it can, say: "I will film her with MiniMax H3 on this machine (about 41 GB to download once, 5 to 8 minutes a film): early on to see whether her arms, hands and clothes read well, later as the model for her movements. Say so if you do not want that." Then set `MQ_VIDEO` ([how](docs/models.md#a-film-of-her)). If it cannot: which service or other machine could they use? Going without is fine | filming: recommended, never required |
-| Always, before a long run | Time and cost: the first character took 15 hours and 154 million input tokens (94% cached), 0.8 million output. On a plan that is usage; with an API key it is real money | a run in the background, with a look at it after the face and the body |
+| Always, before a long run | Time and cost: a chibi with four clips takes about 8 hours, 0.5 million output and 70 million cached input tokens; full size longer. On a plan that is usage; with an API key it is real money | a run in the background, with a look at it after the face and the body |
 
-How to reach each model, and the exact `config.env` line for each program: [docs/models.md](docs/models.md). Why Astra: it sees finer detail in
-pictures than any other model we tried, and this work is looking. The project has no affiliation with OpenAI, Google, Microsoft or anyone else named here.
+How to reach each model, and the exact `config.env` line for each program: [docs/models.md](docs/models.md). Why these: they see
+fine detail in pictures, and this work is looking. The project has no affiliation with OpenAI, Google, Microsoft or anyone else named here.
 
 Write the answers into `config.env` (copy `config.example.env`), so that nobody is asked twice.
 
@@ -80,7 +80,7 @@ Say this before you start: **rig and animation work and come out clean; how natu
 2. Which actions do they want? `kit/ACTIONS.md` says which of the 38 library clips shows each and what her clothes allow; `moves.play` fits one to her. Ask too whether they have an animation library they may use (Mixamo, mocap, a pack
    they bought: glb, fbx, bvh, vrm, blend): `./maquette motion FILE [CLIP] --out runs/LABEL/motion` adds a clip under its name. Their files stay out of git.
    **Best of all: a film.** A video model with a first and a last frame acts it out on a render of her, seen by three cameras at once, and the kit reads body and face back (`./mq.sh film-make`; `MQ_VIDEO`, [models](docs/models.md)). Ask which video model they can use.
-3. `./maquette animate LABEL 'who she is, in two sentences'`: one agent a clip, with sharp eyes (**GPT-6.3 Astra**): what a film leaves open is fingers, touches, cuffs and small things in the face. `./mq.sh vary` bakes many candidates of an arm, a hand, a sleeve side by side under the film, measures and ranks them, and takes the best of each side: an hour a clip instead of a day; or do a clip yourself by `runs/LABEL/ANIM.md`. Then `./maquette join LABEL NAME`.
+3. `./maquette animate LABEL 'who she is, in two sentences'`: one agent a clip, with sharp eyes (Opus at xhigh: livelier than at medium, half as slow again): what a film leaves open is fingers, touches, cuffs and small things in the face. `./mq.sh vary` bakes many candidates of an arm, a hand, a sleeve side by side under the film, measures and ranks them, and takes the best of each side: an hour a clip instead of a day; or do a clip yourself by `runs/LABEL/ANIM.md`. Then `./maquette join LABEL NAME`.
 
 What is known to be weak and what would help: [docs/animation.md](docs/animation.md).
 
