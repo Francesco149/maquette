@@ -18,8 +18,12 @@ def picture(o): return next(n for n in o.data.materials[0].node_tree.nodes if n.
 def pixels(im): p = np.empty(len(im.pixels), np.float32); im.pixels.foreach_get(p); return p.reshape(-1, 4)
 def rgb(h): return A([int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)])
 def main_colour(obs):
-    """The colour most of these parts' picture has, lines and shadows aside."""
-    P = np.vstack([pixels(im)[::7] for im in {picture(o).image for o in obs}]); P = P[P[:, 3] > .5][:, :3]; q = (P * 20).astype(int); u, i, n = np.unique(q, axis=0, return_inverse=True, return_counts=True); lit = u.sum(1) > 0; return np.median(P[i.ravel() == np.where(lit, n, 0).argmax()], 0)
+    """The colour most of these parts' surface has, lines and shadows aside: read where their faces lie on the picture, not from what is left over in it."""
+    C, G = [], []
+    for o in obs:
+        im = picture(o).image; w, h = im.size; p = pixels(im).reshape(h, w, 4); uv = np.empty(len(o.data.loops) * 2, np.float32); o.data.uv_layers[0].data.foreach_get('uv', uv); uv = uv.reshape(-1, 2)
+        for q in o.data.polygons: u, v = uv[list(q.loop_indices)].mean(0); C.append(p[int(np.clip(v * h, 0, h - 1)), int(np.clip(u * w, 0, w - 1)), :3]); G.append(q.area)
+    C, G = A(C), A(G); u, i = np.unique((C * 14).astype(int), axis=0, return_inverse=True); i = i.ravel(); return np.median(C[i == np.bincount(i, G).argmax()], 0)
 def reskin(obs, a, b):
     """Skin of colour a becomes b, its lines and shades with it; what is no skin (nails, what is painted under the clothes) stays."""
     for m in {o.data.materials[0] for o in obs}:
@@ -33,7 +37,7 @@ def under_hat(X, hat, skull, gap=.004):
         d = Vector(x) - c; r = d.length
         if r < 1e-6: continue
         h = hat.ray_cast(c, d / r, r + .03)
-        if h[0] is not None: q = h[3] - gap; e = float(1 / max(np.linalg.norm(skull.unit(A([skull.c + A(d / r)]))[0]), 1e-6)); q = max(q, min(e * 1.01, h[3] - .001)); Y[i] = skull.c + A(d / r) * min(r, q); n += r > q
+        if h[0] is not None and r > h[3] - gap: Y[i] = skull.c + A(d / r) * (h[3] - gap); n += 1
     return Y, n
 
 def main():
@@ -56,12 +60,22 @@ def main():
     # ears go where this face's cheeks are; hair goes round this face, under the hat and over the clothes
     for i in of('ears'):
         if face and i['name'].startswith('human') and i['of'] != face['of']: old = X(i); dx = f['W'] - (F.face['W'] if i['of'] != F.info['run'] else F.face['W']); set_(i, {n: v + np.stack([np.sign(v[:, 0].mean()) * dx * np.ones(len(v)), 0 * v[:, 0], 0 * v[:, 0]], 1) for n, v in old.items()}, old)
+    wide = lambda W: 1 + .5 * (f['W'] / W - 1); mid = lambda Q, k: (Q - [0, F.skull.c[1], 0]) * [k, k, 1] + [0, F.skull.c[1], 0]      # a wider face than the hair was made round: half the way
+    sc = mid(K.xyz(scalp), wide(F.face['W'])); hats = [K.tree(*join(h)) for h in of('hat')]
+    for h in hats: sc, _ = under_hat(sc, h, F.skull, .006)
+    C.put(scalp, sc)
+    for i in of('hair', 'hat', 'hair_ornament'):
+        k = wide(i['W'])
+        if abs(k - 1) > .005: [C.through(o, lambda Q: mid(Q, k)) for o in i['ob'].values()]
+    hats = [K.tree(*join(h)) for h in of('hat')]
+    if face and hats:                                                    # a high forehead under a low hat
+        o = face['ob'][f['part']]; Q = K.xyz(o); up = K.smooth((Q[:, 2] - f['chin'] - 1.5 * f['H']) / (.4 * f['H']))[:, None]
+        for h in hats: Y, n = under_hat(Q, h, F.skull, .008); d = (Y - Q) * up; C.through(o, lambda P: P + d); Q = Q + d
     for i in of('hair'):
         old = X(i); V, _ = join(i); V0 = V.copy()
         if face and face['of'] != i['of']:
             T = K.tree(K.xyz(face['ob'][f['part']]), [tuple(p.vertices) for p in face['ob'][f['part']].data.polygons]); front = (V[:, 1] < f['ny'] + 1.0 * f['W']).astype(float); V, w = K.clear(V, [T], .003 * f['W'] / .046, reach=.35 * f['W'], wide=.12 * f['W'], only=front); note.append(f'hair off the face {w * 1000:.0f} mm')
         for h in of('hat'):
-            if h['of'] == i['of']: continue
             HV, HQ = join(h); V, n = under_hat(V, K.tree(HV, HQ), F.skull); note.append(f"{n} points of hair under {h['name']}")
         body = [K.tree(F.skin.V, F.skin.F)] + [K.tree(*join(j)) for j in of('top', 'dress') if j['of'] != i['of']]; low = (V[:, 2] < F.bones['head'][0][2] + .01).astype(float)
         if low.any() and (len(body) > 1 or True): V, w = K.clear(V, body, .005, reach=.04, wide=.02, only=low); note.append(f'hair off the clothes {w * 1000:.0f} mm') if w > .001 else None
@@ -81,6 +95,9 @@ def main():
     for q in F.skin.F: p = F.skin.V[q]; N[q] += np.cross(p[2] - p[0], p[-1] - p[1])
     N /= np.linalg.norm(N, axis=1)[:, None] + 1e-12; cov = {n: set() for n in F.info['parts']}; [cov[n].update(v) for i in IT.values() for n, v in i.get('covers', {}).items()]; h = A([float(j in cov[n]) for n, j in F.skin.own]); h = np.minimum(F.skin.blur(h[:, None], 3)[:, 0], h) if h.any() else h; SV = F.skin.V - N * (h * (.005 if L['frame'] == 'full' else .006))[:, None]; k = 0
     for n in F.info['parts']: m = len(F.ob[n].data.vertices); C.put(F.ob[n], SV[k:k + m]); k += m
+    shod = {('L' if n.endswith('.L') else 'R') for i in of('shoes') if not i.get('open') for n in i['ob']}; toes = [n for n in F.info['parts'] if n not in ('body', 'hand.L', 'hand.R') and n[-1:] in shod]      # a closed shoe: the foot in it is drawn in, whatever its shape
+    for sd in shod:
+        b = 'left' if sd == 'L' else 'right'; o = F.ob['body']; Q = K.xyz(o); w = A([sum(x for c, x in v if c in (b + 'Foot', b + 'Toes')) for v in C.weights(o)])[:, None]; a = F.bones[b + 'Foot'][0]; C.put(o, Q + ((Q - a) * .55 + a + [0, 0, .004] - Q) * K.smooth(w))
     # the sliders: every part by its own weights, so all of it stays together
     class Src: bones = F.bones
     B1 = D.reshape(Src, sh); own = D.transforms({b: v for b, v in F.bones.items() if b in B1}, B1, lambda b: D.own_width(b, sh), legs=sh['legs']); lift = max([i.get('lift', 0.) for i in IT.values()], default=0.)
@@ -93,10 +110,11 @@ def main():
             if slot == 'hair' and sh['hair_length'] != 1: Y = Y.copy(); Y[:, 2] = np.where(Y[:, 2] < low, low + (Y[:, 2] - low) * sh['hair_length'], Y[:, 2])
             return Y + [0, 0, lift]
         C.through(o, g)
-    todo = [(n, F.ob[n], 'body', dict(mat='body', kind='solid', sym=F.ob[n].get('sym', '')), F.info['run']) for n in F.info['parts']] + [('hair_scalp', scalp, 'hair', dict(mat='hair', kind='solid', sym='hair_scalp'), 'frame')] + [(n, o, i['slot'], i['parts'][n], i['of']) for i in IT.values() for n, o in i['ob'].items()]
+    todo = [(n, F.ob[n], 'body', dict(mat='body', kind='solid', sym=F.ob[n].get('sym', '')), F.info['run']) for n in F.info['parts'] if n not in toes] + [('hair_scalp', scalp, 'hair', dict(mat='hair', kind='solid', sym='hair_scalp'), 'frame')] + [(n, o, i['slot'], i['parts'][n], i['of']) for i in IT.values() for n, o in i['ob'].items()]
     for _, o, slot, *_ in todo: shape(o, slot)
     # colours: her skin is the face's, the scalp the hair's
     base = main_colour([F.ob['body']]); hair_ = [o for i in of('hair') for o in i['ob'].values()]; skin = rgb(L['skin']) if L.get('skin') else main_colour([face['ob'][f['part']]]) if face else base; reskin([F.ob[n] for n in F.info['parts']], base, skin)
+    print('SKIN of the frame', np.round(base, 2), 'of the face', np.round(skin, 2))
     if L.get('skin') and face: reskin([o for n, o in face['ob'].items() if o.get('mat') == 'face'], main_colour([face['ob'][f['part']]]), skin)
     for i in of('ears'):
         if i['name'].startswith('human'): reskin(list(i['ob'].values()), main_colour(list(i['ob'].values())), skin)

@@ -107,8 +107,8 @@ def weights(o): g = {x.index: x.name for x in o.vertex_groups}; return [[(g[q.gr
 
 def items(run, cuts, lib, only):
     S = K.Run(run); F = Frame(lib, cuts['KIND']); self_ = F.info['run'] == os.path.basename(run); sk = S.skin(('body', 'hand.*')) ; T = K.carry(S, F, sk, F.skin); P, R = K.onto(sk, F.skin, T); fld = K.Field(sk, R); hf = K.headfit(S.face, F.face)
-    hair = [n for it, p in cuts['ITEMS'].items() if it.startswith('hair/') for n in S.ob if K.match(n, p)]; HX = np.vstack([K.xyz(S.ob[n]) for n in hair]); hr = (lambda X: X) if self_ else K.hairfit(HX, S.face, F.face, F.skull)
-    if not self_: _, _, d = K.closest(F.skin.tree(), P); print(f"BODY {os.path.basename(run)} on the {cuts['KIND']} frame: her skin lies on it within {np.nanpercentile(abs(d), 95) * 1000:.1f} mm (95 of 100 points), bent by up to {np.linalg.norm(R, axis=1).max() * 1000:.0f} mm; hair across {hr.k[0]:.2f}, before {hr.k[1]:.2f}, behind {hr.k[2]:.2f}, up {hr.k[3]:.2f}")
+    hair = [n for it, p in cuts['ITEMS'].items() if it.startswith('hair/') for n in S.ob if K.match(n, p)]; hr = (lambda X: X) if self_ else K.hairfit(S.face, F.face, F.skull)
+    if not self_: _, _, d = K.closest(F.skin.tree(), P); print(f"BODY {os.path.basename(run)} on the {cuts['KIND']} frame: her skin lies on it within {np.nanpercentile(abs(d), 95) * 1000:.1f} mm (95 of 100 points), bent by up to {np.linalg.norm(R, axis=1).max() * 1000:.0f} mm; head {hr.k:.2f} of its size")
     layer = dict(under=0, socks=1, bottom=2, dress=2, top=3, shoes=3, waist=4, neck=4, arm=4, hat=5)
     for it, pats in cuts['ITEMS'].items():
         slot, name = it.split('/'); names = [n for n in S.ob if K.match(n, pats)]
@@ -132,7 +132,8 @@ def items(run, cuts, lib, only):
             Z = F.skull.lift(np.vstack(Y)); k = 0
             for o, y in zip(obs, Y): put(o, Z[k:k + len(y)]); k += len(y)
             Y = [K.xyz(o) for o in obs]
-        if slot == 'shoes': info['lift'] = round(max(0., -min(y[:, 2].min() for y in Y)), 4)
+        if slot in ('hair', 'hat', 'hair_ornament'): info['W'] = S.face['W'] * (1. if self_ else F.face['H'] / S.face['H'])      # how wide a face it was made round
+        if slot == 'shoes': info['open'] = it in cuts.get('OPEN', []); info['lift'] = round(max(0., -min(y[:, 2].min() for y in Y)), 4)
         if slot not in HEAD + ('tail', 'held', 'neck', 'nails'):
             V, Q, k = [], [], 0; stiff = [n for p in cuts.get('STIFF', []) for n in names if K.match(n, p)]
             for n, o, y in zip(names, obs, Y):

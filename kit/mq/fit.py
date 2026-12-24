@@ -52,7 +52,7 @@ class Run:
 
 class Skin:
     def __init__(s, V, F, W, own, bones):
-        s.V, s.F, s.W, s.own = V, F, W, own; s.main = [max(w, key=lambda t: t[1])[0] for w in W]; s.reg = A([region(b) for b in s.main]); s.E = A(sorted({(min(a, b), max(a, b)) for f in F for a, b in zip(f, f[1:] + f[:1])}))
+        s.bones = bones; s.V, s.F, s.W, s.own = V, F, W, own; s.main = [max(w, key=lambda t: t[1])[0] for w in W]; s.reg = A([region(b) for b in s.main]); s.E = A(sorted({(min(a, b), max(a, b)) for f in F for a, b in zip(f, f[1:] + f[:1])}))
         s.radius = {}
         for b in {*s.main}:
             m = A([x == b for x in s.main])
@@ -83,15 +83,41 @@ def carry(src, dst, s_skin, d_skin):
     """Bone to bone: {bone: (from, to, matrix)} from one run's skeleton to another's, limbs as thick as the other's."""
     B0, B1 = src.bones, dst.bones; ratio = lambda b: float(np.clip(d_skin.radius[b] / s_skin.radius[b], .5, 2.)) if b in s_skin.radius and b in d_skin.radius else 1.
     legs = (B1['leftUpperLeg'][0][2] - B1['leftFoot'][0][2]) / (B0['leftUpperLeg'][0][2] - B0['leftFoot'][0][2]); T = D.transforms({b: v for b, v in B0.items() if b in B1}, B1, ratio, legs=legs)
+    top = lambda B: B['leftUpperArm'][0][2]; sz = top(B1) / top(B0)       # the trunk and a skirt go by heights, floor to shoulders: where a hip joint sits under a wide skirt is anybody's guess, where the skirt sits is seen
+    for b in ('hips', 'spine', 'chest', 'upperChest', 'skirt'):
+        h0, h1 = (B[b if b != 'skirt' else 'hips'][0] * [1, 1, 0] for B in (B0, B1)); w = ratio(b) if b != 'skirt' else float(np.clip(ratio('hips'), .92, 1.08)); T[b] = (h0, h1, np.diag([w, w, sz]))
     for sd in ('left', 'right'):                                        # a finger is as thick as the hand is large
         k = np.linalg.norm(B1[sd + 'Hand'][1] - B1[sd + 'Hand'][0]) / np.linalg.norm(B0[sd + 'Hand'][1] - B0[sd + 'Hand'][0])
         for b in T:
             if b.startswith(sd) and any(f in b for f in D.FING): (h0, t0), (h1, t1) = B0[b], B1[b]; a = np.linalg.norm(t1 - h1) / max(np.linalg.norm(t0 - h0), 1e-6); T[b] = (h0, h1, D.frame(h1, t1) @ np.diag([k, a, k]) @ D.frame(h0, t0).T)
     return T
 
-def onto(s_skin, d_skin, T, rounds=5):
+def across(P, W, bones, trees):
+    """Where each point comes to lie on the frame's skin: straight out from the middle of its bone, by each bone that holds it (the nearest place on the skin is another thing: a full thigh laid on a slim one runs into the crotch)."""
+    C = np.zeros_like(P); tot = np.zeros(len(P))
+    for i, (p, ws) in enumerate(zip(P, W)):
+        for b, w in ws:
+            r = region(b); t = trees.get(r)
+            if w < .12 or t is None or r in ('head',) or r.startswith(('hand', 'foot')) or b not in bones: continue
+            h, e = bones[b]
+            if r == 'trunk':
+                if b.endswith('Shoulder'): continue
+                a = A([0, h[1], p[2]])
+            else: d = e - h; a = h + d * np.clip((p - h) @ d / (d @ d), .02, .98)
+            v = p - a; n = np.linalg.norm(v)
+            if n < 1e-5: continue
+            q = t.ray_cast(Vector(a), Vector(v / n), n + .08)[0]
+            if q is not None and np.linalg.norm(A(q) - p) < .09: C[i] += A(q) * w; tot[i] += w
+    ok = tot > .3; return np.where(ok[:, None], C / np.maximum(tot, 1e-9)[:, None], P), ok
+
+def onto(s_skin, d_skin, T, rounds=4):
     """The donor's skin laid on the frame's: where each of its points ends up, and how far that is from where the bones alone would put it."""
-    P0 = D.warp(s_skin.V, s_skin.W, T); P = P0.copy(); trees = {r: d_skin.near(r) for r in {*s_skin.reg}}
+    P0 = D.warp(s_skin.V, s_skin.W, T); trees = {r: d_skin.near(r) for r in {*s_skin.reg}}; C, ok = across(P0, s_skin.W, d_skin.bones, trees); R = C - P0; i, j = s_skin.E.T
+    for _ in range(12):                                                 # where no ray found skin, as its neighbours went
+        S = np.zeros_like(R); c = np.zeros(len(R)); np.add.at(S, i, R[j] * ok[j][:, None]); np.add.at(S, j, R[i] * ok[i][:, None]); np.add.at(c, i, ok[j]); np.add.at(c, j, ok[i]); new = ~ok & (c > 0)
+        if not new.any(): break
+        R[new] = S[new] / c[new][:, None]; ok = ok | new
+    P = P0 + s_skin.blur(R, 5)
     for k in range(rounds):
         R = np.zeros_like(P)
         for r, t in trees.items():
@@ -157,14 +183,6 @@ def headfit(src, dst):
     a, b = src, dst; k = b['H'] / a['H']; e0, e1 = a['ny'] + .98 * a['W'], b['ny'] + .98 * b['W']
     return lambda X: np.stack([X[:, 0] * k, (X[:, 1] - e0) * k + e1, (X[:, 2] - a['chin']) * k + b['chin']], 1)
 
-def hairfit(X, src, dst, skull):
-    """Hair onto the frame's skull: heights by chin and eye line; across, before and behind so that its inner side lies where the skull is (the donor may have no skull to go by). -> function of points."""
-    k = dst['H'] / src['H']; z = lambda q: (q - src['chin']) * k + dst['chin']; c0 = src['ny'] + 1.14 * src['W']; W = src['W']; Z = z(X[:, 2]); band = (Z > dst['chin'] + .9 * dst['H']) & (Z < skull.c[2] + .55 * skull.r[3]); y = X[:, 1] - c0; x = abs(X[:, 0])
-    level = np.sqrt(np.clip(1 - ((Z - skull.c[2]) / np.where(Z > skull.c[2], skull.r[3], skull.r[4])) ** 2, .05, 1))      # how wide the egg is at that height
-    def side(m, v, r):
-        if m.sum() < 8: return k
-        return float(np.clip(r * 1.03 / np.percentile(v[m] / level[m], 12), .75 * k, 1.35 * k))
-    kx = side(band & (abs(y) < .45 * W), x, skull.r[0]); kb = side(band & (y > .3 * W) & (x < .45 * W), y, skull.r[2]); kf = side(band & (y < -.3 * W) & (x < .45 * W), -y, skull.r[1]); kf = min(kf, 1.15 * kx); kb = min(max(kb, .85 * kx), 1.2 * kx)
-    def f(P):
-        q = P[:, 1] - c0; t = smooth(q / (.6 * W) + .5); return np.stack([P[:, 0] * kx, skull.c[1] + q * (kf * (1 - t) + kb * t), z(P[:, 2])], 1)
-    f.k = (kx, kf, kb, k); return f
+def hairfit(src, dst, skull):
+    """Hair onto the frame's skull: in the size of her face, chin on chin, the ears' line on the ears' line; Skull.lift and wear.py see to the rest. -> function of points, .k its size."""
+    f = headfit(src, dst); f.k = dst['H'] / src['H']; return f
