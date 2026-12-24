@@ -53,7 +53,7 @@ def seat(H, I, px, yaw, ey):
     if best is None or best[0] > 4: return None
     Q = []
     for roll in {0., best[2]}:                                           # the irises at two heights: her head is tilted, or only the drawing of one eye is; her other lines say which
-        t = np.degrees(np.arccos(min(np.cos(np.radians(best[1])) * np.cos(np.radians(best[2] - roll)), 1))); q = np.array([t, 0, roll, px, 0, 0.]); q[4:] = best[3] - hf.project(((a + b) / 2)[None], H.at, q)[0][0]; z = hf.np.array([1, 1, 1, H.res / W, H.res / W, H.res / W]); J, q1 = hf.close(cv2.resize(I, None, fx=z[3], fy=z[3], interpolation=cv2.INTER_AREA if z[3] < 1 else cv2.INTER_CUBIC), q * z, H.W); E, _ = hf.lines(H, H.P, q1, J.shape[:2]); E = [e[~E[5]] for e in E]; Q.append((-.02 * abs(roll) / 5 + float(hf.meet(E, hf.labf(J), .1 * H.res)[1].mean()) if len(E[0]) else 0, tuple(q)))
+        t = np.degrees(np.arccos(min(np.cos(np.radians(best[1])) * np.cos(np.radians(best[2] - roll)), 1))); q = np.array([t, 0, roll, px, 0, 0.]); q[4:] = best[3] - hf.project(((a + b) / 2)[None], H.at, q)[0][0]; z = hf.np.array([1, 1, 1, H.res / W, H.res / W, H.res / W]); J, q1 = hf.close(cv2.resize(I, None, fx=z[3], fy=z[3], interpolation=cv2.INTER_AREA if z[3] < 1 else cv2.INTER_CUBIC), q * z, H.W); E, _ = hf.lines(H, H.P, q1, J.shape[:2]); E = [e[~E[5]] for e in E]; Q.append(((1. if abs(roll) > 3 else 1.2) * float(hf.meet(E, hf.labf(J), .1 * H.res)[1].mean()) if len(E[0]) else 0, tuple(q)))
     return np.array(max(Q)[1])
 def frame(I, a, q, W):
     """The picture (BGR and its alpha) round her head at PX pixels to W, and the pose there."""
