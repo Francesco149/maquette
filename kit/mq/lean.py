@@ -128,7 +128,14 @@ AH, HH = np.array([0, .5, 1., 1.5, 2.]), np.array([.2, .7, 1.1, 1.5, 2., 2.6, 3.
 def share(P, H):
     """How much each number of FACE.hair's rows moves each point: as geom.Face.hair does it."""
     a, h, t = abs(P[:, 0] - H.cx) / H.W, (P[:, 2] - H.chin) / H.H, (P[:, 1] - H.ny) / H.W; return (hf.hat(h, HH)[:, :, None] * hf.hat(a, AH)[:, None]).reshape(len(P), -1) * np.clip((2.8 - t) / 1.4, 0, 1)[:, None]
-def hair(H, S, V, rounds=3, cap=.45):
+def combed(H, S, T, g):
+    """T, her triangles, with the hair moved by g, as FACE.hair does it."""
+    T = T.copy(); lash = np.array([n.startswith('lash') for n in S.names])[S.part]
+    for k, wing in ((S.kind == HAIR, 0), (lash, 1)):
+        P = T[k].reshape(-1, 3)
+        if len(P): P[:, 1] += H.W * share(P, H) @ g.ravel() * (np.clip((abs(P[:, 0] - H.cx) / H.W - .5) / .25, 0, 1) if wing else 1); T[k] = P.reshape(-1, 3, 3)
+    return T
+def hair(H, S, V, rounds=3, cap=.35):
     """The hair brought forward or back until its far outline is the drawn one, at the drawings' own angles; in front and from the side it keeps the outline it has. None: no drawing with hair says anything."""
     V = [v for v in V if not v['bald'] and abs(v['q'][2]) < 6]; n = len(AH) * len(HH); g = np.zeros(n); mov = np.isin(S.kind, (HAIR,)); I = np.arange(n).reshape(len(HH), len(AH)); reg = []
     if not mov.any() or not any(abs(x) > .2 for v in V if not v['bald'] for w, hat, _ in [lean(v)] for n, x in w.items() if n in ('brow', 'fringe', 'crown') and not hat[n]): return None
@@ -139,7 +146,7 @@ def hair(H, S, V, rounds=3, cap=.45):
     # the middle is the side drawing's, and what lies beside eye and lash stays: brought forward it would cover them
     still = np.zeros(n); still[I[:, 0]] = 3; still[I[HH < 1.3][:, :3]] = 3; still[I[3, 2]] = .1; A = np.array(reg); R0 = (A.T @ A * .02 + np.diag(.004 + still)); T0 = S.T; sd = np.array([90., 0, 0, PX / H.W, N * .45, N * .56]); side = None
     for it in range(rounds + 1):
-        S.T = T0.copy(); S.T[mov] = (lambda P: P + np.c_[0 * P[:, 0], H.W * share(P, H) @ g, 0 * P[:, 0]])(T0[mov].reshape(-1, 3)).reshape(-1, 3, 3); L, r = [], []
+        S.T = combed(H, S, T0, g); L, r = [], []
         for v in V + [None]:
             q = sd if v is None else v['q']; _, K, X = S.view(q); m = middle(H, q); o = built(K, q, H)[1]
             if v is None: side = o if side is None else side; want, w = side, .5
@@ -211,11 +218,12 @@ def beside(ws, H, S, n=400):
     z = n / foc[3]; q = np.array([90, 0, 0, z, 0, 0.]); q[4:] = n / 2 - hf.project(np.array([foc[:3]]), H.at, q)[0][0]; I = cv2.resize(I.astype('f4'), (n, n), interpolation=cv2.INTER_AREA); P, K, _ = S.view(q, n); k = (K >= 0) & (I[..., 3] > 200) & (np.arange(n)[:, None] < q[5] + H.H * z); return float((np.linalg.norm(hf.labf(P) - hf.labf(I[..., :3].clip(0, 255).astype('u1')), axis=-1)[k] < 22).mean()) if k.any() else 1.
 def finish(ws, H, S, V, c):
     """(what the far outline says in words, FACE.hair's rows or None); look_lean.jpg with the head as both corrections make it."""
+    if not V: return ['no picture turned by 15 to 65 degrees in which both her irises are found: nothing said of the far outline'], None
     words = ['the far outline at three quarters, thousandths of her height (red drawn, green yours: out/look_lean.jpg):'] + say(H, V); old = {v['name']: bands(v) for v in V}; P = S.T.reshape(-1, 3).copy(); P[:, 1] += H.W * H.fade(P) @ c; S.T = P.reshape(-1, 3, 3); g = hair(H, S, V); most = 0 if g is None else np.abs(g).max()
     if g is not None and most > .06:                                    # what the side drawing has painted where it lies stays there: as much of it as that allows
-        T0, k = S.T, S.kind == HAIR; P = T0[k].reshape(-1, 3); D = np.zeros_like(P); D[:, 1] = H.W * share(P, H) @ g.ravel(); base = beside(ws, H, S)
+        T0 = S.T; base = beside(ws, H, S)
         for t in (1, .8, .6, .5, .4, .3, .2, .1, 0):
-            S.T = T0.copy(); S.T[k] = (P + t * D).reshape(-1, 3, 3)
+            S.T = combed(H, S, T0, t * g)
             if not t or beside(ws, H, S) > base - .05: break
         g = g * t; most *= t
         if t < 1: words.append(f'  the hair is brought forward by {t:.0%} of what three quarters asks: more would move its locks away from where the side drawing has them. The two do not show one head of hair: give it body between front and side instead (locks that stand out there), or draw the side again')
