@@ -592,11 +592,11 @@ class Springs:
         if b not in s.seen: s.seen[b] = min(1., 1.5 * float(np.mean([s.film.hangs(b, t)[1] for t in range(0, s.n, 5)])))
         return s.seen[b]
     def fall(s, c, bs, tg, led):
-        """Where a lock of hair would come to rest now: what lies on her along the way it lies, wherever her skin has taken that; what hangs free, plumb as it was drawn, turned with her head but not tilted with it. The film is believed only for what hangs free, and as far as it is sure over the whole clip."""
-        D = delta('head'); Y = lies.yaw(D); path, lie = s.locks.path(c) if s.locks else (None, [0.] * len(bs)); out = [tg[0]]
+        """Where a lock of hair would come to rest now: what lies on her along the way it lies, wherever her skin has taken that; what hangs free, as it was drawn, turned with her head but not tilted with it; what lay on her and does no more, straight down. The film is believed only for what hangs free, and as far as it is sure over the whole clip."""
+        D = delta('head'); Y = lies.yaw(D); path, lie = s.locks.path(c) if s.locks else (None, [0.] * len(bs)); lay = s.locks.at[c]['lie'] if s.locks else lie; out = [tg[0]]
         for i, b in enumerate(bs):
-            L = (tg[i + 1] - tg[i]).length; d0 = rest_dir(arm, b); d = (D @ d0).lerp(Y @ d0, lies.ramp((-d0.z - .1) / .4)).normalized()
-            if led: d = d.lerp(D @ led[i][0], s.sure(b)).normalized()
+            L = (tg[i + 1] - tg[i]).length; d0 = rest_dir(arm, b); d = (D @ d0).lerp((Y @ d0).lerp(Vector((0, 0, -1)), lay[i]), lies.ramp((-d0.z - .1) / .4)).normalized()
+            if led: d = d.lerp(D @ led[i][0], s.sure(b) * (1 - lay[i])).normalized()
             if lie[i] > 0: a, w = s.locks.along(path, out[-1], L); lie[i] *= w; d = d.lerp(a, lie[i]).normalized()
             out.append(out[-1] + d * L)
         return out, lie

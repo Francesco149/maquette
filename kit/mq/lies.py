@@ -45,8 +45,8 @@ class Trunk:
         if c is None: return None, None
         x = (p - c).dot(n); return (x, n) if x < 0 and -x > .5 * d else (d, (p - c) / d if d > 1e-6 else n)      # past the rim of a collar is not inside it
     def spot(s, p):
-        """The place on her a point lies nearest to: its weights, which way it faces."""
-        _, n, f, _ = s.T0.find_nearest(p); return s.W[list(s.F[f])].mean(0), n.copy()
+        """The place on her a point lies nearest to: its weights, which way it faces (with what is round it: one small face says little)."""
+        c, n, f, _ = s.T0.find_nearest(p); m = sum((q[1] for q in s.T0.find_nearest_range(c, .02) if q[1].dot(n) > 0), Vector()); return s.W[list(s.F[f])].mean(0), m.normalized()
     def carry(s, w, p, n=None):
         """Where that place takes a point (a direction) of the rest pose."""
         M = np.einsum('b,bij->ij', w, s.M[:, :3]); return Vector(M @ (*p, 1.)), Vector(M[:, :3] @ np.array(n)).normalized() if n is not None else None
@@ -129,9 +129,9 @@ class Watch:
         """L: look() of every frame, in order -> [(words, frames, the worst, where)]"""
         out = []
         for p in s.bands:
-            for bad, say in ((lambda q: q[0] > s.LIFT, lambda q, f: f'{p} floats {q[0] * 1000:.0f} thousandths in front of where it lay on her (z {q[1]:.2f} as modelled)'), (lambda q: q[3] > -s.LEVEL, lambda q, f: f'{p} stands out level like a wire')):
+            for bad, say in ((lambda q: q[0] > s.LIFT, lambda q, f: f'{p} floats {q[0] * 1000:.0f} thousandths off where it lay on her (z {q[1]:.2f} as modelled)'), (lambda q: q[3] > -s.LEVEL, lambda q, f: f'{p} stands out level like a wire')):
                 run, best = [], []
                 for f, q in enumerate(L):
                     run = run + [f] if bad(q[p]) else []; best = run if len(run) > len(best) else best
-                if len(best) > s.HELD: w = max(best, key=lambda f: L[f][p][0]); out.append((f'{say(L[w][p], w)}, frames {best[0] + 1}-{best[-1] + 1}, most at {w + 1}. Look from the side; an arm or a hand in it? Else less stiff: c.spring(\'hair\', stiff=.05)', [f + 1 for f in best], w + 1, L[w][p][2])); break
+                if len(best) > s.HELD: w = max(best, key=lambda f: L[f][p][0]); out.append((f'{say(L[w][p], w)}, frames {best[0] + 1}-{best[-1] + 1}, most at {w + 1}. Look from the side: an arm or a hand under it wants more room; nothing there: a fault of the kit, say so in NOTES.md', [f + 1 for f in best], w + 1, L[w][p][2])); break
         return out
