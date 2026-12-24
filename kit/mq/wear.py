@@ -94,7 +94,7 @@ def main():
     # what is covered goes in a little: her own shape stays whole for the rig, and nothing of her comes through
     N = np.zeros_like(F.skin.V)
     for q in F.skin.F: p = F.skin.V[q]; N[q] += np.cross(p[2] - p[0], p[-1] - p[1])
-    N /= np.linalg.norm(N, axis=1)[:, None] + 1e-12; cov = {n: set() for n in F.info['parts']}; [cov[n].update(v) for i in IT.values() for n, v in i.get('covers', {}).items()]; h = A([float(j in cov[n]) for n, j in F.skin.own]); h = np.minimum(F.skin.blur(h[:, None], 3)[:, 0], h) if h.any() else h; SV = F.skin.V - N * (h * (.005 if L['frame'] == 'full' else .006))[:, None]; k = 0
+    N /= np.linalg.norm(N, axis=1)[:, None] + 1e-12; cov = {n: set() for n in F.info['parts']}; [cov[n].update(v) for i in IT.values() for n, v in i.get('covers', {}).items()]; h = A([float(j in cov[n]) for n, j in F.skin.own]); h = F.skin.blur(h[:, None], 8)[:, 0] if h.any() else h; SV = F.skin.V - N * (h * (.005 if L['frame'] == 'full' else .006))[:, None]; k = 0
     for n in F.info['parts']: m = len(F.ob[n].data.vertices); C.put(F.ob[n], SV[k:k + m]); k += m
     shod = {('L' if n.endswith('.L') else 'R') for i in of('shoes') if not i.get('open') for n in i['ob']}; toes = [n for n in F.info['parts'] if n not in ('body', 'hand.L', 'hand.R') and n[-1:] in shod]      # a closed shoe: the foot in it is drawn in, whatever its shape
     for sd in shod:
@@ -142,7 +142,7 @@ def main():
         info['soft'][m] = dict(root=q['root'].tolist(), tip=q['tip'].tolist(), r=v['r'])
     k = sh['head']; z = lambda q: float((q - F.bones['head'][0][2]) * k + B1['head'][0][2] + lift); info['face'] = dict(part=f['part'], W=f['W'] * k, chin=z(f['chin']), H=f['H'] * k, ny=float((f['ny'] - F.bones['head'][0][1]) * k + B1['head'][0][1]))
     json.dump(info, open(ws + '/out/build.json', 'w'), indent=1); names = set(info['parts']); kinds = {n: w for i in IT.values() for n, w in i.get('kinds', {}).items() if n in names and (':' not in w or w.split(':')[1] in names or w.split(':')[1] in F.bones)}
-    if not os.path.exists(ws + '/clips.py') or open(ws + '/clips.py').readline().startswith('# by wear.py'): open(ws + '/clips.py', 'w').write('# by wear.py from what each item was in its own character; written anew every time as long as this line stands\nRIG = dict(classes=' + json.dumps(kinds, indent=1) + ')\n')
+    if not os.path.exists(ws + '/clips.py') or open(ws + '/clips.py').readline().startswith('# by wear.py'): open(ws + '/clips.py', 'w').write('# by wear.py from what each item was in its own character; written anew every time as long as this line stands\nRIG = dict(classes=' + json.dumps(kinds, indent=1) + ')\n' + next(l for l in open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'clips.py')) if l.startswith('ANIM = ')))
     if not os.path.exists(ws + '/model.py'): open(ws + '/model.py', 'w').write('# a look (look.json) put together by mq/wear.py: there is no model source here\n')
     for m in list(bpy.data.materials):
         if m.users == 0: bpy.data.materials.remove(m)
