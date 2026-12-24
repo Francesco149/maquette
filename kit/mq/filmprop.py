@@ -6,6 +6,28 @@ import numpy as np, cv2
 def chroma(a):
     """Colour without its brightness (L*a*b*, brightness counted a third): a film shades what the start picture has flat."""
     q = cv2.cvtColor(np.asarray(a, np.float32) / 255, cv2.COLOR_BGR2LAB); q[..., 0] *= .33; return q
+def third(VV, prop, cams):
+    """A colour that is neither plate's and lies on one of them (a slipper's strap; a bed the film paints red and leaves a yellow rim of): -> [(which plate, colour)], or nothing. Told from what is around it: it is nowhere on her in the first frame, touches that plate and not the other, is a good part of it, the two together are one solid patch no larger than a plate, which that plate's own colour alone is far from, and it is there, the same, in many of the frames that show but a part of that plate."""
+    C = [chroma(np.array([[c[::-1]]], np.uint8))[0, 0] for c in prop['rgb']]; gap = np.linalg.norm(C[0] - C[1]); got = []; part = [0, 0]; bin_ = lambda L: tuple(np.clip((L / [3, 5, 5] + [2, 26, 26]).astype(int), 0, 51).reshape(-1, 3).T)
+    for V, cam in zip(VV, cams):
+        full = prop['area'] * float(cam[9]) ** 2; r = int(1.6 * full ** .5); H, W = V[0].shape[:2]; S, m0 = first(prop, cam, H, W); q = np.stack([*np.meshgrid(np.arange(W), np.arange(H))], -1) - m0; off = np.einsum('...i,ij,...j->...', q, np.linalg.inv(S + np.eye(2) * 9), q) > 9; L0 = chroma(V[0])[off]; pal = np.zeros((52, 52, 52), np.float32); np.add.at(pal, bin_(L0), 1); pal = cv2.dilate((pal > .015 * full).astype(np.uint8).reshape(52, -1), np.ones((3, 1))).reshape(52, 52, 52); pal = np.stack([cv2.dilate(q, np.ones((3, 3))) for q in pal])
+        for t in range(0, len(V), 2):
+            L = chroma(V[t]); D = [np.linalg.norm(L - c, axis=-1) for c in C]; M = [cv2.morphologyEx(((D[i] < min(30, .5 * gap)) & (D[i] < D[1 - i])).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)) for i in (0, 1)]; new = ((pal[bin_(L)].reshape(H, W) == 0) & (np.minimum(*D) > 20)).astype(np.uint8); new = cv2.morphologyEx(new, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)); n, lab, st, ce = cv2.connectedComponentsWithStats(new)
+            for i in (0, 1): k = cv2.connectedComponentsWithStats(M[i])[2][1:, 4]; part[i] += int(k.size and .04 * full < k.max() < .6 * full)
+            for j in range(1, n):
+                if not .25 * full < st[j, 4] < 1.2 * full: continue
+                g = cv2.dilate((lab == j).astype(np.uint8), np.ones((9, 9), np.uint8)); a = [int((m & g).sum()) for m in M]; i = int(a[1] > a[0])
+                c = np.median(L[lab == j], 0); turn = [abs((hue(c) - hue(q) + 180) % 360 - 180) for q in C]      # a plate in another light keeps its hue
+                if a[i] < max(12, .02 * st[j, 4]) or a[1 - i] > .25 * a[i] or int((M[i] & cv2.dilate(g, np.ones((15, 15), np.uint8))).sum()) > .6 * full or (min(turn) < 30 and np.hypot(*c[1:]) > 25) or (np.linalg.norm(L0 - c, axis=1) < 8).sum() > .04 * full: continue
+                if whole((lab == j).astype(np.uint8), M[i], full): got.append((i, *c, st[j, 4] / full))
+    if len(got) < 12: return []
+    X = np.array(got); mid = np.median(X[:, 1:4], 0); same = np.linalg.norm(X[:, 1:4] - mid, axis=1) < 14; i = int(np.median(X[same, 0])); return [(i, mid)] if same.sum() >= max(12, .7 * len(X), .25 * part[i]) and (X[same, 0] == i).mean() > .9 else []
+def first(prop, cam, H, W): P = np.stack([cam[:3], -cam[3:6]]) * float(cam[9]); return P @ prop['cov'] @ P.T, P @ (prop['mid'] - cam[6:9]) + [W / 2, H / 2]      # the plate in the first frame, as this camera sees it: spread, middle
+hue = lambda c: np.degrees(np.arctan2(c[2], c[1]))
+def whole(x, m, full):
+    """Whether a patch x and the plate's colour m around it are together one solid thing no larger than a plate."""
+    n, lab = cv2.connectedComponents(cv2.morphologyEx(m | x, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))); k = np.bincount(lab[x > 0], minlength=n); k[0] = 0; u = (lab == int(k.argmax())).astype(np.uint8); a = float(u.sum()); y, q = np.nonzero(u); h = cv2.contourArea(cv2.convexHull(np.stack([q, y], 1).astype(np.int32))) if a > 9 else 1.; return a < 1.35 * full and a / max(h, 1.) > .82
+
 def observe(V, prop, cam):
     r, u, o, px = cam[:3], cam[3:6], cam[6:9], float(cam[9]); H, W = V[0].shape[:2]; d = np.cross(r, u); P = np.stack([r * px, -u * px]); m0 = P @ (prop['mid'] - o) + [W / 2, H / 2]; C = [chroma(np.array([[c[::-1]]], np.uint8))[0, 0] for c in prop['rgb']]; full = prop['area'] * px * px
     L0 = chroma(V[0]); see0 = float(prop['n'] @ d); k0 = 0 if see0 > 0 else 1; yy, xx = np.mgrid[:H, :W]; S0 = P @ prop['cov'] @ P.T; e = np.stack([xx - m0[0], yy - m0[1]], -1); near = np.einsum('...i,ij,...j->...', e, np.linalg.inv(S0 + np.eye(2) * 2), e) < 1.5
@@ -14,10 +36,23 @@ def observe(V, prop, cam):
     still = np.zeros((2, H, W), bool)
     for i in (0, 1):                                                       # what has that colour in the first frame and is not the plate (an eye, a bow) is not the plate later
         m = np.linalg.norm(L0 - C[i], axis=-1) < min(22, .4 * gap); m &= np.einsum('...i,ij,...j->...', e, np.linalg.inv(S0 + np.eye(2) * 9), e) > 7; still[i] = m
+    def laid(m, i):
+        """The plate's colour with what lies on it, and what touches it but does not make one plate with it."""
+        no = np.zeros((H, W), np.uint8)
+        for k, c in prop.get('on', ()):
+            if k != i: continue
+            d = np.linalg.norm(L - c, axis=-1); x = cv2.morphologyEx(((d < 20) & (d < D[0]) & (d < D[1])).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)); n, lab, st, _ = cv2.connectedComponentsWithStats(x); a = ((D[1 - i] < min(30, .5 * gap)) & (D[1 - i] < D[i]))
+            for j in range(1, n):
+                if st[j, 4] < .02 * full: continue
+                g = cv2.dilate((lab == j).astype(np.uint8), np.ones((9, 9), np.uint8)); near = int((m & g).sum())
+                if near < 6: continue
+                if (a & (g > 0)).sum() < .25 * near and whole((lab == j).astype(np.uint8), m, full): m = m | (lab == j).astype(np.uint8)
+                else: no |= g
+        return m, no
     for f in V:
         L = chroma(f); best = None; D = [np.linalg.norm(L - c, axis=-1) for c in C]
         for i in (0, 1):
-            m = ((D[i] < min(30, .5 * gap)) & (D[i] < D[1 - i])).astype(np.uint8); m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)); m2 = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8)); n, lab, st, ce = cv2.connectedComponentsWithStats(m2)      # fingers across it cut it in two
+            m = ((D[i] < min(30, .5 * gap)) & (D[i] < D[1 - i])).astype(np.uint8); m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)); m, no = laid(m, i); m2 = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8)); n, lab, st, ce = cv2.connectedComponentsWithStats(m2)      # fingers across it cut it in two
             for j in range(1, n):
                 a = int(st[j, 4])
                 if a < .035 * full or a > 1.7 * full: continue
@@ -25,7 +60,7 @@ def observe(V, prop, cam):
                 if own > .6: continue
                 y, x = np.nonzero(g & (m > 0)); q = np.stack([x, y], 1).astype(float); c = q.mean(0); K = np.cov(q.T) if len(q) > 8 else np.eye(2); ev = np.linalg.eigvalsh(K); solid = min(1., len(q) / (4 * np.pi * np.sqrt(max(np.linalg.det(K), 1e-6)))); big = np.sqrt(ev[1]) / np.sqrt(np.linalg.eigvalsh(prop['cov'])[-1] * px * px)
                 jump = np.linalg.norm(c - prev - vel * .5) / px; sc = np.sqrt(a / full) * (.4 + .6 * solid) * np.exp(-jump / .35)
-                if best is None or sc > best[0]: best = (sc, c, K, 1 if i == 0 else -1, float(np.clip((solid - .55) / .3, 0, 1) * np.clip((big - .6) / .3, 0, 1) * np.clip((1.35 - big) / .15, 0, 1)), float(big), a / full)
+                if best is None or sc > best[0]: best = (sc, c, K, 1 if i == 0 else -1, float(np.clip((solid - .55) / .3, 0, 1) * np.clip((big - .6) / .3, 0, 1) * np.clip((1.35 - big) / .15, 0, 1)) * (not (no & g).any()), float(big), a / full)
         if best is None: out.append((np.zeros(2), np.zeros((2, 2)), 0, 0., 0., 0.)); vel = vel * .5; continue
         vel = best[1] - prev if out and out[-1][2] else vel * 0; prev = best[1]; out.append(best[1:])
     return dict(c=np.array([x[0] for x in out]), K=np.array([x[1] for x in out]), side=np.array([x[2] for x in out]), sure=np.array([x[3] for x in out]), big=np.array([x[4] for x in out]), area=np.array([x[5] for x in out]), px=px)

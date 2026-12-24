@@ -33,17 +33,19 @@ for name, f in VW:
     own_skin = isf & (np.abs(c0 - tone).max(1) < 70) if tone is not None else isf * False; gap = float(np.median(np.diff(np.unique(px[:, 0])))) if len(px) else 8.      # her own skin, every point of it: a hand is skin where none of this is
     obs.append(dict(skp=torch.tensor(P[name + '_p'][own_skin], dtype=torch.float32), skw=torch.tensor(W[own_skin, :-1] / np.maximum(W[own_skin, :-1].sum(1, keepdims=True), 1e-9), dtype=torch.float32), gap=gap, name=name, p=torch.tensor(P[name + '_p'][keep], dtype=torch.float32), w=torch.tensor(W[keep, :-1] / np.maximum(W[keep, :-1].sum(1, keepdims=True), 1e-9), dtype=torch.float32), q=torch.tensor(q[:, keep]), c=torch.tensor(np.clip((c[:, keep] - .35) / .5, 0, 1)), r=torch.tensor(cam[:3], dtype=torch.float32), u=torch.tensor(cam[3:6], dtype=torch.float32), o=torch.tensor(cam[6:9], dtype=torch.float32), px=float(cam[9]), wh=cam[10:12], nv=torch.tensor(P[name + '_nv'][keep], dtype=torch.float32), ob=P[name + '_ob'][keep], px0=px[keep], box=Z['box'], raw=[(Z[f_][:, :, gi, gj].astype(np.float32).transpose(0, 2, 1)[:, keep] * K + px[None, keep], Z[c_][:, gi, gj].astype(np.float32)[:, keep]) for f_, c_ in (('flow', 'conf'), ('flow2', 'conf2')) if f_ in Z])); print(f'{name}: {keep.sum()} points, sure of {float(obs[-1]["c"].mean()):.0%}')
 if PROP:
-    pr = dict(mid=P['prop_mid'], cov=P['prop_cov'], n=P['prop_n'], area=float(P['prop_area']), rgb=P['prop_rgb']); t32 = lambda x: torch.tensor(np.asarray(x), dtype=torch.float32); pm, pn, pc, ph = t32(P['prop_mid']), t32(P['prop_n']), t32(P['prop_cov']), float(P['prop_half']); p0 = float(np.linalg.eigvalsh(P['prop_cov'])[-1])
-    for o in obs:
-        x0, y0, w_, h_ = (int(v) for v in o['box']); q = filmprop.observe([f[y0:y0 + h_, x0:x0 + w_] for f in FILM], pr, P[o['name'] + '_cam']); o['prop'] = {k: t32(v) for k, v in q.items() if k != 'px'}; print(f"{o['name']}: {str(P['prop_name'])} seen in {(q['side'] != 0).mean():.0%} of the frames, whole in {(q['sure'] > .5).mean():.0%}; its first side {(q['side'] > 0).mean():.0%} pts", flush=True)
+    pr = dict(mid=P['prop_mid'], cov=P['prop_cov'], n=P['prop_n'], area=float(P['prop_area']), rgb=P['prop_rgb']); t32 = lambda x: torch.tensor(np.asarray(x), dtype=torch.float32); pm, pn, pc, ph = t32(P['prop_mid']), t32(P['prop_n']), t32(P['prop_cov']), float(P['prop_half']); p0 = float(np.linalg.eigvalsh(P['prop_cov'])[-1]); held = str(P['prop_name']); TRUST = torch.ones(T); CUT = [[f[int(o['box'][1]):int(o['box'][1] + o['box'][3]), int(o['box'][0]):int(o['box'][0] + o['box'][2])] for f in FILM] for o in obs]
+    pr['on'] = filmprop.third(CUT, pr, [P[o['name'] + '_cam'] for o in obs])
+    for k, c_ in pr['on']: print(f"NOTE on the {held}'s {('first', 'second')[k]} side lies another colour, rgb {(cv2.cvtColor(np.float32([[[c_[0] / .33, c_[1], c_[2]]]]), cv2.COLOR_LAB2RGB)[0, 0].clip(0, 1) * 255).astype(int).tolist()}: read as part of that side")
+    for o, cut_ in zip(obs, CUT):
+        q = filmprop.observe(cut_, pr, P[o['name'] + '_cam']); o['prop'] = {k: t32(v) for k, v in q.items() if k != 'px'}; print(f"{o['name']}: {str(P['prop_name'])} seen in {(q['side'] != 0).mean():.0%} of the frames, whole in {(q['sure'] > .5).mean():.0%}; its first side {(q['side'] > 0).mean():.0%} pts", flush=True)
     PW, PS = (t32(v) for v in filmprop.way([{k: v.numpy() for k, v in o['prop'].items()} for o in obs], pr, [P[o['name'] + '_cam'] for o in obs])); PW = torch.tensor(cv2.GaussianBlur(PW.numpy(), (1, 7), 1.1, borderType=cv2.BORDER_REPLICATE)); PW = PW / PW.norm(dim=1, keepdim=True).clamp_min(1e-6)
 def prop_loss(G):
-    """The held thing's plate, laid into every view: its middle, its spread, the side one sees."""
+    """The held thing's plate, laid into every view: its middle, its spread, the side one sees. Where it is not to be trusted (untrue): only about where it is."""
     e = 0.; D = G[:, ix[PROP + 'Hand']] @ iG0[ix[PROP + 'Hand']]; R_ = D[:, :3, :3]; m = torch.einsum('tij,j->ti', R_, pm) + D[:, :3, 3]; n = torch.einsum('tij,j->ti', R_, pn); C = R_ @ pc @ R_.transpose(1, 2)
     for o in obs:
-        q = o['prop']; A_ = torch.stack([o['r'], -o['u']]) * o['px']; d = torch.linalg.cross(o['r'], o['u']); c = (m + n * (q['side'] * ph)[:, None] - o['o']) @ A_.T + torch.tensor([o['wh'][0] / 2, o['wh'][1] / 2], dtype=torch.float32); hub = lambda x: torch.where(x < 1, .5 * x * x, x - .5); seen = (q['side'] != 0).float()
-        e = e + (hub((c - q['c']).norm(dim=1) / o['px'] * 1000 / 7.) * (q['sure'] + .12 * seen) * 26).sum() / T + (hub(((A_ @ C @ A_.T - q['K']) / (p0 * o['px'] ** 2)).flatten(1).norm(dim=1) / .10) * q['sure'] * 16).sum() / T + (torch.relu(.06 - q['side'] * (n @ d)) * (.3 * seen + q['sure']) * 240).sum() / T
-    return e / len(obs) + (hub(torch.atan2(torch.linalg.cross(n, PW).norm(dim=1), (n * PW).sum(1)) / .2) * (PS + .15)).sum() * 9 / T
+        q = o['prop']; A_ = torch.stack([o['r'], -o['u']]) * o['px']; d = torch.linalg.cross(o['r'], o['u']); c = (m + n * (q['side'] * ph)[:, None] - o['o']) @ A_.T + torch.tensor([o['wh'][0] / 2, o['wh'][1] / 2], dtype=torch.float32); hub = lambda x: torch.where(x < 1, .5 * x * x, x - .5); seen = (q['side'] != 0).float(); sure = q['sure'] * TRUST
+        e = e + (hub((c - q['c']).norm(dim=1) / o['px'] * 1000 / 7.) * (sure + (.12 + .5 * (1 - TRUST)) * seen) * 26).sum() / T + (hub(((A_ @ C @ A_.T - q['K']) / (p0 * o['px'] ** 2)).flatten(1).norm(dim=1) / .10) * sure * 16).sum() / T + (torch.relu(.06 - q['side'] * (n @ d)) * (.3 * seen * TRUST + sure) * 240).sum() / T
+    return e / len(obs) + (hub(torch.atan2(torch.linalg.cross(n, PW).norm(dim=1), (n * PW).sum(1)) / .2) * (PS + .15) * TRUST).sum() * 9 / T
 def exp(w):
     """Turn vectors to matrices."""
     th = w.norm(dim=-1, keepdim=True).clamp_min(1e-8); k = w / th; th = th[..., None]; K = torch.zeros(*w.shape[:-1], 3, 3); K[..., 0, 1], K[..., 0, 2], K[..., 1, 0], K[..., 1, 2], K[..., 2, 0], K[..., 2, 1] = -k[..., 2], k[..., 1], k[..., 2], -k[..., 0], -k[..., 1], k[..., 0]; return torch.eye(3) + torch.sin(th) * K + (1 - torch.cos(th)) * K @ K
@@ -110,6 +112,7 @@ def human(G):
         a, r, b, c = joints(G, s); over = lambda x, y: torch.relu(x - y) / 8; e = e + (over(a, 95) ** 2 + over(-a, 78) ** 2 + over(r.abs(), 90) ** 2 + over(((b / 78) ** 2 + (c / 42) ** 2 + 1e-6).sqrt() * 42, 42) ** 2).clamp_max(60).sum() / T * .2
         z = torch.cumsum(w((a + r)[1:] - (a + r)[:-1]), 0); z = torch.cat([z[:1] * 0, z]); e = e + (over((z[W_:] - z[:-W_]).abs(), 160) ** 2).clamp_max(60).sum() / T * .1
     return e
+FROM = lambda o, q: (q - o['prop']['c']).norm(dim=1) / o['px']
 ENDS = False                                                               # not before the arm is about where the film has it: from far off the ends of the joints lead it round the wrong way
 def loss(hard=0.):
     G = fk(X); e = 0.
@@ -120,7 +123,7 @@ def loss(hard=0.):
             g = o['mine'][s]
             if g.numel() > 3: D = (G[:, ix[s + 'Hand']] @ iG0[ix[s + 'Hand']])[:, :3, :3]; n_ = torch.einsum('tij,nj->tni', D, o['nv'][g]) @ d; e = e + (torch.relu(.12 - n_) * torch.relu(o['c'][:, g] - .3)).mean(1).sum() * 90 / T
     for o in obs:
-        for s, (q, c) in o.get('hands', {}).items(): p = middle(G, s) - o['o']; d = torch.relu((torch.stack([o['wh'][0] / 2 + p @ o['r'] * o['px'], o['wh'][1] / 2 - p @ o['u'] * o['px']], -1) - q).norm(dim=-1) / o['px'] * 1000 - 10) / 8.; w_ = c * (1.15 - o['c'][:, o['mine'][s]].mean(1)) if len(o['mine'][s]) > 3 else c; w_ = w_ * (1 - o['prop']['sure'] * ((q - o['prop']['c']).norm(dim=1) / o['px'] > .19).float()) if PROP == s else w_; e = e + (torch.where(d < 1, .5 * d * d, d - .5) * w_).sum() * 14 / T / len(obs)      # the middle of a patch of skin is not quite the middle of the hand; sure points know better; and a patch further from the held thing's plate than its handle is long is not the hand that holds it
+        for s, (q, c) in o.get('hands', {}).items(): p = middle(G, s) - o['o']; d = torch.relu((torch.stack([o['wh'][0] / 2 + p @ o['r'] * o['px'], o['wh'][1] / 2 - p @ o['u'] * o['px']], -1) - q).norm(dim=-1) / o['px'] * 1000 - 10) / 8.; w_ = c * (1.15 - o['c'][:, o['mine'][s]].mean(1)) if len(o['mine'][s]) > 3 else c; w_ = w_ * (1 - o['prop']['sure'] * TRUST * (FROM(o, q) > .19).float() - (1 - TRUST) * (o['prop']['side'] != 0).float() * (FROM(o, q) > 1.1 * (pm - HC[s]).norm()).float()) if PROP == s else w_; e = e + (torch.where(d < 1, .5 * d * d, d - .5) * w_).sum() * 14 / T / len(obs)      # the middle of a patch of skin is not quite the middle of the hand; sure points know better; and a patch further from the held thing's plate than its handle is long is not the hand that holds it (a bare arm's patch is hand and forearm in one: where only the plate's place counts, the hand is at its handle's length)
     if PROP: e = e + prop_loss(G)
     if TURN: e = e + told(G)
     p = 0.
@@ -194,7 +197,7 @@ def lost_prop(G):
     """Frames whose held thing is not where two views, or one that sees it whole, have it."""
     D = G[:, ix[PROP + 'Hand']] @ iG0[ix[PROP + 'Hand']]; m = torch.einsum('tij,j->ti', D[:, :3, :3], pm) + D[:, :3, 3]; n = torch.einsum('tij,j->ti', D[:, :3, :3], pn); bad = torch.zeros(T, dtype=torch.bool)
     for o in obs: q = o['prop']; c = torch.stack([o['wh'][0] / 2 + (m - o['o']) @ o['r'] * o['px'], o['wh'][1] / 2 - (m - o['o']) @ o['u'] * o['px']], 1); bad |= (((c - q['c']).norm(dim=1) / o['px'] > .05) | (q['side'] * (n @ torch.linalg.cross(o['r'], o['u'])) < -.1)) & (q['sure'] > .5)
-    return bad | (((n * PW).sum(1) < .75) & (PS > .2))
+    return (bad | (((n * PW).sum(1) < .75) & (PS > .2))) & (TRUST > 0)
 with torch.no_grad():                                                      # how thick she is, clothes and all: her trunk's points about the line from hips to neck
     q_ = torch.cat([o['p'][torch.tensor([bones[int(i)] in ('hips', 'spine', 'chest', 'upperChest') for i in o['own']])] for o in obs]); a_, b_ = H('hips'), H('neck'); t_ = ((q_ - a_) @ (b_ - a_) / ((b_ - a_) @ (b_ - a_))).clamp(0, 1); WAIST = torch.quantile((q_ - a_ - t_[:, None] * (b_ - a_)).norm(dim=1), .6) + .022 if len(q_) > 20 else torch.tensor(.0)
     if PROP: print(f'her trunk is {float(WAIST) * 1000:.0f} thick, a hand laid on it included pts')
@@ -218,7 +221,24 @@ with torch.no_grad():                                                      # an 
             good = np.flatnonzero(~bad.numpy())
             for n in ('UpperArm', 'Elbow', 'Twist', 'Hand', 'Shoulder'): x = X[s + n].detach().numpy(); X[s + n].copy_(torch.tensor(np.stack([np.interp(np.arange(T), good, x[good, i]) for i in range(x.shape[1])], 1), dtype=torch.float32))
             print(f'{s} arm: {int(bad.sum())} frames begun anew')
+def untrue(G):
+    """Frames in which the held thing's plate cannot be what the film shows: turned as it would have to be, most of it is not there; or it asks for a joint past its end. And why."""
+    D = G[:, ix[PROP + 'Hand']] @ iG0[ix[PROP + 'Hand']]; n = torch.einsum('tij,j->ti', D[:, :3, :3], pn); lack = torch.zeros(T); good = torch.zeros(T); part = torch.ones(T)
+    for o in obs: q = o['prop']; want = (n @ torch.linalg.cross(o['r'], o['u'])).abs(); s = (q['side'] != 0) & (want > .35); r = q['area'] / want.clamp_min(.05); lack += s & (r < .45); good += s & (r >= .45); part = torch.where(s, torch.minimum(part, r), part)
+    a, r, b, c = joints(G, PROP); past = torch.stack([a - 110, -88 - a, r.abs() - 110, ((b / 90) ** 2 + (c / 62) ** 2).sqrt() * 62 - 62]).max(0).values; small = lack > good; past = past.where(past > 5, past * 0); w = lambda x: cv2.morphologyEx(x.numpy().astype(np.uint8)[None], cv2.MORPH_CLOSE, np.ones((1, 5), np.uint8))[0] > 0; m = w(small | (past > 0)); m = cv2.morphologyEx(np.uint8(m)[None], cv2.MORPH_OPEN, np.ones((1, 3), np.uint8))[0] > 0
+    return torch.tensor(m), small, past, part
 ENDS = True; run(520, .6, 1., .8)
+if PROP:
+    with torch.no_grad(): m, small, past, part = untrue(fk(X))
+    if m.any():
+        k = np.flatnonzero(m.numpy()); at = ', '.join(f'{g[0] / fps * 30:.0f}-{g[-1] / fps * 30:.0f}' for g in np.split(k, np.flatnonzero(np.diff(k) > 1) + 1)); why = ([f'as little as {float(part[m & small].min()):.0%} of its side is seen'] if (m & small).any() else []) + ([f'to hold it so a joint would go {float(past[m].max()):.0f} deg past its end'] if (m & (past > 0)).any() else [])
+        print(f"NOTE the {held} is not read right in frames {at} (30 a second): {' and '.join(why)}. There the arm goes by its own points and only by where the {held} is: hold it against the film (./mq.sh hand CLIP FILM {PROP[0].upper()} arm)", flush=True)
+        TRUST = 1 - m.float()
+        good = np.flatnonzero(~m.numpy())
+        if len(good):
+            with torch.no_grad():                                          # the arm stands as it was found; the hand starts from between its good frames
+                for n in ('Twist', 'Hand'): x = X[PROP + n].detach().numpy(); X[PROP + n].copy_(torch.tensor(np.stack([np.interp(np.arange(T), good, x[good, i]) for i in range(x.shape[1])], 1), dtype=torch.float32))
+        run(360, 1., 1., .5)
 with torch.no_grad():
     _, _, G = loss(1.); rep = {}
     for o in obs:
