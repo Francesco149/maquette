@@ -135,12 +135,7 @@ class Swing:
         s.C, s.B, s.x = C, {}, {}; more = more or {}
         for b, d in (info.get('soft') or {}).items():
             amt = float(more.get(d['kind'], d['amount'])); _, hz, damp, lim = KIND[d['kind']]; bn = C.B[b]; s.B[b] = dict(amt=amt, w=2 * math.pi * hz * math.sqrt(.05 / d['r']), damp=damp, lim=lim * d['r'] * min(1.5, max(amt, .01)), par=d['parent'], rests=d.get('rests', 0.), tip=bn.tail_local.copy())
-        s.touch = Touch(C, info, info.get('soft') or {}) if s.B else None; s.e = {}; s.moved = {}; s.r = {b: d['r'] for b, d in (info.get('soft') or {}).items()}
-    def bulge(s, p, out):
-        """How much further out (along out) a point at her surface is than it was modelled, by what has swung or been pressed there."""
-        x = 0.
-        for b, (o, par) in s.moved.items(): q = s.C.P[par].matrix @ s.C.B[par].matrix_local.inverted(); r = np.array([(s.C.arm.matrix_world @ q).inverted() @ p]); bn = s.C.B[b]; x += float(reach(r, dict(root=bn.head_local, tip=bn.tail_local, r=s.r[b]))[0]) * o.dot(out)
-        return x
+        s.touch = Touch(C, info, info.get('soft') or {}) if s.B else None; s.e = {}
     def step(s, dt, rest=1.):
         """rest: 1 it swings, 0 it lies as modelled (a clip that ends standing ends still: the next one begins there)."""
         from mathutils import Vector
@@ -153,8 +148,8 @@ class Swing:
             if u.length > 6 * d['lim']: u = u.normalized() * 6 * d['lim']; v = v * .5
             s.x[b] = [u, v, T, V]; o = u * d['amt'] * rest; o = o / (1 + o.length / d['lim'])      # it gives way less the further it goes: no stop one could see
             low = q @ down; o = o - low * (max(0., o.dot(low)) * .75 * d['rests'])      # a sash right under a breast carries it: up it bounces, down it does not go through
-            h = C.arm.matrix_world @ (par.matrix @ C.B[d['par']].matrix_local.inverted() @ C.B[b].head_local); r = T - h; Q = r.rotation_difference(r + o) @ q; C.set_world(C.arm, b, Q); s.moved[b] = (o, d['par'])
+            h = C.arm.matrix_world @ (par.matrix @ C.B[d['par']].matrix_local.inverted() @ C.B[b].head_local); r = T - h; Q = r.rotation_difference(r + o) @ q; C.set_world(C.arm, b, Q)
             if T_ and b in T_.at:                                         # pressed: at once as far as it must, and back in a fifth of a second, slowing down
                 e, ev = s.e.get(b, (np.zeros(3), np.zeros(3))); w = 11.; ev = ev + (-e * w * w - ev * 2 * w) * dt; was = e; e1 = e + ev * dt; e = T_.push(b, np.array(Q.to_matrix()), np.array(h), e1); e = e - np.array(low) * (max(0., float(e @ np.array(low))) * .75 * d['rests'])
                 if np.linalg.norm(e - e1) > 1e-5: ev = np.zeros(3)
-                s.e[b] = (e, ev); s.moved[b] = (o + Vector(e), d['par']); M = C.arm.matrix_world.to_3x3() @ par.matrix.to_3x3() @ (C.B[d['par']].matrix_local.inverted() @ C.B[b].matrix_local).to_3x3(); C.P[b].location = M.inverted() @ Vector(e); ax = np.array((Q @ (C.B[b].tail_local - C.B[b].head_local)).normalized()); k = 1 + .35 * min(1., max(0., -float(e @ ax)) / T_.at[b]['out']); C.P[b].scale = (k, 1., k)      # and it spreads
+                s.e[b] = (e, ev); M = C.arm.matrix_world.to_3x3() @ par.matrix.to_3x3() @ (C.B[d['par']].matrix_local.inverted() @ C.B[b].matrix_local).to_3x3(); C.P[b].location = M.inverted() @ Vector(e); ax = np.array((Q @ (C.B[b].tail_local - C.B[b].head_local)).normalized()); k = 1 + .35 * min(1., max(0., -float(e @ ax)) / T_.at[b]['out']); C.P[b].scale = (k, 1., k)      # and it spreads
