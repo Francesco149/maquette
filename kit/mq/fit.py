@@ -69,6 +69,17 @@ class Skin:
         F = [f for f in s.F if g[f].all()]; return tree(s.V, F) if F else None
     def tree(s): return tree(s.V, s.F)
 
+def girdle(skin, n=56, step=.012):
+    """Both legs and the hips in one smooth round, slice by slice: what a skirt lies on. It hangs over the gap between the thighs, it does not go in."""
+    from scipy.spatial import ConvexHull
+    P = D_dense(skin.V, [f for f in skin.F if all(skin.reg[i] in ('trunk', 'leg.L', 'leg.R') for i in f)]); z0, z1 = np.percentile(skin.V[skin.reg == 'leg.L'][:, 2], 8), skin.bones['spine'][1][2]; Z = np.arange(z0, z1, step); a = np.arange(n) * 2 * math.pi / n; U = np.stack([np.sin(a), -np.cos(a)], 1); V, rows = [], 0
+    for z in Z:
+        Q = P[abs(P[:, 2] - z) < step * .8][:, :2]
+        if len(Q) < 12: continue
+        H = ConvexHull(Q).equations; c = (Q.min(0) + Q.max(0)) / 2; t = -(H[:, :2] @ c + H[:, 2])[:, None] / np.where(H[:, :2] @ U.T > 1e-6, H[:, :2] @ U.T, np.nan); V.append(np.c_[c + U * np.nanmin(t, 0)[:, None], np.full(n, z)]); rows += 1
+    return tree(np.vstack(V), [[i * n + j, i * n + (j + 1) % n, (i + 1) * n + (j + 1) % n, (i + 1) * n + j] for i in range(rows - 1) for j in range(n)])
+def D_dense(V, F): return np.vstack([V[A(f)].T @ w for f in F for w in (np.full(len(f), 1 / len(f)), *np.eye(len(f)))]).reshape(-1, 3)
+
 def xyz(o): X = np.empty(len(o.data.vertices) * 3, np.float32); o.data.vertices.foreach_get('co', X); return X.reshape(-1, 3).astype(float)
 def tree(V, F): return BVHTree.FromPolygons([tuple(v) for v in V], [tuple(f) for f in F])
 def closest(T, X, reach=1.):
@@ -142,9 +153,15 @@ class Field:
         d, i = s.kd.query(X, k=min(k, len(s.R))); h = .008 + .7 * d[:, :1]; sim = np.minimum(s.mat(W)[:, None, :], s.w[i]).sum(2); w = np.exp(-(d / h) ** 2) * (sim ** 2 + .003)
         return (w[..., None] * s.R[i]).sum(1) / (w.sum(1)[:, None] + 1e-12) * np.exp(-(d[:, :1] / s.fade) ** 2)
 
-def rigid(X, Y, lo=.8, hi=1.25):
-    """One turn, size and place that brings X nearest to Y (Kabsch, Umeyama): how a stiff piece goes."""
-    a, b = X.mean(0), Y.mean(0); U, S, Vt = np.linalg.svd((Y - b).T @ (X - a)); E = np.diag([1, 1, np.sign(np.linalg.det(U @ Vt))]); R = U @ E @ Vt; k = float(np.clip((S * np.diag(E)).sum() / (((X - a) ** 2).sum() + 1e-12), lo, hi))
+def turn(X, Y):
+    a, b = X.mean(0), Y.mean(0); U, S, Vt = np.linalg.svd((Y - b).T @ (X - a)); E = np.diag([1, 1, np.sign(np.linalg.det(U @ Vt))]); return U @ E @ Vt, S * np.diag(E)
+def rigid(X, Y, lo=.8, hi=1.25, by=None, most=25.):
+    """One turn, size and place that brings X nearest to Y (Kabsch, Umeyama): how a stiff piece goes. by: where the bones alone would put X; a turn that differs from theirs by more than `most` degrees is an accident of a small flat thing (a card stood on its side), theirs is taken."""
+    a, b = X.mean(0), Y.mean(0); R, S = turn(X, Y)
+    if by is not None:
+        R0, _ = turn(X, by)
+        if np.degrees(np.arccos(np.clip((np.trace(R0.T @ R) - 1) / 2, -1, 1))) > most: R = R0; S = A([((Y - b) * ((X - a) @ R.T)).sum(), 0, 0])
+    k = float(np.clip(S.sum() / (((X - a) ** 2).sum() + 1e-12), lo, hi))
     return lambda Q: (Q - a) @ (k * R).T + b
 
 def clear(V, trees, gap, reach=.05, wide=.018, rounds=4, only=None, stay=None):

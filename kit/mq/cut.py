@@ -73,7 +73,8 @@ def covers(skin, V, F, far=.022):
             d = n if j == 0 else n + r.normal(size=3) * .45; d = d / np.linalg.norm(d)
             if T.ray_cast(s, Vector(d), far + .012)[0] is None: ok = False; break
         hit[i] = ok
-    for _ in range(2): i, j = skin.E.T; out = hit.copy(); out[i] &= hit[j]; out[j] &= hit[i]; hit = out
+    covers.n = int(hit.sum())
+    for _ in range(1): i, j = skin.E.T; out = hit.copy(); out[i] &= hit[j]; out[j] &= hit[i]; hit = out
     return hit
 
 def frame(run, cuts, lib):
@@ -109,6 +110,13 @@ def items(run, cuts, lib, only):
     S = K.Run(run); F = Frame(lib, cuts['KIND']); self_ = F.info['run'] == os.path.basename(run); sk = S.skin(('body', 'hand.*')) ; T = K.carry(S, F, sk, F.skin); P, R = K.onto(sk, F.skin, T); fld = K.Field(sk, R); hf = K.headfit(S.face, F.face)
     hair = [n for it, p in cuts['ITEMS'].items() if it.startswith('hair/') for n in S.ob if K.match(n, p)]; hr = (lambda X: X) if self_ else K.hairfit(S.face, F.face, F.skull)
     if not self_: _, _, d = K.closest(F.skin.tree(), P); print(f"BODY {os.path.basename(run)} on the {cuts['KIND']} frame: her skin lies on it within {np.nanpercentile(abs(d), 95) * 1000:.1f} mm (95 of 100 points), bent by up to {np.linalg.norm(R, axis=1).max() * 1000:.0f} mm; head {hr.k:.2f} of its size")
+    # all her cloth together, a last time off the frame's skin: item by item, a shirt and what is tucked over it would part
+    CL = [n for it, p in cuts['ITEMS'].items() if it.split('/')[0] not in HEAD + ('tail', 'held', 'neck', 'nails', 'shoes') for n in S.ob if K.match(n, p)]; bones = {n: (lambda Q, w=S.W[n]: D.warp(Q, w, T)) for n in CL}; off = {}; skirts = {n for n in CL if S.rig.get('kinds', S.cls).get(n) == 'skirt' or S.cls.get(n) == 'skirt'}; bend = lambda n, x: fld.at(x, S.W[n]) * ([1, 1, 0] if n in skirts else 1)      # a skirt goes in and out, its hem stays level
+    if CL and not self_:
+        X0 = [K.xyz(S.ob[n]) for n in CL]; Y0 = np.vstack([bones[n](x) + bend(n, x) for n, x in zip(CL, X0)]); _, _, d0 = K.closest(sk.tree(), np.vstack(X0), .05); want = np.clip(np.nan_to_num(d0, nan=.004), .002, .005); G = K.girdle(F.skin); hang = np.concatenate([np.full(len(x), n in skirts) for n, x in zip(CL, X0)]); Y1 = Y0; k = 0; most = 0.
+        for _ in range(2): Y1, m1 = K.clear(Y1, [F.skin.tree()], want, reach=.045, wide=.016, rounds=5); Y1, m2 = K.clear(Y1, [G], want, reach=.06, wide=.03, rounds=4, only=hang) if hang.any() else (Y1, 0.); most = max(most, m1, m2)
+        for n, x in zip(CL, X0): off[n] = (Y1 - Y0)[k:k + len(x)] * ([1, 1, 0] if n in skirts else 1); k += len(x)
+        print(f'CLOTH {len(CL)} parts together off her skin by up to {most * 1000:.0f} mm')
     layer = dict(under=0, socks=1, bottom=2, dress=2, top=3, shoes=3, waist=4, neck=4, arm=4, hat=5)
     for it, pats in cuts['ITEMS'].items():
         slot, name = it.split('/'); names = [n for n in S.ob if K.match(n, pats)]
@@ -122,10 +130,11 @@ def items(run, cuts, lib, only):
                 sd = 'left' if n.endswith('.L') or n[-2:] != '.R' and X[n][:, 0].mean() > 0 else 'right'; a, b = S.bones[sd + 'Foot'][0], F.bones[sd + 'Foot'][0]; ln = lambda B: np.linalg.norm(B[sd + 'LowerLeg'][1] - B[sd + 'LowerLeg'][0]); r = f'{sd}LowerLeg'; q = F.skin.radius[r] / sk.radius[r] if r in F.skin.radius and r in sk.radius else 1.; k = float(np.clip(q, .85, 1.15)); move[n] = lambda Q, a=a, b=b, k=k: (Q - a) * k + b
         else:
             for n in names:
-                f = lambda Q, w=S.W[n]: (lambda Y: Y + fld.at(Q, w))(D.warp(Q, w, T)); move[n] = f
+                f = lambda Q, w=S.W[n], o=off.get(n, 0.): D.warp(Q, w, T) + (fld.at(Q, w) * ([1, 1, 0] if slot not in HEAD and n in skirts else 1)) + o; move[n] = f
         for pats_ in cuts.get('STIFF', []):
             g = [n for n in names if K.match(n, pats_)]
-            if g and not self_: r = K.rigid(np.vstack([X[n] for n in g]), np.vstack([move[n](X[n]) for n in g])); [move.__setitem__(n, r) for n in g]
+            if g and not self_ and os.environ.get('MQ_SAY'): a_, b_, c_ = (np.vstack(q) for q in ([X[n] for n in g], [move[n](X[n]) for n in g], [bones[n](X[n]) if n in bones else X[n] for n in g])); ang = lambda R: round(float(np.degrees(np.arccos(np.clip((np.trace(R) - 1) / 2, -1, 1)))), 1); print('STIFF', g[:3], 'bones turn', ang(K.turn(a_, c_)[0]), 'cloth turns', ang(K.turn(a_, b_)[0]), 'size', np.ptp(a_, 0).round(3), np.ptp(b_, 0).round(3), np.ptp(c_, 0).round(3))
+            if g and not self_: r = K.rigid(np.vstack([X[n] for n in g]), np.vstack([move[n](X[n]) for n in g]), by=np.vstack([bones[n](X[n]) for n in g]) if all(n in bones for n in g) else None); [move.__setitem__(n, r) for n in g]
         for n, o in zip(names, obs): through(o, move[n]); weigh(o, S.W[n])
         Y = [K.xyz(o) for o in obs]
         if slot == 'hair' and not self_:                                  # off the egg, all its locks together
@@ -148,7 +157,7 @@ def items(run, cuts, lib, only):
         for n, o in zip(names, obs): info['parts'][n] = {k: S.info['parts'][n].get(k) for k in ('mat', 'kind', 'sym')}; o.name = n
         if slot == 'face': info['face'] = {k: v for k, v in S.face.items()}; q = S.face; g = hf(A([[q['W'], q['ny'], q['chin']], [0, q['ny'], q['chin'] + q['H']]])); info['face'] = dict(part=q['part'], W=float(g[0, 0]), chin=float(g[0, 2]), H=float(g[1, 2] - g[0, 2]), ny=float(g[0, 1])) if not self_ else dict(q); info['expr'] = S.info.get('expr')
         info['kinds'] = {n: w for n, w in S.rig.get('kinds', S.cls).items() if n in names and w in ('head', 'hair', 'shoe', 'band', 'skirt', 'sleeve', 'cloth', 'suit', 'tail', 'span') or n in names and w.split(':')[0] in ('on', 'over', 'tail')}; keep(obs, f"{lib}/{cuts['KIND']}/{it}", info)
-        print(f"ITEM {it}: {len(names)} parts, {info['tris']} triangles" + (f", {info['inside'][0]} of {info['inside'][1]} points inside her, the worst {info['inside'][2]} mm; hides {sum(map(len, info['covers'].values()))} of her" if 'inside' in info else '') + (f", lifts her {info['lift'] * 1000:.0f} mm" if info.get('lift') else ''))
+        print(f"ITEM {it}: {len(names)} parts, {info['tris']} triangles" + (f", {info['inside'][0]} of {info['inside'][1]} points inside her, the worst {info['inside'][2]} mm; hides {sum(map(len, info['covers'].values()))} of her ({covers.n} before its edge)" if 'inside' in info else '') + (f", lifts her {info['lift'] * 1000:.0f} mm" if info.get('lift') else ''))
 
 if __name__ == '__main__':
     a = sys.argv[sys.argv.index('--') + 1:]; bpy.ops.wm.read_factory_settings(use_empty=True); e = {}; exec(open(a[2]).read(), e); run = os.path.abspath(a[1]); lib = os.path.abspath(a[3])

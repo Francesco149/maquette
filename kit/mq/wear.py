@@ -23,7 +23,7 @@ def main_colour(obs):
     for o in obs:
         im = picture(o).image; w, h = im.size; p = pixels(im).reshape(h, w, 4); uv = np.empty(len(o.data.loops) * 2, np.float32); o.data.uv_layers[0].data.foreach_get('uv', uv); uv = uv.reshape(-1, 2)
         for q in o.data.polygons: u, v = uv[list(q.loop_indices)].mean(0); C.append(p[int(np.clip(v * h, 0, h - 1)), int(np.clip(u * w, 0, w - 1)), :3]); G.append(q.area)
-    C, G = A(C), A(G); u, i = np.unique((C * 14).astype(int), axis=0, return_inverse=True); i = i.ravel(); return np.median(C[i == np.bincount(i, G).argmax()], 0)
+    C, G = A(C), A(G); u, i = np.unique((C * 14).astype(int), axis=0, return_inverse=True); i = i.ravel(); c = np.median(C[i == np.bincount(i, G).argmax()], 0); return np.median(C[np.linalg.norm(C - c, axis=1) < .09], 0)
 def reskin(obs, a, b):
     """Skin of colour a becomes b, its lines and shades with it; what is no skin (nails, what is painted under the clothes) stays."""
     for m in {o.data.materials[0] for o in obs}:
