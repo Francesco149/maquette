@@ -88,10 +88,13 @@ def edge(g):
     """How far a row of pixels, from the middle outwards, belongs to her: a gap between two locks is no end."""
     z = np.flatnonzero(g); k = np.flatnonzero(np.diff(z) > .22 * PX); z = z[:k[0] + 1] if len(k) else z; return z[-1] + 1. if len(z) > 9 and z[0] < .3 * PX else np.nan
 def near(F, P, r): return (np.linalg.norm(F[..., None, :] - P, axis=-1) < r).any(-1) if len(P) else np.zeros(F.shape[:-1], bool)
+def skin(I, a, q, H):
+    """Which pixels are the skin of her face: what has the colour beside her mouth and hangs together with it, blush too. (mask, its tone in Lab)"""
+    F = hf.labf(cv2.medianBlur(I, 5)); r = int(.1 * PX); x, y = hf.project(np.array([[H.cx + .3 * H.W, H.ny + .2 * H.W, H.chin + .5 * H.H]]), H.at, q)[0][0].astype(int); X = F[y - r:y + r, x - r:x + r].reshape(-1, 3); u, n = np.unique(np.round(X / 4), axis=0, return_counts=True); sk = np.median(X[np.linalg.norm(X - u[n.argmax()] * 4, axis=1) < 6], 0)
+    m = nd.binary_opening((np.linalg.norm(F - sk, axis=-1) < 8.5) & a, iterations=2); blush = (abs(F[..., 0] - sk[0]) < 24) & (F[..., 1] > sk[1] + 3) & (F[..., 1] < sk[1] + 36) & (abs(F[..., 2] - sk[2]) < 14) & a; l, _ = nd.label(m | nd.binary_dilation(m, iterations=6) & blush); c = np.bincount(l[y - r:y + r, x - r:x + r].ravel()); c[0] = 0; return nd.binary_fill_holes(l == c.argmax()), sk
 def drawn(I, a, q, H, shell, bald):
     """Far edges of a drawing by height: of the skin one sees, of everything, and whether something covers the skin's edge."""
-    F = hf.labf(cv2.medianBlur(I, 5)); mid = middle(H, q); s = -1; r = int(.1 * PX); x, y = hf.project(np.array([[H.cx + .3 * H.W, H.ny + .2 * H.W, H.chin + .5 * H.H]]), H.at, q)[0][0].astype(int); X = F[y - r:y + r, x - r:x + r].reshape(-1, 3); u, n = np.unique(np.round(X / 4), axis=0, return_counts=True); sk = np.median(X[np.linalg.norm(X - u[n.argmax()] * 4, axis=1) < 6], 0)
-    skin = (np.linalg.norm(F - sk, axis=-1) < 8.5) & a; skin = nd.binary_opening(skin, iterations=2); blush = (abs(F[..., 0] - sk[0]) < 24) & (F[..., 1] > sk[1] + 3) & (F[..., 1] < sk[1] + 36) & (abs(F[..., 2] - sk[2]) < 14) & a; m = skin | nd.binary_dilation(skin, iterations=6) & blush; l, _ = nd.label(m); c = np.bincount(l[y - r:y + r, x - r:x + r].ravel()); c[0] = 0; m = nd.binary_fill_holes(l == c.argmax())
+    m, sk = skin(I, a, q, H); mid = middle(H, q); F = hf.labf(cv2.medianBlur(I, 5))
     E, O, C = [], [], []; ear = palette(hf.labf(shell.tone(EAR)[None])[0]) if (shell.kind == EAR).any() else np.zeros((0, 3)); hair = palette(hf.labf(shell.tone(HAIR)[None])[0]) if (shell.kind == HAIR).any() else ear; ear = ear[~near(ear, np.vstack([hair, sk]), 9)] if len(ear) and not bald else ear[:0]; stop = near(F, ear, 9) & a; zs = shell.T[shell.kind == EAR][..., 2]; zs = ((zs.min() - H.chin) / H.H - .3, (zs.max() - H.chin) / H.H + .2) if zs.size else (9, 9)
     for (mx, my), h in zip(mid, HS):
         j = int(my)
@@ -101,28 +104,39 @@ def drawn(I, a, q, H, shell, bald):
             t = np.flatnonzero(np.convolve(stop[j, :int(mx) + 1][::-1][:int(o)], np.ones(10), 'valid') > 8)
             if len(t): o = t[0]
         O.append(o / PX); C.append(bool(e == e and a[j, max(0, int(e) - 14):max(1, int(e) - 8)].any()))
-    return np.array(E), np.array(O), np.array(C), m
+    return np.array(E), np.array(O), np.array(C)
+def settle(S, H, I, q, bald):
+    """The pose set right by the same eye for both: her irises read off the model's own picture as off the drawing (a lid hides a part of them, and the middle of what is left is not the middle of the disc)."""
+    for _ in range(2):
+        T = S.T; S.T = np.where((S.kind == SKIN)[:, None, None], T, 1e3) if bald else T; P = S.view(q)[0]; S.T = T; at = {g: hf.project(H.P[H.iris[g][0]][None], H.at, q)[0][0] for g in (1, -1)}
+        A, B = ({g: min(((np.hypot(*(m - at[g])), a, tuple(m)) for m, a in spots(H, g, hf.labf(X), PX, .05) if np.hypot(*(m - at[g])) < .3 * PX), default=None) for g in (1, -1)} for X in (I, P))
+        k = [g for g in (1, -1) if A[g] and B[g] and .55 < A[g][1] / B[g][1] < 1.8]
+        if not k: break
+        d = {g: np.array(A[g][2]) - B[g][2] for g in k}; q = q.copy(); q[4:] += np.mean(list(d.values()), 0)
+        if len(k) == 2: w = np.hypot(*(np.array(A[1][2]) - A[-1][2])) / np.hypot(*(np.array(B[1][2]) - B[-1][2])); q[0] = np.degrees(np.arccos(np.clip(np.cos(np.radians(q[0])) * w, .3, .99)))
+    return q
 def shown(S, q, bald, H):
     """(picture, its outlines, the far outline with hair) of the model as this drawing shows it: without hair beside a bald one."""
-    P, K, _ = S.view(q); o = built(K, q, H)
+    P, K, _ = S.view(q); o = built(K, q, H, P)
     if not bald: return P, o, o[1]
-    T = S.T; S.T = np.where((S.kind == SKIN)[:, None, None], T, 1e3); P, K, _ = S.view(q); S.T = T; return P, built(K, q, H), o[1]
+    T = S.T; S.T = np.where((S.kind == SKIN)[:, None, None], T, 1e3); P, K, _ = S.view(q); S.T = T; return P, built(K, q, H, P), o[1]
 Shell.shown = shown
 def middle(H, q): return np.array([hf.project(np.array([[H.cx, H.ny + .25 * H.W, H.chin + h * H.H]]), H.at, q)[0][0] for h in HS])
-def built(K, q, H):
-    """The same of the model's own picture, and where the outline is neither hair nor skin: a hat."""
+def built(K, q, H, P=None):
+    """The same of the model's own picture, and where the outline is neither hair nor skin: a hat. Her skin is read off the picture P like the drawing's: a line of ink or a shade at the jaw is outside of it in both."""
+    M = K == SKIN if P is None else skin(P, K >= 0, q, H)[0] & (K == SKIN)
     E, O, C, U = [], [], [], []
     for (mx, my), h in zip(middle(H, q), HS):
         j = int(my)
         if not 2 <= j < N - 2: E.append(np.nan); O.append(np.nan); C.append(False); U.append(False); continue
-        k = K[j]; z = np.flatnonzero(k == SKIN); e = z.min() if len(z) and h < .86 else np.nan; E.append((mx - e) / PX); g = (k >= 0) & (k != EAR); o = edge(g[:int(mx) + 1][::-1]); O.append(o / PX); U.append(k[int(mx - o + 2)] == REST if o == o else False); C.append(bool(e == e and (k[max(0, int(e) - 14):max(1, int(e) - 8)] >= 0).any()))
+        k = K[j]; z = np.flatnonzero(M[j]); e = z.min() if len(z) and h < .86 else np.nan; E.append((mx - e) / PX); g = (k >= 0) & (k != EAR); o = edge(g[:int(mx) + 1][::-1]); O.append(o / PX); U.append(k[int(mx - o + 2)] == REST if o == o else False); C.append(bool(e == e and (k[max(0, int(e) - 14):max(1, int(e) - 8)] >= 0).any()))
     return np.array(E), np.array(O), np.array(C), np.array(U)
 Shell.tone = lambda s, k: (lambda i: np.array([s.tex[m][int((1 - u[1]) * s.tex[m].shape[0]) % s.tex[m].shape[0], int(u[0] * s.tex[m].shape[1]) % s.tex[m].shape[1]] for m, u in zip(s.mat[i], s.uv[i].mean(1)) if m in s.tex]))(np.flatnonzero(s.kind == k))
 
 def measure(ws, H=None, T=None):
     T = T or json.load(open(ws + '/ref/task.json')); H = H or hf.Head(ws, json.load(open(ws + '/out/build.json'))['face']); S = Shell(ws, H); out = []
     for n, I, a, q, bald in pictures(ws, H, T):
-        G, b, h = S.shown(q, bald, H); out.append(dict(name=n, bald=bald, q=q, I=I, G=G, drawn=drawn(I, a, q, H, S, bald), built=b, hair=h))
+        q = settle(S, H, I, q, bald); G, b, h = S.shown(q, bald, H); out.append(dict(name=n, bald=bald, q=q, I=I, G=G, drawn=drawn(I, a, q, H, S, bald), built=b, hair=h))
     return H, S, out
 AH, HH = np.array([0, .5, 1., 1.5, 2.]), np.array([.2, .7, 1.1, 1.5, 2., 2.6, 3.2])
 def share(P, H):
@@ -196,11 +210,12 @@ def say(H, V):
     return out
 def rim(H, V):
     """What the pictures say of the far outline of cheek and jaw, for headfit.solve. Where a lock covers it the cheek may end anywhere behind it: then it counts only if hers does not even reach the lock."""
-    out = []; n = sum(v['bald'] for v in V)
+    out = []
     for v in V:
         if abs(v['q'][2]) > 6: continue
         d, b = v['drawn'], v['built']; k = (HS < .86) & (HS > .12) & (abs(d[0] - b[0]) < .5) & (True if v['bald'] else ~d[2] | (d[0] > b[0]))
-        if k.sum() > 2: out.append(dict(yaw=v['q'][0], h=HS[k], want=d[0][k], weight=1.2 / n if v['bald'] else .8))
+        E = [(h, w - o[0]) for h, w in zip(HS[k], (d[0] - b[0])[k]) for _, o in [hf.rims(H, H.P, dict(yaw=v['q'][0], h=[h], want=[0.]))] if len(o)]      # from where the model's own edge is, by as much as the two pictures differ
+        if len(E) > 2: out.append(dict(yaw=v['q'][0], h=[h for h, _ in E], want=[w for _, w in E]))
     return out
 def agree(H, T, ws, V):
     """What front and side drawing say the far outline of a head must be at the angle of each three-quarter drawing: [(name, rows [(height, drawn, a round head's, a box's)])]."""
