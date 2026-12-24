@@ -655,8 +655,9 @@ class Springs:
                             ab = b - a; tt = max(0, min(1, (q - a).dot(ab) / max(ab.length_squared, 1e-9))); dd = q - a - ab * tt; ln = dd.length
                             if 1e-7 < ln < r + cf['pad']: dd.y = max(dd.y, 0.); X[i] = X[i] + (dd.normalized() if dd.length > 1e-6 else Vector((0, 1, 0))) * (r + cf['pad'] - ln) * gain      # always backward, never through her
                     if k == 'hair' and turn and s.locks:                   # and the lock itself, where it lies on her as she is now, a swinging bust included; last: neither arm nor head pushes it into her
-                        more = (X[i] - was).length * lay[i - 1]
-                        for _ in range(2): X[i] = X[i] + s.locks.clear(bs[i - 1], X[i - 1], rest_dir(arm, bs[i - 1]).rotation_difference((X[i] - X[i - 1]).normalized()), more); X[i] = X[i - 1] + (X[i] - X[i - 1]).normalized() * L
+                        more = (X[i] - was).length * lay[i - 1]; was = X[i].copy()
+                        for _ in range(2): X[i] = X[i] + s.locks.clear(bs[i - 1], X[i - 1], rest_dir(arm, bs[i - 1]).rotation_difference((X[i] - X[i - 1]).normalized()), more) * (.2 + .8 * lay[i - 1]); X[i] = X[i - 1] + (X[i] - X[i - 1]).normalized() * L      # what hangs free and only brushes her is eased out: pushed out whole and pulled back in turn it trembles
+                        Xp[i] = Xp[i] + (X[i] - was)                       # laid out of her, not thrown: a push is no speed
                     for a, b, r in (legs if k in ('skirt', 'sleeve') else []):
                         ab = b - a; tt = max(0, min(1, (X[i] - a).dot(ab) / max(ab.length_squared, 1e-9))); cc = a + ab * tt; dd = X[i] - cc
                         if dd.length < r + cf['pad']: X[i] = cc + (dd.normalized() if dd.length > 1e-7 else Vector((0, -1, 0))) * (r + cf['pad'])
