@@ -605,8 +605,8 @@ def see_through():
     for n, sh in [q for q in TUBES.items() if judged(q[0])]:
         o = bpy.data.objects[n]; m = sh['cloth']; W = np.array(posed(o)[0]); V = W[:m]
         if n not in CLOTH:
-            K = C.sleeve.Cloth(np.array([v.co for v in o.data.vertices])[:m], [list(f) for f in sh['quads']], np.array(sh['pins'], int)); I = np.array([p.vertices[:] for p in o.data.polygons if min(p.vertices) >= m], int).reshape(-1, 3); pit = C.sleeve.DEEP * np.percentile(K.along, 98)
-            CLOTH[n] = K, I[K.along[I - m].mean(1) > pit]                 # the lining that is painted as such (by the armhole it is painted like the cloth: sleeve.DEEP)
+            K = C.sleeve.Cloth(np.array([v.co for v in o.data.vertices])[:m], [list(f) for f in sh['quads']], np.array(sh['pins'], int)); I = np.array([p.vertices[:] for p in o.data.polygons if min(p.vertices) >= m], int).reshape(-1, 3); R_ = np.array([v.co for v in o.data.vertices])[:m]
+            CLOTH[n] = K, I[~C.sleeve.plain(R_, I - m, K.along, np.percentile(K.along, 98), sh.get('tuck', 0))]      # the lining that is painted as such
         K, I = CLOTH[n]; fc = V[K.F].mean(1); fn = np.cross(V[K.F[:, 2]] - V[K.F[:, 0]], V[K.F[:, 3]] - V[K.F[:, 1]]); fa = np.linalg.norm(fn, axis=1) / 2; fn = C.sleeve.nrm(fn); deep = K.along[K.F].min(1); bad = []
         T_ = W[I]; mid = (T_ + np.roll(T_, -1, 1)) / 2; T_ = np.concatenate([np.stack([T_[:, i], mid[:, i], mid[:, i - 1]], 1) for i in range(3)] + [mid]); ln = np.cross(T_[:, 1] - T_[:, 0], T_[:, 2] - T_[:, 0]) / 2; lc = T_.mean(1)      # each of its triangles in four
         for d in dirs:

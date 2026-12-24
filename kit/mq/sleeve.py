@@ -13,7 +13,7 @@ import numpy as np
 from mq import deps                                                    # SciPy, where Blender has none
 from mq import soft, steady
 
-K_BONES = 24; THICK = .0015; LEAN = .012; DEEP = .36; CROOK = .5; PIT = .05; FINE = .017                                # bones a sleeve; cloth to lining; the share of a sleeve by the shoulder whose lining is painted like the cloth; the longest edge (body heights) that still folds well
+K_BONES = 24; THICK = .0015; LEAN = .012; DEEP = .36; TUCK = .58; CROOK = .5; PIT = .05; FINE = .017                                # bones a sleeve; cloth to lining; the share of a sleeve by the shoulder whose lining is painted like the cloth, and as far as that goes in front, in the crook of the elbow; the longest edge (body heights) that still folds well
 def sm(x): x = np.clip(x, 0, 1); return x * x * (3 - 2 * x)
 def nrm(v): return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
 
@@ -64,6 +64,12 @@ def wide(V, a0, el, wr, rad):
     a0, el, wr = (np.array(p, float) for p in (a0, el, wr)); La, Lb = np.linalg.norm(el - a0), np.linalg.norm(wr - el); u = np.linspace(0, (La + Lb) * 1.08, 220)[:, None]; AX = np.where(u <= La, a0 + (el - a0) * u / La, el + (wr - el) * (u - La) / Lb)
     d = np.linalg.norm(V[:, None] - AX[None], axis=2); j = d.argmin(1); below = V[:, 2] < AX[j, 2]; depth = np.percentile(d.min(1)[below], 95) if below.sum() > 8 else 0.; return bool(depth >= max(2.6 * rad, .05))
 
+def plain(X, F, d, far, tuck):
+    """Which faces' lining is painted like the cloth, so that no tuck shows a wrong colour: deep inside by the shoulder, and the wall in front down past the crook, where a sharp elbow folds it inside out. That wall's inside
+    looks away from whoever looks into the sleeve. d: how far down each point is, of far."""
+    t = np.clip(d / far, 0, 1); r = (t * 11.99).astype(int); mid = np.bincount(r, X[:, 1], 12) / np.maximum(np.bincount(r, minlength=12), 1); f = [list(q) for q in F]
+    return np.array([t[q].mean() < DEEP or (t[q].mean() < tuck and X[q, 1].mean() < mid[r[q]].mean()) for q in f], bool)
+
 def prepare(V, F, UV, inner, top, shell=0):
     """(V, F, UV, n, the points held, is it a tube with an armhole): the sleeve made ready to move. inner[i]: face i is lining; UV: per face, per corner; top: where the shoulder is; shell: geom.sleeve's count, 0 for a
     sleeve modelled some other way. Out: vertices 0..n-1 the cloth, n..2n-1 its lining."""
@@ -97,7 +103,7 @@ def prepare(V, F, UV, inner, top, shell=0):
     if lU is None: lU = oU
     if arm:                                                            # deep inside, by the shoulder, nobody sees the lining, but cloth tucks hardest there: it gets the cloth's own paint, so no tuck shows a wrong colour
         from scipy.sparse.csgraph import dijkstra
-        d = dijkstra(graph(X, oF)[2], directed=False, indices=arm).min(0); far = np.percentile(d[np.isfinite(d)], 98); lU = [u if d[f].mean() < DEEP * far else l for f, u, l in zip(oF, oU, lU)]
+        d = dijkstra(graph(X, oF)[2], directed=False, indices=arm).min(0); far = np.percentile(d[np.isfinite(d)], 98); lU = [u if p else l for p, u, l in zip(plain(X, oF, np.where(np.isfinite(d), d, far), far, TUCK), oU, lU)]
     G = [f[:1] + f[:0:-1] for f in oF]; gU = [[u[0]] + u[:0:-1] for u in lU]; Fn = oF + [[i + n for i in f] for f in G]; Un = oU + gU; at = {}
     for f, u, lu in zip(oF, oU, lU):
         for i in range(len(f)): at[(f[i], f[(i + 1) % len(f)])] = (u[i], u[(i + 1) % len(f)], lu[i], lu[(i + 1) % len(f)])
