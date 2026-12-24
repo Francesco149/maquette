@@ -4,7 +4,7 @@
   floats   something that touched the rest of her at rest and touches nothing now
   skin     her skin where clothes hid it, seen from round about (a skirt and a wide sleeve may show what is under them)
   stretch  cloth or skin pulled to several times its length
-  chain    hair, a tail, a skirt hanging from a place where there is nothing
+  chain    hair, a tail, a skirt hanging from a place where there is nothing; a lock modelled in the air in front of her
 Each with the part, the pose, how much, and the cure in the words of RIG.md. Lengths in thousandths of her height, areas in mm2 as if she were 1 m tall. -> out/rig_report.md, out/rig_report.json"""
 import json, math, os, sys
 try:
@@ -13,6 +13,7 @@ try:
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
     from mathutils.kdtree import KDTree
+    from mq import lies
 except ImportError: Vector = lambda v: v                                 # python3 mq/rig_check.py WORKSPACE only puts the shares together
 LIMITS = dict(behind=.035, floats=.018, skin=900., stretch=3., root=.045)      # skin: a sliver in the crease of an armpit with both arms up is 800
 NEAR = .05                                                                   # what lies further off her than this at rest is not on her
@@ -123,6 +124,9 @@ class Check:
             if c.startswith('sleeve'): continue
             h = s.arm.data.bones[bs[0]].head_local; own = [n for n in s.obs if len(s.T[n]) and not c.startswith('skirt') and any(b in bs for b in s.W[n])] if not c.startswith('hair') else []; o = s.tree(s.V0, [n for n in s.obs if len(s.T[n]) and n not in own]); d = o[0].find_nearest(h)[3]
             if d > LIMITS['root']: s.add('chain', c, 'at rest', d * 1000, f'its root is {d * 1000:.0f} away from anything of her', "tail:BONE in RIG['classes'] says where it is rooted; if the part itself ends in the air, build its root into her in model.py")
+
+        H = [s.obs[n] for n in s.obs if s.cls.get(n) == 'hair' and any(b.startswith('hair') for b in s.W[n])]; T = lies.Trunk(s.arm, s.info, s.obs.values(), min(s.V0[o.name][:, 2].min() for o in H) - .1) if H else None
+        for n, (d, a, b) in (lies.Watch(T, H).aslant() if T and T.F else {}).items(): s.add('chain', n, 'at rest', d * 1000, f'hangs {d * 1000:.0f} in front of her from z {a:.2f} to {b:.2f}, aslant with nothing under it', 'in model.py lay its guide on her skin there, or let it fall plumb from the last place that carries it; look from the side')
 
     # ------------------------------------------------ in a pose
     def look(s, pose, strain):

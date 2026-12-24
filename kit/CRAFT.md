@@ -167,6 +167,7 @@ Change it when **both films, or several cells, say the same** and the reference 
   length. Overlap them; let a few escape the silhouette.
 - **Clean edges.** A lock's outer edge is one smooth curve or one crisp ridge; no lumps, steps or notches where it passes the
   shoulder or meets the next lock. Straight hair is a few broad sheets with sharp cut ends, not a row of equal tubes.
+- A long lock falls plumb, and where she is in the way it lies on her, a hair's breadth off. Aslant in the air it floats: from the front it looks right, look from the side.
 - Trace the tips: the gaps between bang tips are what people recognise.
 - The inner side of long hair gets a darker, cooler colour.
 
