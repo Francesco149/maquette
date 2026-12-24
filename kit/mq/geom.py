@@ -154,6 +154,13 @@ def body(name, torso, arm, leg, mat='body', seg=20, shoulder=(1, 4), texel=1.0, 
         if jn[-2:] == '.L': s.joints[other(jn)] = (A(v[:3]) * [-1, 1, 1], v[3])
     return s
 
+def close(s, *ends):
+    """A limb's open end closed with a grid of quads: close(BODY, 'leg.L', 'leg.R') after rings that turn into a bare foot (body(leg=dict(foot=[...])))."""
+    m = getattr(s, 'kept', None) or {}
+    for e in ends:
+        r = [m.get(i, i) for i in s.ends[e]]; n = len(r); assert n % 2 == 0, f'{e}: a ring of {n} does not close in quads'; s.f += [[r[j], r[j + 1], r[n - j - 2], r[n - j - 1]] for j in range(n // 2 - 1)]
+    _consistent(s); return s
+
 def _consistent(s):
     """Make the winding agree across shared edges, then face outwards."""
     em = {}

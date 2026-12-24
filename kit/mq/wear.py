@@ -1,0 +1,132 @@
+"""A look put together from items (cut.py) on a frame: no modelling, no fitting by hand.
+  blender -b --disable-autoexec -P mq/wear.py -- WORKSPACE LIB      (./mq.sh wear)      reads WORKSPACE/look.json, writes out/model.blend, build.json, model.glb; then ./mq.sh rig and the clips as for any character
+
+look.json: {"frame": "chibi", "wear": ["face/kaede", "ears/human", "hair/calico_bob", "top/kosode", "bottom/hakama", "waist/obi_bow", "shoes/zori"],
+            "shape": {"legs": 1.1, "bust": 0.5}, "tint": {"hair": "#c86a7a", "bottom/hakama": "#7a2f4d"}, "skin": "#f3c9a8", "without": ["bow_*"]}
+  shape: dress.SLIDERS, 1 as the frame is (bust, belly, seat: 0). tint: a slot, an item or a part. skin: another skin; else the face's own, and the body takes it."""
+import bpy, sys, os, json
+import numpy as np
+from mathutils import Vector
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from mq import dress as D
+from mq import fit as K
+from mq import cut as C
+A = np.array
+SOFT_OUT = ('under', 'socks', 'bottom', 'dress', 'top', 'waist', 'neck', 'arm')      # cloth that lies over cloth, by its layer
+
+def picture(o): return next(n for n in o.data.materials[0].node_tree.nodes if n.type == 'TEX_IMAGE')
+def pixels(im): p = np.empty(len(im.pixels), np.float32); im.pixels.foreach_get(p); return p.reshape(-1, 4)
+def rgb(h): return A([int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)])
+def main_colour(obs):
+    """The colour most of these parts' picture has, lines and shadows aside."""
+    P = np.vstack([pixels(im)[::7] for im in {picture(o).image for o in obs}]); P = P[P[:, 3] > .5][:, :3]; q = (P * 20).astype(int); u, i, n = np.unique(q, axis=0, return_inverse=True, return_counts=True); lit = u.sum(1) > 0; return np.median(P[i.ravel() == np.where(lit, n, 0).argmax()], 0)
+def reskin(obs, a, b):
+    """Skin of colour a becomes b, its lines and shades with it; what is no skin (nails, what is painted under the clothes) stays."""
+    for m in {o.data.materials[0] for o in obs}:
+        t = next(n for n in m.node_tree.nodes if n.type == 'TEX_IMAGE'); p = pixels(t.image); c = p[:, :3]; l = c / np.maximum(c.max(1, keepdims=True), 1e-3); la = a / a.max(); w = 1 - K.smooth((np.linalg.norm(l - la, axis=1) - .10) / .16); p[:, :3] = np.clip(c * (1 + (b / np.maximum(a, 1e-3) - 1) * w[:, None]), 0, 1)
+        i = bpy.data.images.new(t.image.name, *t.image.size, alpha=True); i.pixels.foreach_set(p.ravel()); i.pack(); t.image = i
+
+def under_hat(X, hat, skull, gap=.004):
+    """Hair pressed in where a hat is: seen from the skull's middle, nothing of it may be further out than the hat's inside."""
+    c = Vector(skull.c); Y = X.copy(); n = 0
+    for i, x in enumerate(X):
+        d = Vector(x) - c; r = d.length
+        if r < 1e-6: continue
+        h = hat.ray_cast(c, d / r, r + .03)
+        if h[0] is not None: q = h[3] - gap; e = float(1 / max(np.linalg.norm(skull.unit(A([skull.c + A(d / r)]))[0]), 1e-6)); q = max(q, min(e * 1.01, h[3] - .001)); Y[i] = skull.c + A(d / r) * min(r, q); n += r > q
+    return Y, n
+
+def main():
+    a = sys.argv[sys.argv.index('--') + 1:]; ws, lib = map(os.path.abspath, a[:2]); L = json.load(open(ws + '/look.json')); os.makedirs(ws + '/out', exist_ok=True); bpy.ops.wm.read_factory_settings(use_empty=True)
+    F = C.Frame(lib, L['frame']); sh = dict(D.SLIDERS, **L.get('shape', {})); bad = set(sh) - set(D.SLIDERS)
+    if bad: print('WEAR unknown sliders', bad); sys.exit(1)
+    IT = {}; note = []
+    for it in L['wear']:
+        p = f"{lib}/{L['frame']}/{it}"
+        if not os.path.exists(p + '/item.json'): print(f'WEAR no item {it}'); sys.exit(1)
+        i = json.load(open(p + '/item.json')); i['ob'] = {n: o for n, o in C.load(p + '/item.blend').items() if not K.match(n, L.get('without', []))}; IT[it] = i
+    of = lambda *s: [i for i in IT.values() if i['slot'] in s]; face = next(iter(of('face')), None); scalp = F.ob['scalp']; X = lambda i: {n: K.xyz(o) for n, o in i['ob'].items()}
+    def set_(i, V, old):
+        """New places for the points of an item; its shape keys keep their distance to them."""
+        for n, o in i['ob'].items():
+            d = V[n] - old[n]; C.through(o, lambda Q, d=d: Q + d)
+    def join(i, skip=()): V, Q, k = [], [], 0; [(V.append(K.xyz(o)), Q.extend([[j + k for j in p.vertices] for p in o.data.polygons]), k := k + len(o.data.vertices)) for n, o in i['ob'].items() if n not in skip]; return np.vstack(V), Q
+    def split(i, V): out = {}; k = 0; [(out.__setitem__(n, V[k:k + len(o.data.vertices)]), k := k + len(o.data.vertices)) for n, o in i['ob'].items()]; return out
+    f = face['face'] if face else F.face
+    # ears go where this face's cheeks are; hair goes round this face, under the hat and over the clothes
+    for i in of('ears'):
+        if face and i['name'].startswith('human') and i['of'] != face['of']: old = X(i); dx = f['W'] - (F.face['W'] if i['of'] != F.info['run'] else F.face['W']); set_(i, {n: v + np.stack([np.sign(v[:, 0].mean()) * dx * np.ones(len(v)), 0 * v[:, 0], 0 * v[:, 0]], 1) for n, v in old.items()}, old)
+    for i in of('hair'):
+        old = X(i); V, _ = join(i); V0 = V.copy()
+        if face and face['of'] != i['of']:
+            T = K.tree(K.xyz(face['ob'][f['part']]), [tuple(p.vertices) for p in face['ob'][f['part']].data.polygons]); front = (V[:, 1] < f['ny'] + 1.0 * f['W']).astype(float); V, w = K.clear(V, [T], .003 * f['W'] / .046, reach=.35 * f['W'], wide=.12 * f['W'], only=front); note.append(f'hair off the face {w * 1000:.0f} mm')
+        for h in of('hat'):
+            if h['of'] == i['of']: continue
+            HV, HQ = join(h); V, n = under_hat(V, K.tree(HV, HQ), F.skull); note.append(f"{n} points of hair under {h['name']}")
+        body = [K.tree(F.skin.V, F.skin.F)] + [K.tree(*join(j)) for j in of('top', 'dress') if j['of'] != i['of']]; low = (V[:, 2] < F.bones['head'][0][2] + .01).astype(float)
+        if low.any() and (len(body) > 1 or True): V, w = K.clear(V, body, .005, reach=.04, wide=.02, only=low); note.append(f'hair off the clothes {w * 1000:.0f} mm') if w > .001 else None
+        set_(i, split(i, V), old)
+    # cloth over cloth: the outer item goes out where the inner one is, the same way for all its parts
+    worn = sorted(of(*SOFT_OUT), key=lambda i: i['layer'])
+    for k, i in enumerate(worn):
+        inner = [j for j in worn[:k] if j['of'] != i['of'] and j['layer'] < i['layer']]
+        if not inner: continue
+        old = X(i); V, _ = join(i); V, w = K.clear(V, [K.tree(*join(j)) for j in inner], .0025, reach=.03, wide=.02); new = split(i, V)
+        for g in i['stiff']:
+            g = [n for n in g if n in new]
+            if g: r = K.rigid(np.vstack([old[n] for n in g]), np.vstack([new[n] for n in g]), .95, 1.05); new.update({n: r(old[n]) for n in g})
+        set_(i, new, old); note.append(f"{i['name']} over {', '.join(j['name'] for j in inner)} {w * 1000:.0f} mm") if w > .001 else None
+    # what is covered goes in a little: her own shape stays whole for the rig, and nothing of her comes through
+    N = np.zeros_like(F.skin.V)
+    for q in F.skin.F: p = F.skin.V[q]; N[q] += np.cross(p[2] - p[0], p[-1] - p[1])
+    N /= np.linalg.norm(N, axis=1)[:, None] + 1e-12; cov = {n: set() for n in F.info['parts']}; [cov[n].update(v) for i in IT.values() for n, v in i.get('covers', {}).items()]; h = A([float(j in cov[n]) for n, j in F.skin.own]); h = np.minimum(F.skin.blur(h[:, None], 3)[:, 0], h) if h.any() else h; SV = F.skin.V - N * (h * (.005 if L['frame'] == 'full' else .006))[:, None]; k = 0
+    for n in F.info['parts']: m = len(F.ob[n].data.vertices); C.put(F.ob[n], SV[k:k + m]); k += m
+    # the sliders: every part by its own weights, so all of it stays together
+    class Src: bones = F.bones
+    B1 = D.reshape(Src, sh); own = D.transforms({b: v for b, v in F.bones.items() if b in B1}, B1, lambda b: D.own_width(b, sh), legs=sh['legs']); lift = max([i.get('lift', 0.) for i in IT.values()], default=0.)
+    fold = lambda W: [[(b if b in own else ('left' if b.startswith('left') else 'right') + 'Hand' if any(x in b for x in D.FING) else 'head' if b == 'hair' else b, x) for b, x in w] for w in W]; plain = sh == dict(D.SLIDERS)
+    def shape(o, slot):
+        W = fold(C.weights(o)); low = B1['head'][0][2]
+        def g(Q):
+            Y = Q if plain else D.warp(Q, W, own)
+            if not plain and slot not in C.HEAD + ('hair',): Y = Y + D.rounds(Y, sh, B1, F.skin.radius)
+            if slot == 'hair' and sh['hair_length'] != 1: Y = Y.copy(); Y[:, 2] = np.where(Y[:, 2] < low, low + (Y[:, 2] - low) * sh['hair_length'], Y[:, 2])
+            return Y + [0, 0, lift]
+        C.through(o, g)
+    todo = [(n, F.ob[n], 'body', dict(mat='body', kind='solid', sym=F.ob[n].get('sym', '')), F.info['run']) for n in F.info['parts']] + [('hair_scalp', scalp, 'hair', dict(mat='hair', kind='solid', sym='hair_scalp'), 'frame')] + [(n, o, i['slot'], i['parts'][n], i['of']) for i in IT.values() for n, o in i['ob'].items()]
+    for _, o, slot, *_ in todo: shape(o, slot)
+    # colours: her skin is the face's, the scalp the hair's
+    base = main_colour([F.ob['body']]); hair_ = [o for i in of('hair') for o in i['ob'].values()]; skin = rgb(L['skin']) if L.get('skin') else main_colour([face['ob'][f['part']]]) if face else base; reskin([F.ob[n] for n in F.info['parts']], base, skin)
+    if L.get('skin') and face: reskin([o for n, o in face['ob'].items() if o.get('mat') == 'face'], main_colour([face['ob'][f['part']]]), skin)
+    for i in of('ears'):
+        if i['name'].startswith('human'): reskin(list(i['ob'].values()), main_colour(list(i['ob'].values())), skin)
+    tint = L.get('tint', {})
+    for it, i in IT.items():
+        for n, o in i['ob'].items():
+            t = tint.get(n) or tint.get(it) or tint.get(i['slot'])
+            if t: D.tint(o, t)
+    s = main_colour(hair_) if hair_ else skin; im = picture(scalp).image; im.pixels.foreach_set(np.tile([*s, 1.], (64, 1)).astype(np.float32).ravel()); im.pack()
+    # as build.py leaves a model
+    info = dict(parts={}, joints={}, texels=F.info.get('texels', {}), tris=0, look=L, soft={}, hands={}, held={}, expr=face.get('expr') if face else None); used = {}; col = bpy.context.scene.collection
+    for n, o, slot, p, r in todo:
+        m = n if n not in used else (f'{n[:-2]}_{r}{n[-2:]}' if n[-2:] in ('.L', '.R') else f'{n}_{r}'); used[m] = o; o.name = m; o.data.name = m; col.objects.link(o); o.vertex_groups.clear()
+        if o.get('face_mode') == 'swap': o.hide_render = True; o.hide_set(True)
+        t = sum(len(q.vertices) - 2 for q in o.data.polygons); info['tris'] += t; info['parts'][m] = dict(tris=t, mat=p.get('mat') or o.get('mat', ''), kind=p.get('kind', ''), sym=p.get('sym') or '', slot=slot, of=r)
+    pt = lambda b, q: ((A(q) - own[b][0]) @ own[b][2].T + own[b][1] + [0, 0, lift]) if not plain else A(q) + [0, 0, lift]; one = lambda W, q: (D.warp(A([q]), fold([W]), own)[0] if not plain else A(q)) + [0, 0, lift]
+    for j, v in F.info['joints'].items():
+        b = {'neck': 'neck', 'shoulder': 'UpperArm', 'elbow': 'LowerArm', 'wrist': 'Hand', 'hip': 'UpperLeg', 'knee': 'LowerLeg', 'ankle': 'Foot'}[j.split('.')[0]]; b = b if j == 'neck' else ('left' if j.endswith('.L') else 'right') + b
+        w = {'UpperArm': 'arm_width', 'LowerArm': 'arm_width', 'Hand': 'hands', 'UpperLeg': 'leg_width', 'LowerLeg': 'leg_width', 'Foot': 'feet'}.get(b.replace('left', '').replace('right', '')); info['joints'][j] = dict(part='body', at=[round(float(x), 5) for x in pt(b, v['at'])], r=v['r'] * (sh[w] if w else 1.))
+    for h, v in F.info['hands'].items(): b = ('left' if h.endswith('.L') else 'right') + 'Hand'; info['hands'][h] = {g: [[round(float(x), 5) for x in pt(b, q)] for q in Q] for g, Q in v.items()}
+    for m, v in F.info['soft'].items():                                   # what swings goes where the skin round it goes
+        sd = 'left' if m.endswith('.L') else 'right'; W = [('chest', 1.)] if m.startswith('bust') else [('spine', 1.)] if m.startswith('belly') else [(sd + 'UpperLeg', 1.)] if m.startswith('thigh') else [('hips', 1.)]; q = {k: one(W, v[k]) for k in ('root', 'tip')}
+        if not plain: q['tip'] = q['tip'] + D.rounds(A([q['tip'] - [0, 0, lift]]), sh, B1, F.skin.radius)[0]
+        info['soft'][m] = dict(root=q['root'].tolist(), tip=q['tip'].tolist(), r=v['r'])
+    k = sh['head']; z = lambda q: float((q - F.bones['head'][0][2]) * k + B1['head'][0][2] + lift); info['face'] = dict(part=f['part'], W=f['W'] * k, chin=z(f['chin']), H=f['H'] * k, ny=float((f['ny'] - F.bones['head'][0][1]) * k + B1['head'][0][1]))
+    json.dump(info, open(ws + '/out/build.json', 'w'), indent=1); names = set(info['parts']); kinds = {n: w for i in IT.values() for n, w in i.get('kinds', {}).items() if n in names and (':' not in w or w.split(':')[1] in names or w.split(':')[1] in F.bones)}
+    if not os.path.exists(ws + '/clips.py') or open(ws + '/clips.py').readline().startswith('# by wear.py'): open(ws + '/clips.py', 'w').write('# by wear.py from what each item was in its own character; written anew every time as long as this line stands\nRIG = dict(classes=' + json.dumps(kinds, indent=1) + ')\n')
+    if not os.path.exists(ws + '/model.py'): open(ws + '/model.py', 'w').write('# a look (look.json) put together by mq/wear.py: there is no model source here\n')
+    for m in list(bpy.data.materials):
+        if m.users == 0: bpy.data.materials.remove(m)
+    bpy.ops.wm.save_as_mainfile(filepath=ws + '/out/model.blend'); bpy.ops.object.select_all(action='SELECT'); bpy.ops.export_scene.gltf(filepath=ws + '/out/model.glb', export_format='GLB', export_yup=True, export_extras=True, export_morph=True, export_morph_normal=False)
+    print(f"WORN {len(IT)} items, {len(todo)} parts, {info['tris']} triangles, {len(bpy.data.materials)} materials" + ('; ' + '; '.join(note) if note else '') + (f'; stands {lift * 1000:.0f} mm higher' if lift else ''))
+if __name__ == '__main__': main()
