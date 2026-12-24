@@ -180,6 +180,7 @@ def polish(H, c, rim, ok):
     for M in (I, I.T):
         for r in M:
             for i, j, k in zip(r, r[1:], r[2:]): e = np.zeros(NC); e[[i, j, k]] = 1, -2, 1; D.append(e)
+    for r in I: e = np.zeros(NC); e[r[:2]] = 8, -8; D.append(e)          # and no ridge runs down the middle
     D = np.array(D); D = D.T @ D; still = np.zeros(NC); still[I[:, 0]] = 9; still[I[4:]] += .3      # the middle line and the eyes are not asked
     for sm, c in ((a, b) for b in (c, c * 0) for a in (.02, .08, .3, 1.)):
         d = c.copy()

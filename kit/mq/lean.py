@@ -136,7 +136,8 @@ def hair(H, S, V, rounds=3, cap=.45):
         for l in M:
             for a, b, c in zip(l, l[1:], l[2:]): e = np.zeros(n); e[[a, b, c]] = 1, -2, 1; reg.append(e)
             for a, b in zip(l, l[1:]): e = np.zeros(n); e[[a, b]] = -.5, .5; reg.append(e)
-    still = np.zeros(n); still[I[:, 0]] = 3; still[I[HH < 1.3][:, :2]] = 3; still[I[HH < 1.3][:, 2]] = .03; A = np.array(reg); R0 = (A.T @ A * .02 + np.diag(.004 + still)); T0 = S.T; sd = np.array([90., 0, 0, PX / H.W, N * .45, N * .56]); side = None
+    # the middle is the side drawing's, and what lies beside eye and lash stays: brought forward it would cover them
+    still = np.zeros(n); still[I[:, 0]] = 3; still[I[HH < 1.3][:, :3]] = 3; still[I[3, 2]] = .1; A = np.array(reg); R0 = (A.T @ A * .02 + np.diag(.004 + still)); T0 = S.T; sd = np.array([90., 0, 0, PX / H.W, N * .45, N * .56]); side = None
     for it in range(rounds + 1):
         S.T = T0.copy(); S.T[mov] = (lambda P: P + np.c_[0 * P[:, 0], H.W * share(P, H) @ g, 0 * P[:, 0]])(T0[mov].reshape(-1, 3)).reshape(-1, 3, 3); L, r = [], []
         for v in V + [None]:
@@ -213,9 +214,9 @@ def finish(ws, H, S, V, c):
     words = ['the far outline at three quarters, thousandths of her height (red drawn, green yours: out/look_lean.jpg):'] + say(H, V); old = {v['name']: bands(v) for v in V}; P = S.T.reshape(-1, 3).copy(); P[:, 1] += H.W * H.fade(P) @ c; S.T = P.reshape(-1, 3, 3); g = hair(H, S, V); most = 0 if g is None else np.abs(g).max()
     if g is not None and most > .06:                                    # what the side drawing has painted where it lies stays there: as much of it as that allows
         T0, k = S.T, S.kind == HAIR; P = T0[k].reshape(-1, 3); D = np.zeros_like(P); D[:, 1] = H.W * share(P, H) @ g.ravel(); base = beside(ws, H, S)
-        for t in (1, .8, .6, .4, .2, 0):
+        for t in (1, .8, .6, .5, .4, .3, .2, .1, 0):
             S.T = T0.copy(); S.T[k] = (P + t * D).reshape(-1, 3, 3)
-            if not t or beside(ws, H, S) > base - .08: break
+            if not t or beside(ws, H, S) > base - .05: break
         g = g * t; most *= t
         if t < 1: words.append(f'  the hair is brought forward by {t:.0%} of what three quarters asks: more would move its locks away from where the side drawing has them. The two do not show one head of hair: give it body between front and side instead (locks that stand out there), or draw the side again')
     for v in V: v['first'], v['G0'] = v['built'], v['G']; v['G'], v['built'], v['hair'] = S.shown(v['q'], v['bald'], H)
