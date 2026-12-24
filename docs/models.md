@@ -5,7 +5,7 @@ maquette brings no model and no key. It needs one agent that can look at picture
 ## The agent
 
 **Recommended: Claude Opus** (`opus`, Opus 5.6) at `medium` effort, or **GPT-6.3 Astra** (`gpt-6.3-astra`) at `high`. The work is mostly looking: is this lash two pixels too thick, does this sleeve sink into the skirt. Both have
-finished several characters with this kit (Opus only chibi ones so far). Opus at `xhigh` gives a model and a rig no better than at `medium`; its clips are livelier, in about half as much time again. We are not affiliated with anyone and get
+finished several characters with this kit (Opus only chibi ones so far). Opus at `xhigh` gives a model and a rig no better than at `medium`; its clips are a touch smoother here and there, in about half as much time again: `medium` is enough. We are not affiliated with anyone and get
 nothing for saying so. If you try another model, please tell us how it went.
 
 Ways to them: a plan (Claude Code; Codex or Freehand for Astra; the runs count against the plan), an API key, or a gateway that carries them.
