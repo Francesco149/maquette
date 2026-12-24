@@ -485,9 +485,9 @@ class Rig:
         gs = list(s.hair); phis = np.array([s.hair[g]['phi'] for g in gs])
         for n, c in s.cls.items():
             if s.kind[n] != 'hair': continue
-            X = s.V(n); root = list(s.hair.values())[0]['root']; zmin = min(h['zmin'] for h in s.hair.values())
+            X = s.V(n)
             phi = np.arctan2(X[:, 0], X[:, 1]); da = np.abs((phi[:, None] - phis[None] + math.pi) % (2 * math.pi) - math.pi)
-            A = np.exp(-(da / .35) ** 2); own = [g for g in gs if n in s.hair[g]['parts']][0]; A[:, gs.index(own)] += .25
+            A = np.exp(-(da / .35) ** 2); own = [g for g in gs if n in s.hair[g]['parts']][0]; root, zmin = s.hair[own]['root'], s.hair[own]['zmin']      # its own chain's length: measured by the longest lock, a short one hung with its whole tip on a bone that ends halfway up it, and stood out level like a wire
             A[:] = 0; A[:, gs.index(own)] = 1                                    # a lock follows its own chain only: neighbours swinging apart never tear it
             hf = np.clip((X[:, 2] - root) / .03 + .5, 0, 1); hf = hf * hf * (3 - 2 * hf)
             names = ['head']; W = [hf[:, None]]
