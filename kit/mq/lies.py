@@ -7,7 +7,7 @@ from mathutils import Vector, Quaternion
 from mathutils.bvhtree import BVHTree
 
 LIMBS = ('UpperArm', 'LowerArm', 'Hand', 'Thumb', 'Index', 'Middle', 'Ring', 'Little', 'LowerLeg', 'Foot', 'Toes', 'Elbow')
-CLEAR = .002; NEAR, FAR = .010, .025      # how far a lock keeps off her; a lock this near lies on her, one this far hangs beside her
+CLEAR = .002; NEAR, FAR = .010, .025; MOST = .004      # how far a lock keeps off her; a lock this near lies on her, one this far hangs beside her; the most she moves it out in a third of a frame (it is lifted, it does not snap)
 ramp = lambda x: (lambda u: u * u * (3 - 2 * u))(max(0., min(1., x)))
 near = lambda gap: 1 - ramp((gap - NEAR) / (FAR - NEAR))
 
@@ -50,6 +50,9 @@ class Trunk:
     def carry(s, w, p, n=None):
         """Where that place takes a point (a direction) of the rest pose."""
         M = np.einsum('b,bij->ij', w, s.M[:, :3]); return Vector(M @ (*p, 1.)), Vector(M[:, :3] @ np.array(n)).normalized() if n is not None else None
+    def holds(s, w, n0):
+        """How far what lay on this place still lies there: all the way on what faces up; on what stands upright as long as she does (as she bows it swings plumb, along her or off her); not at all under her."""
+        n, up = s.carry(w, (0, 0, 0), n0)[1], s.carry(w, (0, 0, 0), (0, 0, 1))[1]; return max(ramp((n.z - .1) / .4), ramp((up.z - .8) / .15)) * ramp((n.z - min(-.1, n0.z) + .35) / .35)
 
 class Locks:
     """Each chain of hanging hair: which of its bones lie on her, and the way they lie. skin: {bone: [(point from the bone's root as modelled, lever)]} (clip.py lock_skin)."""
@@ -62,24 +65,25 @@ class Locks:
                 lie.append(near(max(0., min(low))) if low else 0.); pts[b] = [(x, u, min(CLEAR, 1. if g is None else g)) for x, u, g in q if g is None or g > -.004]      # what was modelled a little inside may stay so; what is rooted deep in her says nothing
             s.at[c] = dict(J=J, lie=lie, pts=pts, spot=[trunk.spot(p) for p in J])
     def path(s, c):
-        """The way this lock lies on her now, from its root down and on past its tip, and how much each bone keeps to it: hair on her back falls off it as she leans back."""
+        """The way this lock lies on her now, from its root down and on past its tip, and how much each bone keeps to it."""
         a = s.at[c]; P, hold = [], [1.]
-        for p, (w, n0) in zip(a['J'], a['spot']): q, n = s.t.carry(w, p, n0); P.append(np.array(q)); hold.append(ramp((n.z - min(-.1, n0.z) + .35) / .35))
+        for p, (w, n0) in zip(a['J'], a['spot']): P.append(np.array(s.t.carry(w, p)[0])); hold.append(s.t.holds(w, n0))
         P.append(P[-1] + (P[-1] - P[-2]) * 2); X = np.array(P); d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(X, axis=0), axis=1))]; x = np.linspace(0, d[-1], 80)
         return np.stack([np.interp(x, d, X[:, k]) for k in range(3)], 1), [l * h for l, h in zip(a['lie'], hold[2:])]
     @staticmethod
     def along(path, p, L):
-        """The place on the way that is a bone's length from here: a lock slides along itself as her head comes nearer or goes."""
+        """Which way a bone goes from here to end on the way, a bone's length on (a lock slides along itself as her head comes nearer or goes), and how far that can be asked of it: a short one far off the way would fold up."""
         d = np.linalg.norm(path - np.array(p), axis=1); i = int(d.argmin()); k = next((k for k in range(i + 1, len(d)) if d[k] >= L), None)
-        if k is None: return Vector(path[-1])
-        u = (L - d[k - 1]) / max(d[k] - d[k - 1], 1e-9) if d[k - 1] < L else 0.; return Vector(path[k - 1] + (path[k] - path[k - 1]) * u)
+        near_ = 1 - ramp((d[i] / L - .4) / .5)
+        if k is None: return (Vector(path[-1]) - p).normalized(), near_
+        u = (L - d[k - 1]) / max(d[k] - d[k - 1], 1e-9) if d[k - 1] < L else 0.; return (Vector(path[k - 1] + (path[k] - path[k - 1]) * u) - p).normalized(), near_
     def clear(s, b, root, turned):
         """How far the end of a bone must move so that no point of its lock is in her."""
         e = Vector()
         for q, u, keep in s.at[b.rsplit('.', 1)[0]]['pts'][b]:
             x, n = s.t.off(root + turned @ q + e * u)
             if x is not None and x < keep: e += n * ((keep - x) / u)
-        return e
+        return e if e.length < MOST else e * (MOST / e.length)
 
 def yaw(q):
     """Only the turn about the plumb line: what hangs turns with a head, it does not tilt with it."""
@@ -116,8 +120,7 @@ class Watch:
             X = V[p]; up = (0., 0., None)
             for b in B:
                 if b['gap'] > .012: continue
-                n = s.t.carry(b['w'], (0, 0, 0), b['n'])[1]
-                if n.z < min(-.1, b['n'].z) - .2: continue                 # she leans back, or lies: what lay on her hangs off her
+                if s.t.holds(b['w'], b['n']) < .7: continue                # she bows, leans back or lies: it hangs off her
                 g = [x for x in (s.t.off(Vector(X[j]))[0] for j in b['i']) if x is not None]; g = (min(g) if g else .06) - max(0., b['gap'])
                 if g > up[0]: up = (g, float(b['c'][2]), X[b['i']].mean(0))
             k = len(B) // 2; d0 = B[-1]['c'] - B[k]['c']; d = X[B[-1]['i']].mean(0) - X[B[k]['i']].mean(0); out[p] = (*up, float(d[2] / np.linalg.norm(d)) if d0[2] < -.6 * np.linalg.norm(d0) else -1.)

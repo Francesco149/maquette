@@ -583,18 +583,21 @@ def lock_skin():
     return out
 
 class Springs:
-    def __init__(s, conf, film=None, frames=75, loop=False, live=None, flesh=None): s.film = film; s.flesh = flesh; s.locks = s.lay(); s.live = live; s.beat = 2 * math.pi / (frames / max(1, round(frames / 75)) if loop else 75.); s.x = {}; s.p = {}; s.low = {}; s.conf = {k: dict(v, **conf.get(k, {})) for k, v in SPR.items()}
+    def __init__(s, conf, film=None, frames=75, loop=False, live=None, flesh=None): s.film = film; s.flesh = flesh; s.locks = s.lay(); s.seen = {}; s.n = frames; s.live = live; s.beat = 2 * math.pi / (frames / max(1, round(frames / 75)) if loop else 75.); s.x = {}; s.p = {}; s.low = {}; s.conf = {k: dict(v, **conf.get(k, {})) for k, v in SPR.items()}
     def lay(s):
         """The hanging hair and what it lies on (lies.py). Not the hulls: the one round her head takes in bun, ribbons and strands, and threw out every lock that begins among them."""
         H = {c: bs for c, bs in CH.items() if kind_of(c) == 'hair'}
         T = lies.Trunk(arm, RIGI, bpy.data.objects, min(B[b].tail_local.z for bs in H.values() for b in bs) - .12) if H else None; return lies.Locks(arm, T, H, lock_skin()) if T and T.F else None
+    def sure(s, b):
+        if b not in s.seen: s.seen[b] = min(1., 1.5 * float(np.mean([s.film.hangs(b, t)[1] for t in range(0, s.n, 5)])))
+        return s.seen[b]
     def fall(s, c, bs, tg, led):
-        """Where a lock of hair would come to rest now: what lies on her along the way it lies, wherever her skin has taken that; what hangs free, plumb as it was drawn, turned with her head but not tilted with it. The film is believed only for what hangs free, and as far as it is sure."""
+        """Where a lock of hair would come to rest now: what lies on her along the way it lies, wherever her skin has taken that; what hangs free, plumb as it was drawn, turned with her head but not tilted with it. The film is believed only for what hangs free, and as far as it is sure over the whole clip."""
         D = delta('head'); Y = lies.yaw(D); path, lie = s.locks.path(c) if s.locks else (None, [0.] * len(bs)); out = [tg[0]]
         for i, b in enumerate(bs):
             L = (tg[i + 1] - tg[i]).length; d0 = rest_dir(arm, b); d = (D @ d0).lerp(Y @ d0, lies.ramp((-d0.z - .1) / .4)).normalized()
-            if led: d = d.lerp(D @ led[i][0], min(1., led[i][1] * 1.5)).normalized()
-            if lie[i] > 0: d = d.lerp((s.locks.along(path, out[-1], L) - out[-1]).normalized(), lie[i]).normalized()
+            if led: d = d.lerp(D @ led[i][0], s.sure(b)).normalized()
+            if lie[i] > 0: a, w = s.locks.along(path, out[-1], L); lie[i] *= w; d = d.lerp(a, lie[i]).normalized()
             out.append(out[-1] + d * L)
         return out, lie
     def trail(s, c, bs, X, Xp, cf, t, g):
