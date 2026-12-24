@@ -203,10 +203,21 @@ def agree(H, T, ws, V):
 def expect(w, f, yaw, c=1.):
     """The far outline at yaw of a head w wide to that side and f deep in front of the measure's middle line, c from there to its widest place: (round, as far out as any shape goes)."""
     a = np.radians(yaw); return np.hypot(w * np.cos(a), (f + c) * np.sin(a)) - c * np.sin(a), w * np.cos(a) + f * np.sin(a)
+def beside(ws, H, S, n=400):
+    """The share of her head whose colours are where the side drawing has them."""
+    T = json.load(open(ws + '/ref/task.json')); foc = T['face_focus']; I = cv2.imread(ws + '/ref/face_side.png', cv2.IMREAD_UNCHANGED)
+    if I is None: return 1.
+    z = n / foc[3]; q = np.array([90, 0, 0, z, 0, 0.]); q[4:] = n / 2 - hf.project(np.array([foc[:3]]), H.at, q)[0][0]; I = cv2.resize(I.astype('f4'), (n, n), interpolation=cv2.INTER_AREA); P, K, _ = S.view(q, n); k = (K >= 0) & (I[..., 3] > 200) & (np.arange(n)[:, None] < q[5] + H.H * z); return float((np.linalg.norm(hf.labf(P) - hf.labf(I[..., :3].clip(0, 255).astype('u1')), axis=-1)[k] < 22).mean()) if k.any() else 1.
 def finish(ws, H, S, V, c):
     """(what the far outline says in words, FACE.hair's rows or None); look_lean.jpg with the head as both corrections make it."""
     words = ['the far outline at three quarters, thousandths of her height (red drawn, green yours: out/look_lean.jpg):'] + say(H, V); old = {v['name']: bands(v) for v in V}; P = S.T.reshape(-1, 3).copy(); P[:, 1] += H.W * H.fade(P) @ c; S.T = P.reshape(-1, 3, 3); g = hair(H, S, V); most = 0 if g is None else np.abs(g).max()
-    if g is not None and most > .06: P = S.T[S.kind == HAIR].reshape(-1, 3); P[:, 1] += H.W * share(P, H) @ g.ravel(); S.T[S.kind == HAIR] = P.reshape(-1, 3, 3)
+    if g is not None and most > .06:                                    # what the side drawing has painted where it lies stays there: as much of it as that allows
+        T0, k = S.T, S.kind == HAIR; P = T0[k].reshape(-1, 3); D = np.zeros_like(P); D[:, 1] = H.W * share(P, H) @ g.ravel(); base = beside(ws, H, S)
+        for t in (1, .8, .6, .4, .2, 0):
+            S.T = T0.copy(); S.T[k] = (P + t * D).reshape(-1, 3, 3)
+            if not t or beside(ws, H, S) > base - .04: break
+        g = g * t; most *= t
+        if t < 1: words.append(f'  the hair is brought forward by {t:.0%} of what three quarters asks: more would move its locks away from where the side drawing has them. The two do not show one head of hair: give it body between front and side instead (locks that stand out there), or draw the side again')
     for v in V: v['first'], v['G0'] = v['built'], v['G']; v['G'], v['built'], v['hair'] = S.shown(v['q'], v['bald'], H)
     for v in V: a, b = old[v['name']], bands(v); words.append(f"  {v['name']} corrected: " + ', '.join(f'{n} {MM(H, a[n]):+.0f} -> {MM(H, b[n]):+.0f}' for n in a if a[n] == a[n] and b[n] == b[n] and (BANDS[n][1] < 1 or not v['bald'])))
     sheet(H, V, ws + '/out/look_lean.jpg'); json.dump({v['name']: dict(yaw=float(v['q'][0]), lean=float(v['lean']), before=old[v['name']], after=bands(v)) for v in V}, open(ws + '/out/lean.json', 'w'), indent=1, default=float)
