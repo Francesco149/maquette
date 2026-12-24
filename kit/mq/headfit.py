@@ -142,6 +142,14 @@ def find(H, I, v, at, yaws, el=None):
                 if R[j, i] < best[0]: best = (R[j, i], np.array([y, e, a, v['px'], x[i], z[j]]))
     return best[1]
 
+def rims(H, P, E):
+    """The far outline of cheek and jaw where a drawing shows it (lean.py): how far each height of it is still off, in W, and what moves it."""
+    k = np.flatnonzero(H.own & ~H.eye & ~H.fly & (H.h < 1)); X = P[k]; r = unseen.axes(E['yaw'], 0)[0]; u = -((X[:, 0] - H.cx) * r[0] + (X[:, 1] - H.ny - .25 * H.W) * r[1]) / H.W; J, o = [], []
+    for h, w in zip(E['h'], E['want']):
+        i = np.flatnonzero(abs(H.h[k] - h) < .035)
+        if len(i): i = i[u[i].argmax()]; J.append(-r[1] * H.B[k[i]]); o.append(w - u[i])
+    return np.array(J).reshape(-1, NC), np.array(o)
+
 def solve(H, V, c, rounds=10, sm=.15, small=.3, cap=.25):
     """One head for all pictures V (dicts: F picture in Lab, q pose, q0 where it is thought to be, far how far from there, weight): the field c, the poses beside it."""
     A2 = []                                                            # the field is smooth: neighbours change alike
@@ -165,6 +173,24 @@ def solve(H, V, c, rounds=10, sm=.15, small=.3, cap=.25):
         for v, b in zip(V, back):
             if b: v['q'] = v['q'] + b[0] @ (b[1] - b[2] @ d)
     return c
+
+def polish(H, c, rim, ok):
+    """Cheek and jaw brought to the far outline the drawings show (rims): the softest pull that does it, from c or from nothing, as far as ok(field) lets it. The middle line is the side drawing's and stays."""
+    off = lambda c: float(np.sqrt(np.mean(np.concatenate([rims(H, H.bent(c), E)[1] for E in rim]).clip(-.3, .3) ** 2))); I = np.arange(NC).reshape(len(HN), len(AN)); best = min(((off(x), i, x) for i, x in enumerate((c * 0, c)) if not i or ok(x)), key=lambda t: t[:2])[::2]; D = []
+    for M in (I, I.T):
+        for r in M:
+            for i, j, k in zip(r, r[1:], r[2:]): e = np.zeros(NC); e[[i, j, k]] = 1, -2, 1; D.append(e)
+    for r in I: e = np.zeros(NC); e[r[:2]] = 8, -8; D.append(e)          # and no ridge runs down the middle
+    D = np.array(D); D = D.T @ D; still = np.zeros(NC); still[I[:, 0]] = 9; still[I[4:]] += .3      # the middle line and the eyes are not asked
+    for sm, c in ((a, b) for b in (c, c * 0) for a in (.004, .02, .08, .3)):
+        d = c.copy()
+        for _ in range(10):
+            Q = [rims(H, H.bent(d), E) for E in rim]; J, o = np.vstack([a for a, _ in Q]), np.concatenate([b for _, b in Q]).clip(-.2, .2); new = np.clip(d + .6 * np.linalg.solve(J.T @ J / len(o) + sm * D + np.diag(still + 1e-3), J.T @ o / len(o) - sm * D @ (d - c)), -.35, .35)
+            t = next((t for t in (1, .6, .3) if ok(d + t * (new - d))), 0)
+            if not t: break
+            d = d + t * (new - d)
+            if off(d) < best[0] - .003: best = (off(d), d)
+    return best[1]
 
 def left(H, c, v):
     """What is still off in one picture, in W, by place: {place: (how far to the side the picture has it, how many points)}."""
@@ -318,9 +344,9 @@ def form(H, ws, c):
 
 def main():
     a = sys.argv[1:]; ws = os.path.abspath(a[0]); B = json.load(open(ws + '/out/build.json'))['face']; T = json.load(open(ws + '/ref/task.json')); H = Head(ws, B); Z = bald(ws, H, T.get('bald')); films = []
-    if any(v['src'] == 'film' for v in Z): H.hid = 1
-    D = drawings(ws, H, T, ('q', 'side')) + pictures(ws, H) + Z
-    for v in D: v['weight'] *= .3 if hasattr(H, 'hid') and not v.get('bare') else 1
+    film = any(v['src'] == 'film' for v in Z); import lean; _, S, O = lean.measure(ws, H, T); D = drawings(ws, H, T, ('q', 'side')) + [v for v in pictures(ws, H) if not any(o['name'] == v['name'] and abs(o['q'][0] - v['q'][0]) > 8 for o in O)] + Z; rim = lean.rim(H, O)
+    if film or any(not v['bald'] for v in O): H.hid = 1                            # the far cheek of a head with hair is read there, not guessed from its lines
+    for v in D: v['weight'] *= .3 if film and not v.get('bare') else 1
     for v in D:
         if 'good' not in v: v['q'], v['good'], v['off'] = pose(H, H.P, v['q'], v['F'], v['far'])
     small = Head(ws, B, 46) if a[1:] else None
@@ -332,9 +358,9 @@ def main():
     say = {}; zero = np.zeros(NC); copy = lambda G: [dict(v) for v in G]
     for v in D: say[v['name']] = at_places(solve(H, copy([v]), zero))
     if len(films) > 2: say[f'film ({len(films)} frames)'] = at_places(solve(H, copy(films), zero, rounds=8))
-    c = solve(H, V, zero); much = max(abs(at_places(c)[n]) for n in ('eye', 'cheek')) > .07 if any(v['src'] == 'film' for v in V) else np.abs(c).max() > .04      # the film of a head that is right asked for .05
+    c = solve(H, V, zero); much = any(np.median(abs(o)) > .08 for E in rim for o in [rims(H, H.P, E)[1]] if len(o)) or max(abs(at_places(c)[n]) for n in ('eye', 'cheek')) > .07 if any(v['src'] == 'film' for v in V) else np.abs(c).max() > .04      # the film of a head that is right asked for .05
     X0, bad0 = form(H, ws, zero); C = c.reshape(len(HN), len(AN)); C[:3, 1:3] = np.maximum(C[:3, 1:3], C[:3, :1] - max(0, X0['curve'] - X0['need'] - .015))      # beside the mouth the cheek must go on falling back; further out it may be as full as it is drawn
-    share, new = next((t, b) for t in np.arange(20, -1, -1) / 20 for b in [form(H, ws, t * c)[1] - bad0] if not b or not t); why = form(H, ws, c)[1] - bad0; c = share * c; [v.update(q=pose(G, G.bent(c), v['q'], v['F'], v['far'] * .3, film=v['src'] == 'film')[0]) for v in V for G in [H.bare() if v.get('bare') else H]]; X1, bad1 = form(H, ws, c); say['together'] = at_places(c); before = [left(H, zero, dict(v, q=pose(*(lambda G: (G, G.P))(H.bare() if v.get('bare') else H), v['q'], v['F'], v['far'] * .3, film=v['src'] == 'film')[0])) for v in V]; after = [left(H, c, v) for v in V]
+    share, new = next((t, b) for t in np.arange(20, -1, -1) / 20 for b in [form(H, ws, t * c)[1] - bad0] if not b or not t); why = form(H, ws, c)[1] - bad0; c = share * c; held = lambda d: (lambda X, b: not b - bad0 and all(X[k] > X0[k] - .01 if k in ('room', 'curve') else X[k] < X0[k] + (1 if k == 'corner' else .01) for k in bad0))(*form(H, ws, d)); c1 = polish(H, c, rim, held) if rim else c if held(c) else c * 0; wider_ = not np.allclose(c1, c); c = c1; [v.update(q=pose(G, G.bent(c), v['q'], v['F'], v['far'] * .3, film=v['src'] == 'film')[0]) for v in V for G in [H.bare() if v.get('bare') else H]]; X1, bad1 = form(H, ws, c); say['together'] = at_places(c); before = [left(H, zero, dict(v, q=pose(*(lambda G: (G, G.P))(H.bare() if v.get('bare') else H), v['q'], v['F'], v['far'] * .3, film=v['src'] == 'film')[0])) for v in V]; after = [left(H, c, v) for v in V]
     for v in front: W_ = wider(H, v); print('without hair, from the front, her face is drawn wider (+) than yours by, each side: ' + ', '.join(f'{x:+.2f} at height {h}' for h, x in W_.items()) + ('   <- outline= of Face: what the hair hides was guessed too narrow or too wide' if max(map(abs, W_.values()), default=0) > .06 else ''))
     print('how much deeper (+) or nearer (-) each picture wants the places of her face, in half face widths:'); print(' ' * 22 + ''.join(f'{n:>8}' for n in PLACES))
     for n, d in say.items(): print(f'  {n:20}' + ''.join(f'{x:+8.2f}' for x in d.values()))
@@ -343,9 +369,10 @@ def main():
         if abs(x - z) > .15: print(f'NOT ONE HEAD: at the {n} the side drawings want {z:+.2f}, the three-quarter ones {x:+.2f}. No face does both; three quarters counts. Draw the side again over it if there is time')
     if not any(25 < abs(v['q'][0]) < 58 for v in V): print('NO PICTURE at three quarters: from the side alone nobody sees the cheeks. A three-quarter head (refs draw heads), or ./mq.sh film-head')
     print('the bare face as a form (limits: gates.json), before -> after: ' + ', '.join(f'{k} {X0[k]:.2f} -> {X1[k]:.2f}' + (' FAILS' if k in bad1 else '') for k in ('room', 'mouth', 'bump', 'corner', 'curve')))
-    if share < 1: print(f'HELD at {share:.0%}: all of it would break {", ".join(sorted(why))}. The drawings ask for more than one head can give: draw the odd one again, or leave the rest')
+    if share < 1: print(f'HELD at {share:.0%}: all of it would break {", ".join(sorted(why))}. The drawings ask for more than one head can give: draw the odd one again, or leave the rest' + ('; the far outline of the cheeks was followed apart from that, as far as a face allows' if wider_ else ''))
     size = lambda b: max((abs(x) for x, _ in b.values()), default=0); o = sorted(range(len(V)), key=lambda i: -size(before[i])); print('off by, in half face widths, before -> after:')
     for i in o[:10]: print(f"  {V[i]['name']:22} {V[i]['q'][0]:4.0f} deg  " + ', '.join(f'{n} {x:+.2f} -> {after[i].get(n, (0, 0))[0]:+.2f}' for n, (x, _) in before[i].items()))
     C = c.reshape(len(HN), len(AN)); rows_ = [(round(float(h), 2), *[round(float(x), 3) for x in r]) for h, r in zip(HN, C)]; json.dump(dict(say=say, reform=rows_, pictures=[dict(name=v['name'], pose=np.round(v['q'], 2).tolist(), good=v['good'], before=before[i], after=after[i]) for i, v in enumerate(V)]), open(ws + '/out/head.json', 'w'), indent=1, default=float); sheet(H, [V[i] for i in o], c, ws + '/out/look_head.jpg')
-    print('out/look_head.jpg'); print(f'FACE.reform({rows_})\n  right behind FACE = Face(...). If hair stands already: the last line of the last part file, so that all goes along; lines painted at places in the room stay behind, look for them' if much or bad0 and np.abs(c).max() > .04 else 'nothing to reform')
+    words, hair = lean.finish(ws, H, S, O, c); print('\n'.join(words)); print('out/look_head.jpg, out/look_lean.jpg'); print(f'FACE.reform({rows_})\n  right behind FACE = Face(...). If hair stands already: the last line of the last part file, so that all goes along; lines painted at places in the room stay behind, look for them' if much or bad0 and np.abs(c).max() > .04 else 'nothing to reform')
+    if hair: print(f'FACE.hair({hair})\n  the last line of the part file that makes the hair, once: a later one replaces it, never adds to it (also=(...): a soft hat or hood that goes along)')
 if __name__ == '__main__': main()

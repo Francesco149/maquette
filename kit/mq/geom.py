@@ -239,6 +239,16 @@ class Face:
         for p in PARTS.values():
             if p.name != 'body' and not p.name.startswith('hand'): p.v = up(A(p.v))
         s.rim = up(A(s.rim)); s.rim_y = s.rim[:, 1].max(); return s
+    def hair(s, rows, also=()):
+        """The hair (and the parts named in `also`: a soft hat, a hood) deeper (+) or nearer (-), in W: rows [(height 0 chin 1 eye line, change at 0, .5, 1, 1.5 and 2 half widths from the middle), ...], as ./mq.sh head prints them:
+        the far outline at three quarters comes to where it is drawn, the front picture stays, the back of the head too; the wing of a lash that lies over the hair goes along. The last line of the part file that makes the hair."""
+        R = A(rows); cx = float(s.part.v[:, 0].min() + s.part.v[:, 0].max()) / 2; N = A([0, .5, 1, 1.5, 2])
+        for p in PARTS.values():
+            lash = p.name.startswith('lash')
+            if p.name in also or lash or ('hair' in p.name or p.mat == 'hair') and p.mat not in ('face', 'eye', 'mouth') and 'ear' not in p.name.split('.')[0].split('_'):
+                V = A(p.v); a = np.clip(abs(V[:, 0] - cx) / s.W, 0, 2); h = np.clip((V[:, 2] - s.chin) / s.H, R[0, 0], R[-1, 0]); C = np.stack([np.interp(h, R[:, 0], c) for c in R[:, 1:].T]); i = np.clip(np.searchsorted(N, a, 'right') - 1, 0, 3); t = (a - N[i]) / .5; k = np.arange(len(V))
+                p.v = V + np.c_[0 * a, s.W * (C[i, k] * (1 - t) + C[i + 1, k] * t) * np.clip((2.8 - (V[:, 1] - s.ny) / s.W) / 1.4, 0, 1) * (np.clip((a - .5) / .25, 0, 1) if lash else 1), 0 * a]
+        return s
     def _S(s, u, v):
         """Grid coordinates to the surface. u: 0 middle, .8 the front outline, 1 the ear line; v: 0 jaw line, 1 hairline."""
         u, v = A(u), A(v); f = np.minimum(u / .8, 1); w = np.clip((u - .8) / .2, 0, 1)

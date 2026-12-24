@@ -1,17 +1,32 @@
 """Are three drawings of a head one head? (refs onehead) An image model draws each view well and by itself: eyes that lie deeper from the side than at three quarters, a chin that is higher in one. Whoever models from them splits the difference, and the
 face becomes nobody's. So before anything is modelled: the same five places, read off all three pictures in their own pixels, sizes free.
   marks: right=X,Y/-/X,Y left=X,Y/X,Y/X,Y nose=... mouth=... chin=...     in front / side / three quarters; right, left: HER pupils (the side picture has only the left one); mouth: where the middle line crosses it; - for what cannot be seen
+  heads=FRONT.png,SIDE.png,Q.png, cut out: also whether crown, fringe and hat of the three can lie on one head (far outline: front width and side depth say how far it can reach at three quarters)
 Heights must follow each other in every picture. Both pupils lie equally deep, so their distance says how far the head is turned, and then how far eyes and mouth lie behind the nose tip can be read off twice: at three quarters and from the side."""
 import sys
 import numpy as np
 HEIGHT, DEPTH, EYES = .04, .10, (.12, .38)                             # shares of eye to chin; half face widths; half face widths behind the nose tip on heads that hold when turned
 VIEW = ('front', 'side', 'three-quarter')
 
+def reach(file, x, eye, tall, W, h):
+    """How far to the left of column x a cut-out head reaches, in W, at heights h (0 chin, 1 eyes; tall: that in pixels): from the middle outwards, gaps between locks are no end."""
+    from PIL import Image
+    A = np.asarray(Image.open(file).convert('RGBA'))[..., 3] > 127; out = []
+    for y in eye - (h - 1) * tall:
+        z = np.flatnonzero(A[int(y), :int(x) + 1][::-1]) if 0 <= y < len(A) else []; g = np.flatnonzero(np.diff(z) > .22 * W) if len(z) else []; z = z[:g[0] + 1] if len(g) else z; out.append((z[-1] + 1) / W if len(z) > 9 and z[-1] < int(x) - 1 else np.nan)      # cut off by the picture's edge: unknown
+    return np.array(out)
+
+def round_(w, f, yaw, c=1.):
+    """The far outline at yaw of a head w wide and f deep before the eyes, c from them to its widest place: (a round one's, the furthest any shape reaches). All in half face widths."""
+    a = np.radians(yaw); return np.hypot(w * np.cos(a), (f + c) * np.sin(a)) - c * np.sin(a), w * np.cos(a) + f * np.sin(a)
+
 def check(marks):
     """(lines to print, the pictures to draw again)"""
-    M = {}
+    M = {}; heads = None
     for w in marks.split():
-        k, v = w.split('='); p = [None if q in ('-', '') else np.array(list(map(float, q.split(',')))) for q in v.split('/')]
+        k, v = w.split('=', 1)
+        if k == 'heads': heads = v.split(',') if v.count(',') == 2 else sys.exit('heads=FRONT.png,SIDE.png,Q.png'); continue
+        p = [None if q in ('-', '') else np.array(list(map(float, q.split(',')))) for q in v.split('/')]
         if k not in ('right', 'left', 'nose', 'mouth', 'chin') or len(p) != 3: sys.exit(f'{w}: NAME=front/side/threequarter, one of right left nose mouth chin')
         M[k] = p
     if any(k not in M or M[k][0] is None or M[k][2] is None for k in ('right', 'left', 'nose')): sys.exit('right, left and nose are needed, in front and at three quarters')
@@ -37,6 +52,13 @@ def check(marks):
     for n, a in q.items():
         b = side.get(n); say.append(f'{n} behind the nose tip, in half face widths: {a:.2f} at three quarters' + ('' if b is None else f', {b:.2f} from the side' + (f'  <- two heads, {abs(a - b):.2f} apart' if abs(a - b) > DEPTH else '')))
         if b is not None and abs(a - b) > DEPTH: bad.add((2 if n == 'eyes' and not EYES[0] <= a <= EYES[1] and EYES[0] <= b <= EYES[1] else 1))      # three quarters is what players see: it is right unless it cannot be
+    if heads and 'chin' in M and M['left'][1] is not None:
+        tall = [M['chin'][i][1] - M['left'][i][1] if M['chin'][i] is not None else None for i in range(3)]; t0 = tall[0]; mids = [x0, M['left'][1][0], mid]; h = np.arange(1.1, 3.4, .05); R = [reach(heads[i], mids[i], M['left'][i][1] if i < 2 else (M['left'][2][1] + M['right'][2][1]) / 2, t0 / (1 if i == 0 else s[i]), W / (1 if i == 0 else s[i]), h) for i in range(3)]; ro, box = round_(R[0], R[1], yaw)
+        for n, lo, hi in (('brow', 1.1, 1.4), ('fringe', 1.45, 1.9), ('crown', 1.95, 2.4), ('top, hat', 2.45, 3.3)):
+            k = (h >= lo) & (h <= hi) & ~np.isnan(ro + R[2])
+            if k.sum() < 3: say.append(f'{n}: not seen whole in all three (an ear or the edge of a picture is in the way)'); continue
+            a, b, c = (float(np.median(v[k])) for v in (R[2], ro, box)); no = a > c + .03 or a < float(np.median(R[1][k])) * np.sin(np.radians(yaw)) - .1; say.append(f'{n}, far outline at three quarters, half face widths from the middle of the eyes: {a:.2f} drawn, {b:.2f} on a round head as wide as in front and as deep as from the side' + (f', {c:.2f} the most any head has' if a > b + .2 else '') + ('  <- not this head' if no else '  <- only a head square at its corners: look whether that is meant (side locks, a brim)' if a > b + .3 else ''))
+            if no: bad.add(2 if n != 'top, hat' or a > c else 1)
     return say, sorted(bad)
 
 def main(marks):
