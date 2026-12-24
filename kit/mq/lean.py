@@ -224,7 +224,7 @@ def finish(ws, H, S, V, c):
         T0 = S.T; base = beside(ws, H, S)
         for t in (1, .8, .6, .5, .4, .3, .2, .1, 0):
             S.T = combed(H, S, T0, t * g)
-            if not t or beside(ws, H, S) > base - .05: break
+            if not t or beside(ws, H, S) > base - .035: break
         g = g * t; most *= t
         if t < 1: words.append(f'  the hair is brought forward by {t:.0%} of what three quarters asks: more would move its locks away from where the side drawing has them. The two do not show one head of hair: give it body between front and side instead (locks that stand out there), or draw the side again')
     for v in V: v['first'], v['G0'] = v['built'], v['G']; v['G'], v['built'], v['hair'] = S.shown(v['q'], v['bald'], H)
