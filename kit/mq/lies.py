@@ -77,13 +77,13 @@ class Locks:
         near_ = 1 - ramp((d[i] / L - .4) / .5)
         if k is None: return (Vector(path[-1]) - p).normalized(), near_
         u = (L - d[k - 1]) / max(d[k] - d[k - 1], 1e-9) if d[k - 1] < L else 0.; return (Vector(path[k - 1] + (path[k] - path[k - 1]) * u) - p).normalized(), near_
-    def clear(s, b, root, turned):
-        """How far the end of a bone must move so that no point of its lock is in her."""
+    def clear(s, b, root, turned, more=0.):
+        """How far the end of a bone must move so that no point of its lock is in her. more: how far something else has just pushed it."""
         e = Vector()
         for q, u, keep in s.at[b.rsplit('.', 1)[0]]['pts'][b]:
             x, n = s.t.off(root + turned @ q + e * u)
             if x is not None and x < keep: e += n * ((keep - x) / u)
-        return e if e.length < MOST else e * (MOST / e.length)
+        return e if e.length < MOST + more else e * ((MOST + more) / e.length)
 
 def yaw(q):
     """Only the turn about the plumb line: what hangs turns with a head, it does not tilt with it."""
@@ -91,7 +91,7 @@ def yaw(q):
 
 class Watch:
     """Does a lock lie where it was laid? Each lock in bands from its root down, against her surface. obs: the parts that hang (class hair)."""
-    LIFT, LEVEL, HELD = .014, .25, 15      # further off her than it was modelled by this, or its lower half this near to level, for longer than a swing lasts (frames): a fault
+    LIFT, LEVEL, HELD, SUNK = .014, .25, 15, .012      # further off her than it was modelled by this, or its lower half this near to level, for longer than a swing lasts (frames), or this much further in her for a third of that: a fault
     def __init__(s, trunk, obs):
         s.t = trunk; s.bands = {}
         for o in obs:
@@ -114,24 +114,26 @@ class Watch:
             if best[0] > .02: r = best[1]; out[p] = (max(x['gap'] for _, a, b in r for x in (a, b) if x['gap'] < 1.), r[0][1]['c'][2], r[-1][2]['c'][2])
         return out
     def look(s, V):
-        """In the pose the trunk has now, V: {part: its points}. {part: (how much further off her than modelled, the height of that place as modelled, where it is, its lower half's direction up or down if it hung as modelled)}"""
+        """In the pose the trunk has now, V: {part: its points}. {part: (how much further off her than modelled, the height of that place as modelled, where it is, its lower half's direction up or down if it hung as modelled, how much deeper in her than modelled)}"""
         out = {}
         for p, B in s.bands.items():
-            X = V[p]; up = (0., 0., None)
+            X = V[p]; up = (0., 0., None); deep = (0., None)
             for b in B:
                 if b['gap'] > .012: continue
+                g = [x for x in (s.t.off(Vector(X[j]))[0] for j in b['i']) if x is not None]; g = min(g) if g else .06; deep = max(deep, (min(0., b['gap']) - g, X[b['i']].mean(0)), key=lambda q: q[0]); g -= max(0., b['gap'])
                 if s.t.holds(b['w'], b['n']) < .7: continue                # she bows, leans back or lies: it hangs off her
-                g = [x for x in (s.t.off(Vector(X[j]))[0] for j in b['i']) if x is not None]; g = (min(g) if g else .06) - max(0., b['gap'])
                 if g > up[0]: up = (g, float(b['c'][2]), X[b['i']].mean(0))
-            k = len(B) // 2; d0 = B[-1]['c'] - B[k]['c']; d = X[B[-1]['i']].mean(0) - X[B[k]['i']].mean(0); out[p] = (*up, float(d[2] / np.linalg.norm(d)) if d0[2] < -.6 * np.linalg.norm(d0) else -1.)
+            k = len(B) // 2; d0 = B[-1]['c'] - B[k]['c']; d = X[B[-1]['i']].mean(0) - X[B[k]['i']].mean(0); out[p] = (*up, float(d[2] / np.linalg.norm(d)) if d0[2] < -.6 * np.linalg.norm(d0) else -1., *deep)
         return out
     def faults(s, L):
         """L: look() of every frame, in order -> [(words, frames, the worst, where)]"""
         out = []
         for p in s.bands:
-            for bad, say in ((lambda q: q[0] > s.LIFT, lambda q, f: f'{p} floats {q[0] * 1000:.0f} thousandths off where it lay on her (z {q[1]:.2f} as modelled)'), (lambda q: q[3] > -s.LEVEL, lambda q, f: f'{p} stands out level like a wire')):
+            for bad, say, long, size, at in (
+                    (lambda q: q[0] > s.LIFT, lambda q: f'floats {q[0] * 1000:.0f} thousandths off where it lay on her (z {q[1]:.2f} as modelled)', s.HELD, 0, 2),
+                    (lambda q: q[3] > -s.LEVEL, lambda q: 'stands out level like a wire', s.HELD, 3, 2), (lambda q: q[4] > s.SUNK, lambda q: f'goes {q[4] * 1000:.0f} thousandths into her', s.HELD // 3, 4, 5)):
                 run, best = [], []
                 for f, q in enumerate(L):
                     run = run + [f] if bad(q[p]) else []; best = run if len(run) > len(best) else best
-                if len(best) > s.HELD: w = max(best, key=lambda f: L[f][p][0]); out.append((f'{say(L[w][p], w)}, frames {best[0] + 1}-{best[-1] + 1}, most at {w + 1}. Look from the side: an arm or a hand under it wants more room; nothing there: a fault of the kit, say so in NOTES.md', [f + 1 for f in best], w + 1, L[w][p][2])); break
+                if len(best) > long: w = max(best, key=lambda f: L[f][p][size]); out.append((f'{p} {say(L[w][p])}, frames {best[0] + 1}-{best[-1] + 1}, most at {w + 1}. Look from the side: an arm or a hand on it wants more room; nothing there: a fault of the kit, say so in NOTES.md', [f + 1 for f in best], w + 1, L[w][p][at]))
         return out

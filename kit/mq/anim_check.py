@@ -20,7 +20,7 @@ The checks:
             outside but through its open edge
   through   cloth does not pass through other cloth: no more of a sleeve sits inside the robe, sash or skirt than at rest (an early rig had half a bag in
             the hakama with every other check green), nor does the hanging hair
-  hair      a lock that lay on her still does: it does not float in front of her nor stand out level for longer than a swing lasts (lies.py; from the front nobody sees it)
+  hair      a lock that lay on her still does: it does not float in front of her nor stand out level for longer than a swing lasts, nor sink into her (lies.py; from the front nobody sees it)
   hang      a wide sleeve has weight: its lowest corner does not stay above the wrist for more than a third of a second
   arm       no shoulder, forearm or wrist turns past what a joint can (armfacts.py)
   inside    arm and hand vertices must not go deeper into the torso or head than at rest (the hulls clip.py measures), bare skin or clothes
