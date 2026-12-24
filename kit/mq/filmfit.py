@@ -96,6 +96,21 @@ def told(G):
     e = 0.
     for b_, (d, w) in TURN.items(): D = G[:, ix[b_], :3, :3] @ torch.tensor(np.linalg.inv(P['rest'][ix[b_]][:3, :3]), dtype=torch.float32); e = e + (((torch.rad2deg(torch.atan2(D[:, 1, 0], D[:, 0, 0])) - d) / 6) ** 2 * w).sum() * 6 / T
     return e
+RM = torch.tensor(P['rest'], dtype=torch.float32); RI = torch.linalg.inv(RM[:, :3, :3])
+def joints(G, s):
+    """The upper arm's turn in its shoulder, the hand's roll against the elbow, the wrist's bend and tilt (deg), as armfacts.py reads them off a finished clip."""
+    g = 1. if s == 'left' else -1.; D = lambda b: G[:, ix[b], :3, :3] @ RI[ix[b]]; C = D('upperChest').transpose(1, 2); U, h_ = C @ D(s + 'UpperArm'), C @ G[:, ix[s + 'Hand'], :3, :3]; e = RM[ix[s + 'LowerArm'], :3, 3]; a = unit(e - RM[ix[s + 'UpperArm'], :3, 3]); d = U @ a; h = U @ unit(torch.linalg.cross(a, torch.tensor([0., -1., 0.]))); l = C @ D(s + 'LowerArm') @ unit(RM[ix[s + 'Hand'], :3, 3] - e); m, p = h_[:, :, 1], -h_[:, :, 2]; dot = lambda a, b: (a * b).sum(1); X = torch.linalg.cross
+    def short(v, a, b): x = X(a, b); c = dot(a, b); return v + X(x, v) + X(x, X(x, v)) / (1 + c).clamp_min(.05)[:, None]      # v turned as a goes to b the short way
+    q = .5 ** .5; o = torch.ones(len(d), 1); n = short(o * torch.tensor([-q, 0., -g * q]), o * torch.tensor([g * q, 0., -q]), d); t = short(X(p, m) * g, m, l); A = lambda y, x: torch.rad2deg(torch.atan2(y, x + 1e-9))
+    return A(-g * dot(X(n, h), d), dot(n, h)), A(-g * dot(t, h), dot(t, X(h, l))), A(-dot(l, p), dot(l, m).clamp_min(.05)), A(-dot(l, X(p, m) * g), dot(l, m).clamp_min(.05))
+def human(G):
+    """No joint goes past its end, no hand rolls over within a second: where the film's plate or a lost point asks for it, the nearest arm somebody could have."""
+    e = 0.; k = round(.8 * fps); w = lambda x: (x + 180) % 360 - 180; W_ = min(T - 1, k)
+    for s in ('left', 'right'):
+        a, r, b, c = joints(G, s); over = lambda x, y: torch.relu(x - y) / 8; e = e + (over(a, 95) ** 2 + over(-a, 78) ** 2 + over(r.abs(), 90) ** 2 + over(((b / 78) ** 2 + (c / 42) ** 2 + 1e-6).sqrt() * 42, 42) ** 2).clamp_max(60).sum() / T * .2
+        z = torch.cumsum(w((a + r)[1:] - (a + r)[:-1]), 0); z = torch.cat([z[:1] * 0, z]); e = e + (over((z[W_:] - z[:-W_]).abs(), 160) ** 2).clamp_max(60).sum() / T * .1
+    return e
+ENDS = False                                                               # not before the arm is about where the film has it: from far off the ends of the joints lead it round the wrong way
 def loss(hard=0.):
     G = fk(X); e = 0.
     for o in obs: d = (see(G, o) - o['q']).norm(dim=-1) / o['px'] * 1000 / 7.; h = torch.where(d < 1, .5 * d * d, d - .5); h = h / (1 + hard * h / 4); e = e + (h * o['c'] * o['b']).sum() / T / len(obs)      # later on, a point far off is a point the tracker lost, and says little
@@ -117,6 +132,7 @@ def loss(hard=0.):
         f_, h_ = G[:, ix[s + 'Foot'], :3, 3], G[:, ix[s + 'UpperLeg'], :3, 3]; p = p + ((torch.relu((f_ - h_).norm(dim=1) - LEG[s]) * 1000 / 4) ** 2).sum() / T * .5 + ((torch.relu(float(G0[ix[s + 'Foot']][2, 3]) - .004 - f_[:, 2]) * 1000 / 5) ** 2).sum() / T * .5
     if PROP: p = p + trunk(G) + snap(G)
     for s in ('left', 'right') if PROP else (): p = p + ((torch.relu(X[s + 'Hand'].norm(dim=1) - 62) / 8) ** 2).sum() / T * .5 + ((torch.relu(X[s + 'Twist'][:, 0].abs() - 85) / 8) ** 2).sum() / T * .5      # a wrist has an end
+    if PROP and ENDS: p = p + human(G)
     for s in ('left', 'right'): f = flex0[s] + X[s + 'Elbow'][:, 0]; p = p + (torch.relu(6 - f) ** 2 + torch.relu(f - 148) ** 2).sum() / T * .02
     return e + p, e, G
 def run(N, h0, h1, k=1.):
@@ -202,7 +218,7 @@ with torch.no_grad():                                                      # an 
             good = np.flatnonzero(~bad.numpy())
             for n in ('UpperArm', 'Elbow', 'Twist', 'Hand', 'Shoulder'): x = X[s + n].detach().numpy(); X[s + n].copy_(torch.tensor(np.stack([np.interp(np.arange(T), good, x[good, i]) for i in range(x.shape[1])], 1), dtype=torch.float32))
             print(f'{s} arm: {int(bad.sum())} frames begun anew')
-run(520, .6, 1., .8)
+ENDS = True; run(520, .6, 1., .8)
 with torch.no_grad():
     _, _, G = loss(1.); rep = {}
     for o in obs:

@@ -16,7 +16,7 @@ import bpy, sys, os, json, math, pickle
 import numpy as np
 from mathutils import Vector, Quaternion, Matrix
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
-from mq import motion, sleeve, soft, steady, library, hands, prop, fall
+from mq import motion, sleeve, soft, steady, library, hands, prop, fall, armfacts
 from mq.motion import set_world, rest_dir, reset, rot
 
 arm = bpy.data.objects['rig']; P = arm.pose.bones; B = arm.data.bones; RIGI = None
@@ -362,6 +362,13 @@ def hand_to(c, sd, t, v, pad, ask, aim=None):
         else: STUCK[sd] = 0.
         if ask is True and STUCK[sd] > press(sd, 0, pad): more(sd, t, delta(ref).inverted() @ (delta('chest') @ Vector((0, -.93, .36)) * (STUCK[sd] - .006)))      # no swing clears her: the hand comes forward
 
+def swing_elbow(c, sd, t):
+    """The elbow armfacts.settle chose, and the hand where it is, turned as it is but for the roll that was too much."""
+    x = curve(c, ('swing', sd), t)
+    if x is None or np.abs(x).max() < .01: return
+    nm, s = SIDES[sd]; upd(); S, E, W = wpos(nm + 'UpperArm'), wpos(nm + 'LowerArm'), wpos(nm + 'Hand'); q, r = Quaternion((W - S).normalized(), math.radians(float(x[0]) * s)), Quaternion((W - E).normalized(), math.radians(-float(x[1]) * s)); D = [(nm + b, delta(nm + b)) for b in ('UpperArm', 'LowerArm', 'Hand')]
+    for b, d in D: set_world(arm, b, (r if b.endswith('Hand') else q) @ d); upd()
+
 def pose_frame(c, t, ik=True, contact_lock=None, pad=.004, ask=False):
     def v(n, d=0.):
         x = chan(c, n, t - c.drag.get(n.split('.')[0], 0), d)
@@ -391,6 +398,7 @@ def pose_frame(c, t, ik=True, contact_lock=None, pad=.004, ask=False):
         if ask and ik and sd in c.ik and v(f'hand{sd}.w') > .3:          # the hand as it is held now: fingers that would sink into her cheek take the whole hand with them (a hand laid on her sash may press it)
             upd(); deep = max((hull_pen(arm.matrix_world @ P[b].matrix @ x, pressed=True) for b, x in hand_skin(sd)), key=lambda r: r[0], default=(-1, None))
             if deep[1] is not None and deep[0] > press(sd, 1): more(sd, t, delta(c.ik[sd]).inverted() @ (deep[1] * (deep[0] - .006)))
+        swing_elbow(c, sd, t)
         # legs
         o0, f0 = REST['leg' + sd]
         set_limb('leg', sd, delta('hips') @ dir_of(v(f'leg{sd}.out', o0), v(f'leg{sd}.fwd', f0), s), v(f'knee{sd}'), v(f'leg{sd}.twist'))
@@ -671,20 +679,23 @@ def contact_locks(c, f):
             out[sd] = (T, max(0., min(1., (ff - a + 1) / 2, (b - ff) / 2)))
     return out
 
-LOCKS = {}; REC = []; SIZE = []; prevq = {}; CYCLE = [0]; RUN = {}
+ARMS = [nm + b for nm, _ in SIDES.values() for b in ('Shoulder', 'UpperArm', 'LowerArm', 'Hand')]; LOCKS = {}; REC = []; SIZE = []; prevq = {}; CYCLE = [0]; RUN = {}
 def solve_pass(c, conf):
     """Where the arms and hands need help, worked out over the whole clip: every frame says what it lacks, the slowest curve that gives it is laid over them, and they are asked again."""
     CURVE.clear(); LOCKS.clear(); c.soft = {}; d = solve_hips(c); n = c.frames + (0 if c.loop else 1); pad = conf.get('arm_pad', .004)
     if d > .004: print(f'NOTE {c.name}: the hips are up to {d * 1000:.0f} mm too high for the legs to reach their plants (lowered by the solve): key root.z lower or shorten the step')
     for i in range(5):
-        NEED.clear()
-        for f in range(n): pose_frame(c, f, contact_lock=contact_locks(c, f), pad=pad, ask=True)
+        NEED.clear(); rot = {b: [] for b in ARMS}
+        for f in range(n):
+            pose_frame(c, f, contact_lock=contact_locks(c, f), pad=pad, ask=True)
+            for b in ARMS: rot[b].append(tuple(P[b].rotation_quaternion))
         left = {k: np.array([v.get(f, (0.,) * len(next(iter(v.values())))) for f in range(n)]) for k, v in NEED.items()}; big = {k: float(np.linalg.norm(x, axis=1).max()) for k, x in left.items()}
         if all(b < (.0012 if k[0] == 'hand' else .8) for k, b in big.items()): break
         for k, x in left.items():
             if big[k] > 1e-6: CURVE[k] = slow(c, CURVE.get(k, 0.) + x)
     for k, b in big.items():
         if b > (.006 if k[0] == 'hand' else 4.): print(f'NOTE {c.name}: {"a hand" if k[0] == "hand" else "an arm"} ({k[1]}) stays {b * (1000 if k[0] == "hand" else 1):.0f} {"mm" if k[0] == "hand" else "deg"} inside her somewhere: key it further out')
+    for sd, x in armfacts.settle(NS, c, rot).items(): CURVE['swing', sd] = x
 
 def steady_chains(c, D, UP):
     """The skirt's columns and the hanging hair over the whole clip, no frame on its own (steady.ease); back into REC as each bone's own rotation. D: where each bone points (a skirt's as seen from the

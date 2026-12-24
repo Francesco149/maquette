@@ -308,6 +308,7 @@ def pose(C, c, t, v, pad, ask, info):
         hb, hs = v(f'hand{sd}.bend'), v(f'hand{sd}.side')
         if hb: C.rot(arm, nm + 'Hand', 'lx', -hb)
         if hs: C.rot(arm, nm + 'Hand', 'lz', hs)
+        C.swing_elbow(c, sd, t)
         # the leg: the foot where it stands, in her leg lengths; her own stance for the dancer's; never in the ground
         T, qf, pole = foot(C, K, me, S, sd, gx, gy); T = T + tr + c.travel * C.CYCLE[0]; C.solve_limb_ik('leg', sd, T, None, axis=Quaternion((0, 0, 1), math.radians(v(f'knee{sd}.turn'))) @ pole); C.set_world(arm, nm + 'Foot', qf); upd(); fb = v(f'foot{sd}')
         if fb: C.rot(arm, nm + 'Foot', tuple(C.REST['fhinge' + sd]), fb)

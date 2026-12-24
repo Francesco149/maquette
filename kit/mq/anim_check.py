@@ -21,6 +21,7 @@ The checks:
   through   cloth does not pass through other cloth: no more of a sleeve sits inside the robe, sash or skirt than at rest (an early rig had half a bag in
             the hakama with every other check green), nor does the hanging hair
   hang      a wide sleeve has weight: its lowest corner does not stay above the wrist for more than a third of a second
+  arm       no shoulder, forearm or wrist turns past what a joint can (armfacts.py)
   inside    arm and hand vertices must not go deeper into the torso or head than at rest (the hulls clip.py measures), bare skin or clothes
   feet      a planted foot does not slide (> 1.5 mm a frame), sink or float; no foot below the ground
   floor     no cloth goes into the ground (6 mm): a hem in a crouch spreads or bunches
@@ -37,7 +38,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from bpy_extras.object_utils import world_to_camera_view
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
-from mq import shots, flicker, prop, fall, soft
+from mq import shots, flicker, prop, fall, soft, armfacts
 import mq.clip as C
 
 A = sys.argv[sys.argv.index('--') + 1:]; WS = os.path.abspath(A[0]); DRAW = [int(x) for x in A[A.index('--draw') + 1].split('/')] if '--draw' in A else None
@@ -505,7 +506,7 @@ def motion_checks(name, J):
             if m['name'] == 'hit': i = np.arange(len(s)); lim[(i > m['frame'] - 15) & (i < m['frame'] + 8)] = 55. if any(k in b for k in ('Arm', 'Hand', 'Shoulder', 'Elbow')) else 30.
         for i in np.where((s > lim) & (s > 3.5 * med))[0]:
             faults.append(('pops', f'{name}: {b} jumps {s[i]:.0f} deg between frames {i + 1} and {(i + 1) % n + 1} (its usual pace {med:.1f})', [int(i) + 1])); break
-    fixes = [max(d['fix'].values()) for d in D]
+    faults += armfacts.faults(name, C.B, D, info); fixes = [max(d['fix'].values()) for d in D]
     if max(fixes) > 20: notes.append(f'the arm solve moved an arm up to {max(fixes):.0f} deg (frames {[d["frame"] for d, f in zip(D, fixes) if f > 20][:6]}): key that arm further from the body so the solve does not decide the pose')
     sv = lambda b: np.array(sp.get(b, [0]))
     hp, hd = sv('hips') + sv('spine') + sv('chest'), sv('head') + sv('neck')
@@ -720,7 +721,7 @@ def run():
         json.dump(faults, open(f'{OUT}/anim/{TO or name}.faults.json', 'w'), default=int)
         if ONLY: return
         no = ('sleeve', 'lining', 'through', 'hang') if DRAFT and SHEETS else ()
-        gates[name] = {k: sum(1 for f in faults if f[0] == k) == 0 for k in ('seen', 'covered', 'sleeve', 'lining', 'through', 'hang', 'inside', 'feet', 'floor', 'pops', 'flicker', 'stretch') + (('held',) if J.get('held') else ()) + (('hit',) if hits else ()) if k not in no}
+        gates[name] = {k: sum(1 for f in faults if f[0] == k) == 0 for k in ('seen', 'covered', 'sleeve', 'lining', 'through', 'hang', 'arm', 'inside', 'feet', 'floor', 'pops', 'flicker', 'stretch') + (('held',) if J.get('held') else ()) + (('hit',) if hits else ()) if k not in no}
         report += [f'## {name} ({J["frames"]} frames{", loop" if J["loop"] else ""}{": a DRAFT, no sleeve was laid or judged" if no else ": a draft" if DRAFT else ""})', ''] + [f'- FAIL {k}: {m}' for k, m, _ in faults] + [f'- note: {m}' for m in notes] + ['']
         worst.sort(key=lambda w: -w[0]); shots_w = []
         for k, (cnt, f, pts) in enumerate(worst[:3]):
