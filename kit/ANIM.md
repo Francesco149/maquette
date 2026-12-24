@@ -144,6 +144,7 @@ in an idle; hands reach the crown and cross on the chest, and go round the bust,
   finger; where skin still comes through it, `sleeve` says what (thumb, forearm), through which wall and when: turn that hand off the cloth (`facing`, `aim`, `crook`), or `take=1`. If five takes
   of it fail, the arm asks too much of it: give it room (a few degrees more `out`), or a frame or two more for
   the move. **Soft parts**: a bust swings by itself and gives way to an arm, a sleeve, what she holds; seat, thighs, belly when `RIG = dict(soft=dict(seat=.7, thigh=.6))` says so (then `./mq.sh rig`); less in one clip: `c.spring('soft', bust=.4)`. Do not key them. An arm may lie on it: no need to route it round. Other cloth: `RIG = dict(cloth=dict(grav=9.8, air=14, drag=1.6))`, then `./mq.sh rig`.
+- **An arm has ends** (check `arm`). The kit swings the elbow and steadies the hand by itself where an arm would pass them, and prints a NOTE: then a key of yours turns against the film. Turn the palm once, for the hit; never outward on the way up and back again.
 - **The arms.** They hang as close as her clothes let them (`BODY['hang']`); arms held off the body all the time read as a doll. A hand that
   rests must rest ON something (`moves.fold`, `hand_ik` to a bone), never hover; in an idle the arms are at rest and head, eyes and breath do the acting. [chibi] They are short: a hand reaches her cheek only with the elbow out and up.
 - **Contacts.** Feet are planned (`plant`), never tuned by leg angles.
