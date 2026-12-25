@@ -54,6 +54,7 @@ It writes `out/model.blend` and `out/model.glb` there and says in one line what 
 | `build` | her figure: named presets, or height, weight, muscle, bust and more by number; clothes follow | `python3 mq/figure.py` |
 | `face` | other proportions, eye colour, brows, painted marks on a face that is there | `python3 mq/visage.py` |
 | `cage` | bends one piece by named handles (crown, eyes, jaw; waist, hem, cuffs), for hair that makes an egg of a head or a coat that is too tight | head of `mq/cage.py` |
+| `size` | a hat larger or smaller: a helmet cut for thinner hair presses other hair flat and squeezes the head | head of `mq/wear.py` |
 | `tint`, `skin`, `without` | colours by slot, item or part; parts left out | head of `mq/wear.py` |
 
 Look at her in poses before you trust her (`out/look_rig.jpg` after the rig). Most new combinations need nothing; when one does, it is usually a `cage` line.

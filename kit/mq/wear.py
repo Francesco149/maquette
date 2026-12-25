@@ -5,7 +5,7 @@ look.json: {"frame": "chibi", "wear": ["face/kaede", "ears/human", "hair/calico_
             "shape": {"legs": 1.1, "bust": 0.5}, "tint": {"hair": "#c86a7a", "bottom/hakama": "#7a2f4d"}, "skin": "#f3c9a8", "without": ["bow_*"],
             "cage": {"hair/calico_bob": {"crown": {"wide": 1.08}, "top": {"up": -10}}}}
   params: numbers of a part turned for her: {"dress/knit": {"length": 1}}; that version is built from the part's model.py (its param() lines say what there is) and lies in the library as SLOT/NAME@length=1.
-  face: her face, a preset or sliders, eye colour and painted marks, visage.py: {"preset": "gentle", "iris": "#5a86d8", "marks": ["freckles"]}. build: her figure, a preset or its controls (height, weight, bust, muscle ...), figure.py: {"preset": "curvy", "height": 1.05}. cage: a piece bent to fit her by a few named handles, cage.py. shape: dress.SLIDERS, 1 as the frame is (bust, belly, seat: 0). tint: a slot, an item or a part ("hair_ribbon*"; null: it keeps its own colours). skin: another skin; else the face's own, and the body takes it."""
+  face: her face, a preset or sliders, eye colour and painted marks, visage.py: {"preset": "gentle", "iris": "#5a86d8", "marks": ["freckles"]}. build: her figure, a preset or its controls (height, weight, bust, muscle ...), figure.py: {"preset": "curvy", "height": 1.05}. cage: a piece bent to fit her by a few named handles, cage.py. size: a hat larger or smaller, {"hat/helmet": 1.3}: one that was cut for thinner hair presses this hair flat, and her head looks squeezed; with the cage bring it down and forward until its rim covers where the hair ends. shape: dress.SLIDERS, 1 as the frame is (bust, belly, seat: 0). tint: a slot, an item or a part ("hair_ribbon*"; null: it keeps its own colours). skin: another skin; else the face's own, and the body takes it."""
 import bpy, sys, os, json, functools
 import numpy as np
 from mathutils import Vector
@@ -115,6 +115,11 @@ def main():
     for i in of('hair', 'hair_top', 'hat', 'hair_ornament'):
         k = wide(i['W'])
         if abs(k - 1) > .005: [C.through(o, lambda Q: mid(Q, k)) for o in i['ob'].values()]
+        z = L.get('size', {}).get(f"{i['slot']}/{i['name']}", 1.)
+        if i['slot'] == 'hat' and abs(z - 1) > .005:                      # round the skull's middle, stiff pieces and all; what of it lies on her neck stays
+            for o in i['ob'].values():
+                if K.xyz(o)[:, 2].mean() > f['chin']: C.through(o, lambda Q: (Q - skull.c) * z + skull.c)
+            note.append(f"{i['name']} {z:g} times as large")
     if not hats:                                                         # hair lies outside the skull, whichever head it was made on: this gives every head its round
         for i in of('hair', 'hair_top', 'hair_ornament'):
             old = X(i); V, Q_ = join(i); low = 1 - K.smooth((F.face['chin'] + F.face['H'] - V[:, 2]) / (.6 * F.face['H'])); Y = skull.lift(V, 1.02 if i['slot'] != 'hair_top' else 1.03, .045, Q_); V = V + (Y - V) * low[:, None]; w = np.linalg.norm(V - split_(old), axis=1).max()
@@ -123,6 +128,7 @@ def main():
     cg = L.get('cage', {}); hd = ('hair', 'hair_top', 'hat', 'hair_ornament', 'ears'); wrong = [f'cage of {k}: nothing she wears' for k in cg if k != 'head' and k not in L['wear'] and k not in {i['slot'] for i in IT.values()}]
     def cages(it, i): h = i['slot'] in hd; top = i['slot'] in ('hair_top', 'hair_ornament') or i['slot'] == 'ears' and not i['name'].startswith('human'); keys = [i.get('cage')] + ([j.get('cage') for j in of('hair')] if top else []) + [cg.get(it), cg.get(i['slot'])] + ([cg.get('hair')] + [cg.get(k) for k, j in IT.items() if j['slot'] == 'hair'] if top else []) + ([cg.get('head')] if h and not i['name'].startswith('human') else []); return [s for s in keys if s]
     for it, i in IT.items(): wrong += [f'cage of {it}: {b}' for s in cages(it, i) for b in G.check(s, i['slot'] in hd)]
+    wrong += [f'size of {k}: ' + ('no hat of hers' if not k.startswith('hat/') or k not in L['wear'] else 'from .7 to 1.6') for k, z in L.get('size', {}).items() if not k.startswith('hat/') or k not in L['wear'] or not .7 <= z <= 1.6]
     if wrong: print('WEAR', '; '.join(dict.fromkeys(wrong))); sys.exit(1)
     if any(cages(it, i) for it, i in IT.items() if i['slot'] in hd):
         hs = [o for i in of('hair', 'hair_top', 'face') for n, o in i['ob'].items() if i['slot'] != 'face' or n == f['part']]; np.savez_compressed(ws + '/out/uncaged.npz', P=(O.points(hs, .002) - [0, 0, f['chin']]) * sh['head'] + [0, 0, f['chin']], face=json.dumps(dict(f, W=f['W'] * sh['head'], H=f['H'] * sh['head'], ny=f['ny'] * sh['head'])))
