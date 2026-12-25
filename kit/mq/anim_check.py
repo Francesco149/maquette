@@ -284,7 +284,7 @@ def bare():
 def in_skin(p, far=.06):
     """How deep this point is under the skin of her trunk (0: outside, or too near an armhole to say)."""
     T = bare(); h = T[0].find_nearest(Vector(p), far) if T else (None,); return max(0., -(Vector(p) - h[0]).dot(h[1])) if h[0] is not None and T[1][h[2]] else 0.
-TRUNKS = [o for o in meshes if cls.get(o.name) in ('cloth', 'band', 'skirt') and max(o.dimensions) >= .1]; LOOSE = [o for o in meshes if cls.get(o.name) == 'sleeve' and judged(o.name)]; THRU = {}
+TRUNKS = [o for o in meshes if cls.get(o.name) in ('cloth', 'band', 'skirt') and o.name not in (info.get('mantle') or {}).get('parts', ()) and max(o.dimensions) >= .1]; LOOSE = [o for o in meshes if cls.get(o.name) == 'sleeve' and judged(o.name)]; THRU = {}
 def deep_in(rest=False):
     """{sleeve: (share of its surface inside the trunk's clothes, how deep, the points)}: a point is inside when the nearest cloth's outside looks away from it
     and a level ray outward meets that cloth again; or under her bare skin. What already was inside at rest (the armhole) does not count."""

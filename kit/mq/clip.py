@@ -16,7 +16,7 @@ import bpy, sys, os, json, math, pickle
 import numpy as np
 from mathutils import Vector, Quaternion, Matrix
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
-from mq import motion, sleeve, soft, steady, library, hands, prop, fall, armfacts, lies
+from mq import motion, sleeve, soft, steady, library, hands, prop, fall, armfacts, lies, mantle
 from mq.motion import set_world, rest_dir, reset, rot
 
 arm = bpy.data.objects['rig']; P = arm.pose.bones; B = arm.data.bones; RIGI = None
@@ -146,7 +146,7 @@ def build_colliders():
     for o in bpy.data.objects:
         if o.type != 'MESH' or o.get('face_mode') == 'swap': continue
         c = cls.get(o.name, 'cloth')
-        if c in ('sleeve', 'held') or (c == 'hair'): continue
+        if c in ('sleeve', 'held') or (c == 'hair') or o.name in mantle.parts(info): continue
         bb = [v[0] for v in o.bound_box]
         if c == 'cloth' and not (min(bb) < -.02 and max(bb) > .02): continue   # a ribbon's tail or a flower at the side gives way to an arm
         gi = {g.index: g.name for g in o.vertex_groups}; own = {}
@@ -272,7 +272,7 @@ def arm_points(sd, tips=False):
     for b, fr, rr in ((nm + 'UpperArm', (.45, .7, 1.), cap_of(nm + 'UpperArm')), (nm + 'LowerArm', (.33, .66, 1.), cap_of(nm + 'LowerArm')), (nm + 'Hand', (.5, 1., 1.8), cap_of(nm + 'Hand'))):
         h, t = wpos(b), wpos(b, 'tail')
         for f in fr: pts.append((h.lerp(t, f), rr))
-    if tips: pts += [(arm.matrix_world @ P[b].matrix @ q, .0015) for b, q in hand_skin(sd)]
+    if tips: pts += [(arm.matrix_world @ P[b].matrix @ q, .0015) for b, q in hand_skin(sd)[::3]]
     if tips and not HANDS.get(sd): pts += [(wpos(nm + f + g, 'tail'), .005) for f in ('Index', 'Middle', 'Little') for g in ('Intermediate', 'Distal') if nm + f + g in P] + [(wpos(nm + 'Thumb' + g, 'tail'), .009) for g in ('Proximal', 'Distal') if nm + 'Thumb' + g in P]      # a hand hanging at her side curls into her skirt
     return pts
 
@@ -316,11 +316,15 @@ def need_arm(sd, out, fwd, twist, bend, pad, put, tips=False):
         if best is None or hi * (1.15 if do < .5 else 1) < best[0]: best = (hi, do * hi, df * hi)
     return (best[1], best[2]) if best else (0., 0.)
 
+def loose(c, sd, t):
+    """No target holds this hand, and it hangs below her elbow."""
+    return not (sd in c.ik and chan(c, f'hand{sd}.w', t) > .02) and wpos(SIDES[sd][0] + 'Hand').z < wpos(SIDES[sd][0] + 'LowerArm').z
+
 def solve_arm(c, sd, out, fwd, twist, bend, pad, t, ask):
     nm, s = SIDES[sd]
     def put(o, f): set_limb('arm', sd, delta('upperChest') @ dir_of(o, f, s), bend, twist)
     k = ('arm', sd); d = curve(c, k, t); do, df = (0., 0.) if d is None else (float(d[0]), float(d[1]))
-    if ask: NEED.setdefault(k, {})[int(round(t))] = need_arm(sd, out + do, fwd + df, twist, bend, pad, put)
+    if ask: NEED.setdefault(k, {})[int(round(t))] = need_arm(sd, out + do, fwd + df, twist, bend, pad, put, tips=loose(c, sd, t))      # a hand that hangs is felt to its fingertips: they curl into her skirt
     put(out + do, fwd + df); return math.hypot(do, df)
 
 def press(sd, k, pad=0.): return max(.0095, BODY.get('press', {}).get(sd, (0., 0.))[k] + pad + .008)
@@ -888,6 +892,7 @@ def merge(ws):
     for n in out:
         L = f'{ws}/out/anim/{n}'
         if os.path.exists(L + '.lod') and os.path.exists(L + '.gates.json') and RIGI.get('sheets'): fall.put(arm, ws, n, ','.join(f'{p}:{t}' for p, t in json.load(open(L + '.takes.json'))['now'].items()), pickle.load(open(L + '.lod', 'rb')))      # the simple version has the same body: the same sleeves
+        [mantle.put(arm, ws, n, True, w_) for w_ in ('bags', 'cuffs', 'mantle')]
     arm.animation_data.action = left; reset(arm)
     for o in bpy.data.objects:
         if o.type == 'MESH' and o.data.shape_keys and 'fit' not in o.data.shape_keys.key_blocks: o.data.shape_keys.animation_data_create()
@@ -909,7 +914,11 @@ if __name__ == '__main__':
         if LOD:                                                        # the simple version: the same body as solved before, nothing hangs or swings; merge puts the sleeves of the other on it
             R = pickle.load(open(B_ + '.run', 'rb')); CURVE.update(R['curve']); DROP.update(R['drop']); c.take and c.take.__dict__.update(R['touch']); bake(c, conf, False); bpy.data.libraries.write(B_ + '.lod.blend', {a for a in bpy.data.actions if a.name.startswith(name + '_lod')}, fake_user=True, compress=True)
             pickle.dump(RUN[name + '_lod']['Ms'] if SLV.on else None, open(B_ + '.lod', 'wb')); print(f'LOD {name}'); continue
-        solve_pass(c, conf); data = []; bake(c, conf, True, data); meshes_out(False); t = c.take if getattr(c, 'take', None) and c.take.cloth and 'free' not in c.springs else None
+        solve_pass(c, conf); data = []; bake(c, conf, True, data)
+        for _ in range(2):                                             # a hand that sank into her clothes as they really hang
+            if not mantle.hands_out(NS, c, RIGI): break
+            arm.animation_data.action = None; bpy.data.actions.remove(bpy.data.actions[name]); data.clear(); bake(c, conf, True, data)
+        meshes_out(False); t = c.take if getattr(c, 'take', None) and c.take.cloth and 'free' not in c.springs else None
         pickle.dump(RUN.get(name, {}) | dict(curve=dict(CURVE), drop=dict(DROP), touch={k: getattr(c.take, k) for k in ('table', 'now') if hasattr(c.take, k)}, loop=c.frames if c.loop else 0, fps=c.fps, each=c.sleeves, film=t and dict(name=t.name, mirror=t.mirror, own=t.own, when=[float(t.when(f)) for f in range(c.frames + 1)])), open(B_ + '.run', 'wb'))
         json.dump({name: dict(frames=c.frames, loop=c.loop, fps=c.fps, travel=list(c.travel), contacts=c.contacts, marks=[m for d in data for m in d.pop('marks')], held=list(c.held), film=next((n for n in ([os.path.basename(c.take.src).split('.')[0]] if c.take else []) if os.path.exists(f'{WS}/out/film/{n}.fit.npz')), None), **(dict(when=[round(c.take.when(f), 2) for f in range(c.frames + 1)]) if c.take and c.take.tm is not None else {}), data=data)}, open(f'{WS}/out/anim/{name}.json', 'w'))
         deform(True); bpy.ops.wm.save_as_mainfile(filepath=f'{WS}/out/anim/{name}.blend', copy=True); deform(False)

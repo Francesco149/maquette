@@ -11,7 +11,7 @@ place a point but never throw it."""
 import math, os, pickle
 import numpy as np
 from mq import deps                                                    # SciPy, where Blender has none
-from mq import soft, steady
+from mq import soft, steady, mantle
 
 K_BONES = 24; THICK = .0015; LEAN = .012; DEEP = .36; TUCK = .58; CROOK = .5; PIT = .05; FINE = .017                                # bones a sleeve; cloth to lining; the share of a sleeve by the shoulder whose lining is painted like the cloth, and as far as that goes in front, in the crook of the elbow; the longest edge (body heights) that still folds well
 def sm(x): x = np.clip(x, 0, 1); return x * x * (3 - 2 * x)
@@ -354,7 +354,7 @@ class Sleeves:
         s.tr = []                                                      # the trunk: points spread over her skin, the robe, the sash and the skirt, skinned once a frame
         for nm, c in cls.items():
             o = objs.get(nm)
-            if o is None or c not in ('cloth', 'band', 'skirt') and nm != 'body' or o.get('face_mode') == 'swap': continue
+            if o is None or c not in ('cloth', 'band', 'skirt') and nm != 'body' or o.get('face_mode') == 'swap' or nm in mantle.parts(info): continue      # what lies on the shoulders gives way to a sleeve, not the other way round
             V = np.array([v.co for v in o.data.vertices]); I, W = skin_table(o, s.bi); Q = []
             for v in soft.trunk(o)[0] if nm == 'body' else [p.vertices for p in o.data.polygons]:      # her own skin too: a robe worn open leaves half of her to a sleeve
                 for a, b, d in [(v[0], v[i], v[i + 1]) for i in range(1, len(v) - 1)]:
