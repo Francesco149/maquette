@@ -111,7 +111,7 @@ class Watch:
                 if min(a['gap'], b['gap']) > .009 and max(a['c'][1], b['c'][1]) < mid and b['n'].y < -.25 and h > .5 * abs(d[2]): run.append((h, a, b))
                 else: run = []
                 if sum(r[0] for r in run) > best[0] and max(b['gap'] for _, _, b in run) > .014: best = (sum(r[0] for r in run), list(run))
-            if best[0] > .02: r = best[1]; out[p] = (max(x['gap'] for _, a, b in r for x in (a, b) if x['gap'] < 1.), r[0][1]['c'][2], r[-1][2]['c'][2])
+            if best[0] > .02: r = best[1]; out[p] = (max((x['gap'] for _, a, b in r for x in (a, b) if x['gap'] < 1.), default=.05), r[0][1]['c'][2], r[-1][2]['c'][2])
         return out
     def look(s, V):
         """In the pose the trunk has now, V: {part: its points}. {part: (how much further off her than modelled, the height of that place as modelled, where it is, its lower half's direction up or down if it hung as modelled, how much deeper in her than modelled)}"""

@@ -77,7 +77,7 @@ def prepare(V, F, UV, inner, top, shell=0):
     if not shell:                                                      # a hem modelled as faces of its own is no cloth: strips far narrower than the rest, at an open edge
         V_ = np.array(V, float); md = np.median([np.linalg.norm(V_[f[i]] - V_[f[i - 1]]) for f in oF for i in range(len(f))])
         for _ in range(3):
-            rim = {i for L in loops_of(oF) for i in L}; keep = [not (len(f) == 4 and any(i in rim for i in f) and min(np.linalg.norm(V_[f[i]] - V_[f[i - 1]]) for i in range(4) if not (f[i] in rim and f[i - 1] in rim)) < .25 * md) for f in oF]
+            rim = {i for L in loops_of(oF) for i in L}; keep = [not (len(f) == 4 and any(i in rim for i in f) and min((np.linalg.norm(V_[f[i]] - V_[f[i - 1]]) for i in range(4) if not (f[i] in rim and f[i - 1] in rim)), default=md) < .25 * md) for f in oF]
             if all(keep): break
             oU = [u for u, k in zip(oU, keep) if k]; oF = [f for f, k in zip(oF, keep) if k]
     used = sorted({i for f in oF for i in f}); m = {a: i for i, a in enumerate(used)}; X = np.array(V, float)[used]; oF = [[m[i] for i in f] for f in oF]; old = [(np.array(V, float)[list(f)], u) for f, u, i in zip(F, UV, inner) if i]
