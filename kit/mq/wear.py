@@ -18,6 +18,7 @@ from mq import figure as FG
 from mq import visage as VS
 from mq import outline as O
 from mq import hang as H
+from mq import fasten as FS
 A = np.array
 HAIR = ('hair', 'hair_top', 'hair_ornament')
 BARE = 250     # scalp seen beside a hat, in thousandths of her face's height squared: above this the crown is needed
@@ -140,6 +141,8 @@ def main(crown=False):
             p = f"{lib}/{L['frame']}/{i['crown']}"
             if os.path.exists(p + '/item.json'): j = json.load(open(p + '/item.json')); j['ob'] = {n: o for n, o in C.load(p + '/item.blend').items() if not K.match(n, L.get('without', []))}; IT[i['crown']] = j; note.append('with ' + i['crown'])
             else: note.append(f"no crown {i['crown']} in the library: a bare scalp shows")
+    for i in IT.values():
+        if i['slot'] in SOFT_OUT: i['stiff'] = FS.groups({n: K.xyz(o) for n, o in i['ob'].items()}, i.get('kinds', {}), F.info['joints'], [g for g in i['stiff'] if any(n in i['ob'] for n in g)])      # a part modelled for the kit names no solid things; its words do
     of = lambda *s: [i for i in IT.values() if i['slot'] in s]; face = next(iter(of('face')), None); scalp = F.ob['scalp']; X = lambda i: {n: K.xyz(o) for n, o in i['ob'].items()}
     def set_(i, V, old):
         """New places for the points of an item; its shape keys keep their distance to them."""
@@ -290,6 +293,9 @@ def main(crown=False):
             for o in CL: m = len(o.data.vertices); e = dd[k:k + m]; k += m; np.abs(e).max() > 1e-6 and C.through(o, lambda Q: Q + e)
             note.append(f'{len(pr)} sewn points together again, up to {np.linalg.norm(dd, axis=1).max() * 1000:.1f} mm') if np.abs(dd).max() > 1e-3 else None
         note.append(f'build: cloth off her by up to {w * 1000:.0f} mm')
+    if CL:                                                               # what is solid is so again, what lost its hold gets one (fasten.py)
+        say, more = FS.wear(list(IT.values()), CL, X0, bare0, bare, F.bones, lambda b: [(q - own[b][0]) @ own[b][2].T + own[b][1] + [0, 0, lift] if not plain else q + [0, 0, lift] for q in F.bones[b]], SOFT_OUT, {**{n: F.ob[n] for n in F.info['parts']}, **{n: o for i in IT.values() for n, o in i['ob'].items()}}); note += say
+        for n, o, i in more: CL.append(o); todo.append((n, o, i['slot'], i['parts'][n], i['of']))
     if CL:
         P = np.vstack([K.xyz(F.ob[n]) for n in F.info['parts']]); N = np.zeros_like(P)      # and what is covered stays under the innermost cloth: a wide face of cloth cuts the round of a shoulder
         for q in F.skin.F: p = P[q]; N[q] += np.cross(p[2] - p[0], p[-1] - p[1])
@@ -342,6 +348,7 @@ def main(crown=False):
         if not plain: q['tip'] = q['tip'] + D.rounds(A([q['tip']]), sh, B1, F.skin.radius)[0]
         info['soft'][m] = dict(root=(q['root'] + [0, 0, lift]).tolist(), tip=(q['tip'] + [0, 0, lift]).tolist(), r=v['r'])
     info['face'] = dict(face1, chin=face1['chin'] + lift)
+    info['solid'] = [g for i in of(*SOFT_OUT) for q in i['stiff'] if len(g := [i['ob'][n].name for n in q if n in i['ob']]) > 1]
     json.dump(info, open(ws + '/out/build.json', 'w'), indent=1); names = set(info['parts']); kinds = {n: w for i in IT.values() for n, w in i.get('kinds', {}).items() if n in names and (':' not in w or w.split(':')[1] in names or w.split(':')[1] in F.bones)}
     if not os.path.exists(ws + '/clips.py') or open(ws + '/clips.py').readline().startswith('# by wear.py'): open(ws + '/clips.py', 'w').write('# by wear.py from what each item was in its own character; written anew every time as long as this line stands\nRIG = dict(classes=' + json.dumps(kinds, indent=1) + ')\n' + next(l for l in open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'clips.py')) if l.startswith('ANIM = ')))
     if not os.path.exists(ws + '/model.py'): open(ws + '/model.py', 'w').write('# a look (look.json) put together by mq/wear.py: there is no model source here\n')
