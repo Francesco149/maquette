@@ -2,8 +2,9 @@
   blender -b --disable-autoexec -P mq/wear.py -- WORKSPACE LIB      (./mq.sh wear)      reads WORKSPACE/look.json, writes out/model.blend, build.json, model.glb; then ./mq.sh rig and the clips as for any character
 
 look.json: {"frame": "chibi", "wear": ["face/kaede", "ears/human", "hair/calico_bob", "top/kosode", "bottom/hakama", "waist/obi_bow", "shoes/zori"],
-            "shape": {"legs": 1.1, "bust": 0.5}, "tint": {"hair": "#c86a7a", "bottom/hakama": "#7a2f4d"}, "skin": "#f3c9a8", "without": ["bow_*"]}
-  shape: dress.SLIDERS, 1 as the frame is (bust, belly, seat: 0). tint: a slot, an item or a part. skin: another skin; else the face's own, and the body takes it."""
+            "shape": {"legs": 1.1, "bust": 0.5}, "tint": {"hair": "#c86a7a", "bottom/hakama": "#7a2f4d"}, "skin": "#f3c9a8", "without": ["bow_*"],
+            "cage": {"hair/calico_bob": {"crown": {"wide": 1.08}, "top": {"up": -10}}}}
+  cage: a piece bent to fit her by a few named handles, cage.py. shape: dress.SLIDERS, 1 as the frame is (bust, belly, seat: 0). tint: a slot, an item or a part. skin: another skin; else the face's own, and the body takes it."""
 import bpy, sys, os, json
 import numpy as np
 from mathutils import Vector
@@ -11,6 +12,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from mq import dress as D
 from mq import fit as K
 from mq import cut as C
+from mq import cage as G
+from mq import outline as O
 A = np.array
 SOFT_OUT = ('under', 'socks', 'bottom', 'dress', 'top', 'waist', 'neck', 'arm')      # cloth that lies over cloth, by its layer
 
@@ -65,6 +68,11 @@ def main():
         p = f"{lib}/{L['frame']}/{it}"
         if not os.path.exists(p + '/item.json'): print(f'WEAR no item {it}'); sys.exit(1)
         i = json.load(open(p + '/item.json')); i['ob'] = {n: o for n, o in C.load(p + '/item.blend').items() if not K.match(n, L.get('without', []))}; IT[it] = i
+    if not any(i['slot'] in ('hat', 'hair_top') for i in IT.values()):      # hair that was made under a hat brings the crown it needs without one
+        for i in [i for i in IT.values() if i.get('crown')]:
+            p = f"{lib}/{L['frame']}/{i['crown']}"
+            if os.path.exists(p + '/item.json'): j = json.load(open(p + '/item.json')); j['ob'] = {n: o for n, o in C.load(p + '/item.blend').items() if not K.match(n, L.get('without', []))}; IT[i['crown']] = j; note.append('with ' + i['crown'])
+            else: note.append(f"no crown {i['crown']} in the library: a bare scalp shows")
     of = lambda *s: [i for i in IT.values() if i['slot'] in s]; face = next(iter(of('face')), None); scalp = F.ob['scalp']; X = lambda i: {n: K.xyz(o) for n, o in i['ob'].items()}
     def set_(i, V, old):
         """New places for the points of an item; its shape keys keep their distance to them."""
@@ -87,8 +95,37 @@ def main():
         if abs(k - 1) > .005: [C.through(o, lambda Q: mid(Q, k)) for o in i['ob'].values()]
     if not hats:                                                         # hair lies outside the skull, whichever head it was made on: this gives every head its round
         for i in of('hair', 'hair_top', 'hair_ornament'):
-            old = X(i); V, _ = join(i); low = 1 - K.smooth((F.face['chin'] + F.face['H'] - V[:, 2]) / (.6 * F.face['H'])); Y = skull.lift(V, 1.02 if i['slot'] != 'hair_top' else 1.03, .045); V = V + (Y - V) * low[:, None]; w = np.linalg.norm(V - split_(old), axis=1).max()
+            old = X(i); V, Q_ = join(i); low = 1 - K.smooth((F.face['chin'] + F.face['H'] - V[:, 2]) / (.6 * F.face['H'])); Y = skull.lift(V, 1.02 if i['slot'] != 'hair_top' else 1.03, .045, Q_); V = V + (Y - V) * low[:, None]; w = np.linalg.norm(V - split_(old), axis=1).max()
             if w > .001: set_(i, split(i, V), old); note.append(f"{i['name']} out of the skull by up to {w * 1000:.0f} mm")
+    # the cages: what an item carries as its default, then this look's, the piece before the slot before the whole head
+    cg = L.get('cage', {}); hd = ('hair', 'hair_top', 'hat', 'hair_ornament', 'ears'); wrong = [f'cage of {k}: nothing she wears' for k in cg if k != 'head' and k not in L['wear'] and k not in {i['slot'] for i in IT.values()}]
+    def cages(it, i): h = i['slot'] in hd; top = i['slot'] in ('hair_top', 'hair_ornament') or i['slot'] == 'ears' and not i['name'].startswith('human'); keys = [i.get('cage')] + ([j.get('cage') for j in of('hair')] if top else []) + [cg.get(it), cg.get(i['slot'])] + ([cg.get('hair')] + [cg.get(k) for k, j in IT.items() if j['slot'] == 'hair'] if top else []) + ([cg.get('head')] if h and not i['name'].startswith('human') else []); return [s for s in keys if s]
+    for it, i in IT.items(): wrong += [f'cage of {it}: {b}' for s in cages(it, i) for b in G.check(s, i['slot'] in hd)]
+    if wrong: print('WEAR', '; '.join(dict.fromkeys(wrong))); sys.exit(1)
+    if any(cages(it, i) for it, i in IT.items() if i['slot'] in hd):
+        hs = [o for i in of('hair', 'hair_top', 'face') for n, o in i['ob'].items() if i['slot'] != 'face' or n == f['part']]; np.savez_compressed(ws + '/out/uncaged.npz', P=(O.points(hs, .002) - [0, 0, f['chin']]) * sh['head'] + [0, 0, f['chin']], face=json.dumps(dict(f, W=f['W'] * sh['head'], H=f['H'] * sh['head'], ny=f['ny'] * sh['head'])))
+    elif os.path.exists(ws + '/out/uncaged.npz'): os.remove(ws + '/out/uncaged.npz')
+    tips = min([K.xyz(o)[:, 2].min() for i in of('hair') for o in i['ob'].values()], default=f['chin'])
+    for it, i in IT.items():
+        for s in cages(it, i):
+            old = X(i)
+            if i['slot'] in hd:
+                bend = G.Head(skull, f, tips); g = lambda Q, bend=bend, s=s: bend(Q, s)
+                if i['slot'] in ('ears', 'hair_ornament'):
+                    new = {}
+                    for sd in ('.L', '.R') if i['slot'] == 'ears' else ('',):
+                        ns = [n for n in old if n.endswith(sd)]
+                        if ns: Q = np.vstack([old[n] for n in ns]); d = (G.ride(Q, g) - Q)[0]; new.update({n: old[n] + d for n in ns})
+                    new = {n: new.get(n, old[n]) for n in old}
+                else: new = {n: g(v) for n, v in old.items()}
+            else:
+                W_ = {n: C.weights(o) for n, o in i['ob'].items()}; bend = G.Cloth(F.bones, min(v[:, 2].min() for v in old.values())); new = {n: bend(v, s, W_[n]) for n, v in old.items()}
+                if i['slot'] != 'shoes': V, w = K.clear(split_(new), [F.skin.tree()], .002, reach=.03, wide=.02); new = split(i, V)
+            for q in i['stiff']:
+                q = [n for n in q if n in new]
+                if q: r = K.rigid(np.vstack([old[n] for n in q]), np.vstack([new[n] for n in q]), .95, 1.05); new.update({n: r(old[n]) for n in q})
+            set_(i, new, old); note.append(f"{i['name']} bent by its cage, up to {np.linalg.norm(split_(new) - split_(old), axis=1).max() * 1000:.0f} mm")
+    if not hats:
         for i in of('hair', 'hair_top'): sc, _ = under_hat(sc, K.tree(*join(i)), skull, .004, inner=True)      # and the scalp stays in under it
     for h in hats: sc, _ = under_hat(sc, h, skull, .006)
     C.put(scalp, sc); hats = [K.tree(*join(h)) for h in of('hat')]
@@ -171,5 +208,7 @@ def main():
     for m in list(bpy.data.materials):
         if m.users == 0: bpy.data.materials.remove(m)
     bpy.ops.wm.save_as_mainfile(filepath=ws + '/out/model.blend'); bpy.ops.object.select_all(action='SELECT'); bpy.ops.export_scene.gltf(filepath=ws + '/out/model.glb', export_format='GLB', export_yup=True, export_extras=True, export_morph=True, export_morph_normal=False)
+    m = O.measure(O.points([o for _, o, slot, *_ in todo if slot in ('hair', 'hair_top') or o is (face and face['ob'][f['part']])], .003), info['face'], L['frame']) if hair_ and not hats else None
+    if m: print('HEAD ' + ' '.join(f'{k} {v:.2f}' for k, v in m.items() if k != 'says') + ': ' + m['says'])
     print(f"WORN {len(IT)} items, {len(todo)} parts, {info['tris']} triangles, {len(bpy.data.materials)} materials" + ('; ' + '; '.join(note) if note else '') + (f'; stands {lift * 1000:.0f} mm higher' if lift else ''))
 if __name__ == '__main__': main()

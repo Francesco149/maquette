@@ -3,7 +3,7 @@
   blender -b --disable-autoexec -P mq/cut.py -- take WORKSPACE KIND SLOT/NAME LIB      a part made on the frame itself (PART.md), built with ./mq.sh build: nothing to fit, it only gets weights
   blender -b --disable-autoexec -P mq/cut.py -- items RUN CUTS.py LIB [SLOT/NAME ...]      her items, or only these
 
-CUTS.py: KIND = 'chibi'; ITEMS = {'top/kosode': ['kosode', 'sleeve.*'], ...} (slot/name: patterns of part names); STIFF = [[patterns], ...] one line a piece that keeps its shape; LAYER = {'top/kosode': 1} where the slot's own order is wrong.
+CUTS.py: KIND = 'chibi'; ITEMS = {'top/kosode': ['kosode', 'sleeve.*'], ...} (slot/name: patterns of part names); STIFF = [[patterns], ...] one line a piece that keeps its shape; LAYER = {'top/kosode': 1} where the slot's own order is wrong; CAGE = {'hair/x': {'top': {'up': -8}}}, how a piece is bent for this frame (cage.py); CROWN = {'hair/x': 'hair_top/x'}, the piece that closes hair made under a hat.
 LIB/KIND/SLOT/NAME/item.blend: the parts at the frame's own shape, weights by bone, shape keys, their piece of the texture; item.json: slot, which points of the frame it hides (`covers`, the frame's own numbering), stiff pieces, measures, faults seen while cutting."""
 import bpy, sys, os, json, math
 import numpy as np
@@ -138,6 +138,8 @@ def items(run, cuts, lib, only):
             if g and not self_: r = K.rigid(np.vstack([X[n] for n in g]), np.vstack([move[n](X[n]) for n in g]), by=np.vstack([bones[n](X[n]) for n in g]) if all(n in bones for n in g) else None); [move.__setitem__(n, r) for n in g]
         for n, o in zip(names, obs): through(o, move[n]); weigh(o, S.W[n])
         Y = [K.xyz(o) for o in obs]
+        if cuts.get('CAGE', {}).get(it): info['cage'] = cuts['CAGE'][it]      # how it is bent on every head of this frame (cage.py), a look's own cage on top
+        if cuts.get('CROWN', {}).get(it): info['crown'] = cuts['CROWN'][it]      # it was made under a hat: the hair_top that closes it
         if slot == 'hair': U = np.linalg.norm(F.skull.unit(np.vstack(Y)), axis=1); info['skull'] = [round(float(x), 3) for x in np.percentile(U, [2, 50, 98])]      # where it lies against the frame's skull (1: on it); wear.py lays it on the skull of the face it is worn with
         if slot in ('hair', 'hat', 'hair_ornament'): info['W'] = S.face['W'] * (1. if self_ else F.face['H'] / S.face['H'])      # how wide a face it was made round
         if slot == 'shoes': info['open'] = it in cuts.get('OPEN', []); info['lift'] = round(max(0., -min(y[:, 2].min() for y in Y)), 4)

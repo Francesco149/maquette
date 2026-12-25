@@ -192,12 +192,18 @@ class Skull:
         d = X - s.c; u = d / np.stack([np.full(len(X), s.r[0]), np.where(d[:, 1] < 0, s.r[1], s.r[2]), np.where(d[:, 2] > 0, s.r[3], s.r[4])], 1); return u * (s.round(u) / np.maximum(np.linalg.norm(u, axis=1), 1e-9))[:, None]
     def back(s, U):
         u = U * (np.linalg.norm(U, axis=1) / np.maximum(s.round(U), 1e-9))[:, None]; return s.c + u * np.stack([np.full(len(U), s.r[0]), np.where(U[:, 1] < 0, s.r[1], s.r[2]), np.where(U[:, 2] > 0, s.r[3], s.r[4])], 1)
-    def lift(s, X, least=1.02, wide=.03):
-        """Hair out of the skull, neighbours along with it."""
+    def lift(s, X, least=1.02, wide=.03, F=None):
+        """Hair out of the skull, neighbours along with it. F, its faces: only where its outermost layer lies too deep, and all layers there by the same way; a root under a lock that is out already stays where it is."""
+        if F is not None:
+            U = s.unit(X); n = np.linalg.norm(U, axis=1); T = tree(U, F); out = n.copy()
+            for i, u in enumerate(U):
+                if n[i] < .3: out[i] = 9.; continue
+                d = Vector(u / n[i]); h = T.ray_cast(d * 3., -d, 3.); out[i] = max(n[i], 3. - h[3]) if h[0] is not None else n[i]
+            need = np.clip(least - out, 0, None); d, i = cKDTree(X).query(X, k=min(48, len(X))); f = smooth(1 - d / (3 * wide)); m = (need[i] * f).max(1); m = (m[i] * f).sum(1) / f.sum(1); k = np.where(out > least + .25, 0, np.maximum(need, m)); return s.back(U * ((n + k) / np.maximum(n, 1e-6))[:, None])
         for _ in range(3):
-            U = s.unit(X); n = np.linalg.norm(U, axis=1); need = np.clip(least - n, 0, None)
+            U = s.unit(X); n = np.linalg.norm(U, axis=1); need = np.where(n > .72, np.clip(least - n, 0, None), 0)      # what lies deep inside is a root or a lining nobody sees
             if need.max(initial=0) < 1e-4: break
-            d, i = cKDTree(X).query(X, k=min(32, len(X))); f = smooth(1 - d / (3 * wide)); k = np.maximum(need, (need[i] * f).max(1)); X = s.back(U * ((n + k) / np.maximum(n, 1e-6))[:, None])
+            d, i = cKDTree(X).query(X, k=min(32, len(X))); f = smooth(1 - d / (3 * wide)); k = np.where(n > .72, np.maximum(need, (need[i] * f).max(1)), 0); X = s.back(U * ((n + k) / np.maximum(n, 1e-6))[:, None])
         return X
 
 def headfit(src, dst):
