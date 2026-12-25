@@ -57,6 +57,8 @@ It writes `out/model.blend` and `out/model.glb` there and says in one line what 
 | `size` | a hat larger or smaller: a helmet cut for thinner hair presses other hair flat and squeezes the head | head of `mq/wear.py` |
 | `tint`, `skin`, `without` | colours by slot, item or part; parts left out | head of `mq/wear.py` |
 
+A face that is boxy or hollow at three quarters is mended once, when it is cut out of its model: a `JAW` in the cuts file (head of `mq/jaw.py`).
+
 Look at her in poses before you trust her (`out/look_rig.jpg` after the rig). Most new combinations need nothing; when one does, it is usually a `cage` line.
 
 ## 3. Model a part that is missing
