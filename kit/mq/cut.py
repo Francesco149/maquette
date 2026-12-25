@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from mq import dress as D
 from mq import fit as K
 A = np.array
-HEAD = ('face', 'ears', 'ears_worn', 'hair', 'hat', 'hair_ornament')
+HEAD = ('face', 'ears', 'ears_worn', 'face_worn', 'hair', 'hat', 'hair_ornament')
 WHOLE = {'eyecell', 'mouthcell'}                                          # the swap face moves its UVs from cell to cell: that picture stays whole
 
 def put(o, X):
@@ -126,7 +126,7 @@ def items(run, cuts, lib, only):
         if only and it not in only or slot == 'held': continue
         X = {n: K.xyz(S.ob[n]) for n in names}; info = dict(slot=slot, name=name, kind=cuts['KIND'], of=os.path.basename(run), layer=cuts.get('LAYER', {}).get(it, layer.get(slot, 0)), faults=[]); obs = [S.ob[n] for n in names]; move = {}
         if self_: move = {n: (lambda Q: Q) for n in names}
-        elif slot in ('face', 'ears', 'ears_worn'): move = {n: hf for n in names}
+        elif slot in ('face', 'ears', 'ears_worn', 'face_worn'): move = {n: hf for n in names}
         elif slot in ('hair', 'hat', 'hair_ornament'): move = {n: hr for n in names}
         elif slot == 'shoes':                                             # by the ankle, one size; a thick sole lifts her
             for n in names:
