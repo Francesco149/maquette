@@ -184,7 +184,7 @@ HANG_ = dict(L=(39, 7, 38, 32, -32, 9, -1, 24, 4, 0, 0), R=(40, 3, 40, 28, -34, 
 def rest(s, a):
     """An arm at the fold or close to it, as keyed; beside a skirt too wide to fold hands before, it hangs."""
     if BODY.get('fold', 0) is not None: return a
-    h = HANG_[s]; return (min(h[0], BODY['hang'] + 2.), h[1] - 5, h[2], 20) + h[4:] if BODY.get('yield') else h      # clothes that give way (yield_.py) let it hang as near as her body does
+    h = HANG_[s]; return (min(h[0], BODY.get('hangs', {}).get(s, BODY['hang']) + 2.), h[1] - 5, h[2], 20) + h[4:] if BODY.get('yield') else h      # clothes that give way (yield_.py) let it hang as near as her body does
 
 STAND = dict(x=12, hip=(0, 2.6, -2), back=(1.5, -5, 4), look=(1, 5.4, 2))      # nobody stands like a figurine: the weight on one leg, the shoulders the other way, the head a little to the side
 def settle(c, f, look=STAND['look'], happy=.17):
@@ -439,9 +439,13 @@ def travel(c, a, b, s, swing=.22):
     """A hand on its way between the frames a and b, where it was laid: carried round her in a low arc, never through her, the arm solved at every step. swing: how far the way bows out, of its length."""
     C = _k(); D = c.laid; V = C.Vector; A, B = (D[s, float(q)] for q in (a, b)); d = (V(B[1]) - V(A[1])).length; n = 2 if b - a < 9 else 3
     if d < .02 and V(A[2]).angle(V(B[2])) < .35: return
+    ch = [f'arm{s}.out', f'arm{s}.fwd', f'arm{s}.twist', f'elbow{s}', f'forearm{s}.twist', f'hand{s}.bend', f'hand{s}.side']; ends = [{q: C.chan(c, q, f) for q in ch} for f in (a, b)]; seen = [ends[0][ch[2]]]; at = []
     for i in range(1, n + 1):
         t = i / (n + 1); e = t * t * (3 - 2 * t); mix = lambda j: tuple(p + (q - p) * e for p, q in zip(A[j], B[j])); f = a + (b - a) * t; h = _Her(c, f, s, 'hips'); T = V(mix(1)); o = V((.9 if swing > .1 else .2, -.9 if swing < .1 else -.35 if min(A[1][1], B[1][1]) < .03 else .1, 0)); T += o * (swing * d * math.sin(math.pi * t))
         lay(c, f, s, h.O + h.v(T), mix(2), mix(3), mix(4), ref=c.ik.get(s, 'chest'), push=(.9, -.4 if T.y < .0 else .3, 0), gap=.006, out=True, curl=A[5] + (B[5] - A[5]) * e + 6, her=h)
+        at.append((f, e)); seen.append(C.chan(c, ch[2], f))
+    if max(abs(q - p) for p, q in zip(seen, seen[1:] + [ends[1][ch[2]]])) > 80:      # each step of the way is solved for itself: two that hold the hand alike with the elbow turned over make the whole arm spin between two frames. Then it goes straight from the one end to the other, the hand on its arc all the same
+        for f, e in at: c.key(f, {q: ends[0][q] + (ends[1][q] - ends[0][q]) * e for q in ch})
 
 def _clear(C, c, f, s, x):
     """The keyed arm under a laid hand, held clear of her: clip.py would push it out by itself, and turn the hand with it. Only the side its elbow lies on counts (hand_to), so it may point elsewhere, and straighter, as near as there is room."""

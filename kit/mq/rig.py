@@ -260,6 +260,7 @@ class Rig:
         for n, c in s.cls.items():
             if c != 'sleeve': continue
             V = s.V(n); sx = '.L' if V[:, 0].mean() > 0 else '.R'; sd = side(sx); a0, el, wr = s.bones[sd + 'UpperArm'][0], s.bones[sd + 'LowerArm'][0], s.bones[sd + 'LowerArm'][1]; wide = (bool(s.ob[n].get('shell', 0)) or SL.wide(V, a0, el, wr, s.R['elbow' + sx])) and not mantle.short(s, V, sx); s.sleeve[n] = dict(side=sx, chain=None, sheet=wide)
+            if wide and yield_.rolled(s, n, a0, el, wr): wide = s.sleeve[n]['sheet'] = False; s.cls[n] = 'sleeve'
             if not wide: continue
             X, F, hole, tube = s.sew(n, a0); hole = s.armhole(X, F, hole); at, D = SL.bones(X, F, hole, int(s.conf.get('cloth', {}).get('bones', SL.K_BONES))); nm = f'sleeve_{sd}' + ('' if not any(v['side'] == sd for v in s.sheets.values()) else 'b'); y, z = SL.frame(X, F, at); names = [f'{nm}{k + 1:02d}' for k in range(len(at))]
             for k, i in enumerate(at): p = Vector(X[i]); near = lambda q, r: (p - q - (r - q) * max(0., min(1., (p - q).dot(r - q) / (r - q).length_squared))).length; s.add(names[k], p, p + Vector(y[k]) * .025, sd + ('UpperArm' if near(a0, el) < near(el, wr) else 'LowerArm'), Vector(z[k]))
@@ -865,7 +866,8 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
     def slim(s, keep=.62, fade=.035):
         """Arms slim down inside wide sleeves, what a suit hides steps back, as the shape key `fit` (on in the rig; a bare outfit turns it off). Not the legs under a skirt: at two thirds, whole again near the hem, they had
         a knee like a wrist and a calf by the ankle, and every slit, step and swing shows them; full legs came through no skirt in the clips tried, and where a robe is cut too close `skin` and `covered` say so."""
-        if not getattr(s, 'sleeve', None) and 'suit' not in s.kind.values() and not s.soft: return
+        s.suited = getattr(s, 'suited', np.zeros(len(s.V('body')), bool)) | yield_.inside(s)
+        if not getattr(s, 'sleeve', None) and 'suit' not in s.kind.values() and not s.soft and not s.suited.any(): return
         o = s.ob['body']; X = s.V('body'); Y = X.copy(); bl = [b for b in s.bones if not any(b.startswith(c) for c in s.chains) and not b.endswith(('Helper', 'Twist', 'Soft'))]; names = bl; dom = s.seg_dist(X, bl)[0].argmin(1)
         for n, sl in getattr(s, 'sleeve', {}).items():                     # the arm inside its sleeve, full again toward the cuff
             sd = side(sl['side']); V = s.V(n); a0, a1 = np.array(s.bones[sd + 'UpperArm'][0]), np.array(s.bones[sd + 'LowerArm'][1]); La = np.linalg.norm(np.array(s.bones[sd + 'UpperArm'][1]) - a0); ax = (a1 - a0) / np.linalg.norm(a1 - a0)
@@ -877,7 +879,7 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
         in_ = getattr(s, 'suited', np.zeros(len(X), bool))
         if in_.any():                                                      # inside a suit nobody sees her: she steps back toward her bones, or a low armpit drags her out through the waist; whole again where the suit ends
             from scipy.spatial import cKDTree
-            A = cKDTree(X[~in_]).query(X)[0] if (~in_).any() else np.full(len(X), 1.); g = np.clip((A - .012) / fade, 0, 1) * in_; P_, Q_ = s.segs(bl); p, q = P_[dom], Q_[dom]; t = np.clip(((X - p) * (q - p)).sum(1) / ((q - p) ** 2).sum(1), 0, 1); C = p + t[:, None] * (q - p); Z = C + (X - C) * (1 - .32 * g)[:, None]; near = np.linalg.norm(Z - C, axis=1) < np.linalg.norm(Y - C, axis=1); Y[near] = Z[near]
+            A = cKDTree(X[~in_]).query(X)[0] if (~in_).any() else np.full(len(X), 1.); g = np.clip((A - .012) / fade, 0, 1) * in_; P_, Q_ = s.segs(bl); p, q = P_[dom], Q_[dom]; t = np.clip(((X - p) * (q - p)).sum(1) / ((q - p) ** 2).sum(1), 0, 1); C = p + t[:, None] * (q - p); Z = C + (X - C) * (1 - (.45 if s.give else .32) * g)[:, None]; near = np.linalg.norm(Z - C, axis=1) < np.linalg.norm(Y - C, axis=1); Y[near] = Z[near]
         tight = [n for n, c in s.cls.items() if c == 'sleeve' and n not in getattr(s, 'sheets', {})]; T = [BVHTree.FromPolygons([tuple(v) for v in s.V(n)], [tuple(p.vertices) for p in s.ob[n].data.polygons]) for n in s.tops()] if tight or s.soft else []; bust = np.max([np.zeros(len(X))] + [soft.reach(X, d) for m, d in s.info.get('soft', {}).items() if soft.name(m) in s.soft and m.startswith('bust')], 0) > .1
         if T:                                                              # round the seam of a tight sleeve two garments pull at one skin: under both, away from their edges, it steps back a little; and so does a breast that moves in its cloth
             T += [BVHTree.FromPolygons([tuple(v) for v in s.V(n)], [tuple(p.vertices) for p in s.ob[n].data.polygons]) for n in tight]; N = np.array([v.normal for v in o.data.vertices]); near = np.min([np.linalg.norm(X - np.array(s.J['shoulder' + sx]), axis=1) for sx in ('.L', '.R')], 0) < .8 * s.J['shoulder.L'].x * bool(tight); in_ = np.zeros(len(X))
@@ -962,7 +964,9 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
         s.overrides(); s.seam()
         for n, (names, W) in s.weights.items():
             if len(names) != W.shape[1]: raise RuntimeError(f'{n}: {len(names)} bone names for {W.shape[1]} weight columns')
-            o = s.ob[n]; W = np.where(W > 0, W, 0); U = np.maximum(W - np.sort(W, 1)[:, -5:-4], 0) if W.shape[1] > 4 and s.kind.get(n) != 'skirt' else W; W = np.where(U.sum(1, keepdims=True) > 1e-3, U, W)      # four bones a point: the fifth's share is taken from all, so that from one point to the next no bone drops out at a stroke (a thin hem tore at that)
+            o = s.ob[n]; W = np.where(np.nan_to_num(W) > 0, W, 0); no = W.max(1, initial=0) < .01
+            if no.any() and not no.all(): W[no] = W[np.flatnonzero(~no)[sort.KD(s.V(n)[~no]).query(s.V(n)[no])[1]]]; print(f'NOTE {n}: {no.sum()} points had no bone, they go with their neighbours')      # left to the first bone of the list, one point of an arm's skin stayed at the hips and stood out through the suit
+            U = np.maximum(W - np.sort(W, 1)[:, -5:-4], 0) if W.shape[1] > 4 and s.kind.get(n) != 'skirt' else W; W = np.where(U.sum(1, keepdims=True) > 1e-3, U, W)      # four bones a point: the fifth's share is taken from all, so that from one point to the next no bone drops out at a stroke (a thin hem tore at that)
             top = np.argsort(-W, axis=1)[:, :4]; Wk = np.take_along_axis(W, top, 1)
             Wk[Wk < .01] = 0; sm = Wk.sum(1)
             if (sm < 1e-6).any(): s.faults.append(f'{n}: {(sm < 1e-6).sum()} vertices without a bone'); Wk[sm < 1e-6, 0] = 1; sm = Wk.sum(1)
