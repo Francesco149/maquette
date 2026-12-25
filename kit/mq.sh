@@ -36,7 +36,7 @@ case "${1:-help}" in
   done) uv run -q --script mq/review.py done "$W" ;;
   head) shift; [ -f out/check/mesh.npz ] || { echo './mq.sh check first: the head is taken from there'; exit 1; }; [ $# -gt 0 ] || set -- $(ls -t out/film/*.mp4 out/drawn/*.mp4 2>/dev/null | grep -v _before | head -3); uv run -q --script mq/headfit.py "$W" "$@" ;;      # her head against every turned picture of it
   rig) "$B" -b --disable-autoexec out/model.blend -P mq/rig.py -- "$W" 2>&1 | grep -E '^(RIGGED|FAULTS|HELD|NOTE)|Error|Traceback|File "' | tee out/rig.log
-       grep -q '^RIGGED' out/rig.log || exit 1
+       grep -q '^RIGGED' out/rig.log || exit 1; [ "${2:-}" = --only ] && exit 0      # --only: the skeleton and no pictures, for clips that are baked next
        "$B" -b --disable-autoexec out/rig.blend -P mq/weights.py -- "$W" "${2:-}" 2>&1 | grep -E '^WEIGHTS|Error|Traceback'; "$0" poses ;;
   poses) shift; mkdir -p out/rig; rm -f out/rig/{pose,pit}_*.png out/rig/share*.json; N=1; [[ "$*" =~ ^(--stats)?$ ]] && [ "${MQ_JOBS:-3}" -gt 1 ] && N=2      # wide sleeves fall anew in every pose: two halves side by side
          for i in $(seq 0 $((N - 1))); do "$B" -b --disable-autoexec out/rig.blend -P mq/poses.py -- "$W" "$@" --share "$i/$N" 2>&1 | grep -E '^(JOINT|BARE)|Error|Traceback|File "' & done; wait; python3 mq/rig_check.py "$W"; [[ " $* " = *' --stats '* ]] && exit
