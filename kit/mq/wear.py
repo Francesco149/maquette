@@ -99,13 +99,16 @@ def close_under(o, sc, faces, neck, chin, H):
         for j, (r, z) in enumerate(R): az = 2 * math.pi * j / n; q = rn * .6 + (r - rn * .6) * t; V.append(c + [math.sin(az) * q, -math.cos(az) * q, lo + (z - lo) * t ** 2])
     for i in range(len(T) - 1):
         for j in range(n): k = (j + 1) % n; F_.append((i * n + j, i * n + k, (i + 1) * n + k, (i + 1) * n + j)); sk.append(skin[j] and skin[k])
-    a_ = [abs((360 * j / n + 180) % 360 - 180) for j in range(n)]; up = R.copy()      # below the ears the face's back edge and the scalp's front edge do not meet either: there the bowl's rim goes on up behind both
+    a_ = [abs((360 * j / n + 180) % 360 - 180) for j in range(n)]; up = R.copy()      # below the ears the face's back edge and the scalp's front edge do not meet either: there the bowl's rim goes on up behind both, skin wherever it stands behind the face: that edge is cut in steps, and hair behind it showed every one
+    was = skin
     for i in range(1, 5):
+        now = []
         for j in range(n):
-            az = 2 * math.pi * j / n; z = up[j][1] + .14 * H; hit = [h[3] for t in (faces, own) if (h := t.ray_cast(Vector(c + [0, 0, z]), Vector([math.sin(az), -math.cos(az), 0.]), .6))[0] is not None and h[3] > rn]; up[j] = (min(hit) - .03 * H if hit else up[j][0], z); V.append(c + [math.sin(az) * up[j][0], -math.cos(az) * up[j][0], z])
+            az = 2 * math.pi * j / n; z = up[j][1] + .14 * H; hit = [(h[3], q) for q, t in enumerate((faces, own)) if (h := t.ray_cast(Vector(c + [0, 0, z]), Vector([math.sin(az), -math.cos(az), 0.]), .6))[0] is not None and h[3] > rn]; now.append(bool(hit) and min(hit)[1] == 0); up[j] = (min(hit)[0] - .03 * H if hit else up[j][0], z); V.append(c + [math.sin(az) * up[j][0], -math.cos(az) * up[j][0], z])
         for j in range(n):
             k = (j + 1) % n; b_ = (len(T) - 2 + i) * n
-            if 55 <= a_[j] <= 125 and 55 <= a_[k] <= 125: F_.append((b_ + j, b_ + k, b_ + n + k, b_ + n + j)); sk.append(max(a_[j], a_[k]) < 100)
+            if 55 <= a_[j] <= 125 and 55 <= a_[k] <= 125: F_.append((b_ + j, b_ + k, b_ + n + k, b_ + n + j)); sk.append(was[j] or was[k] or now[j] or now[k])
+        was = now
     V = A(V); q = V[list(F_[0])]
     if np.cross(q[1] - q[0], q[2] - q[0])[2] > 0: F_ = [f[::-1] for f in F_]
     b = len(sc); smooth = [p.use_smooth for p in me.polygons]; m = me.materials[0]; me.clear_geometry(); me.from_pydata(np.vstack([sc, V]).tolist(), [], old + [tuple(x + b for x in f) for f in F_]); me.polygons.foreach_set('use_smooth', [True] * len(me.polygons)); me.uv_layers or me.uv_layers.new(name='UVMap'); uv = me.uv_layers[0].data
