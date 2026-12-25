@@ -1,0 +1,186 @@
+"""Bulky clothes give way to a hanging arm. A boxy coat, a wide wrap, a padded suit stand off her at the flanks; kept out of them as they were modelled, her arms stood off like a doll's. In life the arm presses the side flat and the
+cloth comes out a little before and behind it. So:
+  rig.py    bones() sets a small net of bones over each flank (rows from armpit to fingertips, three round it), only where some garment stands off her skin; weigh() gives them the cloth there, each layer as much as it has room under it: pressed
+            home, the outer lies on the inner and the inner on her, in the order they were. Skin gets none of it. out/yield.npz keeps the cloud they are fitted to.
+  clip.py   hulls() tells the arm solve how far the cloth goes in: down to her and its own thickness, never into her; Give, once the whole clip is posed and before any sleeve falls: where arm, sleeve and hand press, how deep, as slow curves over
+            the whole clip (no frame decides by itself); the neighbours in front and behind bulge; then each bone is fitted to the cloth it carries. Where nothing presses, that is the cloth as it was.
+A garment that lies close (KEEP) has nothing to give, and gets no bones."""
+import math, os
+import numpy as np
+from mq.soft import ss, SUF
+KEEP = .010; DEEPEST = .07; HOME = .90; ANG = (-58., 0., 58.); ROW = .072; BULGE = .28; SKINNED = .0025; FLESH = .5; LAYER = .006      # cloth this near her does not count as bulky, nor what is this far off; how much of its room cloth gives at most; where round a flank the bones sit (degrees, front below 0); a row's height; what comes out before and behind of what goes in beside; cloth between arm and cloth; under an upper arm flesh gives too, unseen in her clothes (in the arm's own radius); what stays between two layers pressed home
+def off(P, a, q): t = np.clip((P - a) @ (q - a) / ((q - a) @ (q - a)), 0, 1); return np.linalg.norm(P - a - t[:, None] * (q - a), axis=1), t
+def parents(info): return {k: d['parent'] for k, d in (info.get('soft') or {}).items()} | (info.get('yield') or {})
+
+# ------------------------------------------------------------ rig time
+def _where(rig, X):
+    """Round her and up: (degrees from straight beside her, front below 0; which side; the way in, level)."""
+    J = np.array([rig.bones[b][0] for b in ('hips', 'spine', 'chest', 'upperChest', 'neck')]); cy = np.interp(X[:, 2], J[:, 2], J[:, 1]); d = np.stack([X[:, 0], X[:, 1] - cy], 1); r = np.linalg.norm(d, axis=1)
+    return np.degrees(np.arctan2(d[:, 1], np.abs(d[:, 0]))), np.where(X[:, 0] >= 0, 1, -1), np.stack([-d[:, 0], -d[:, 1], 0 * r], 1) / np.maximum(r, 1e-6)[:, None], r
+
+def _garments(rig): sh = getattr(rig, 'sheets', {}); return [n for n, c in rig.cls.items() if c in ('cloth', 'skirt', 'band', 'sleeve') and n not in sh and n in rig.ob and max(rig.ob[n].dimensions) > .1 and (lambda x: x.min() < -.015 and x.max() > .015)(rig.V(n)[:, 0])]      # what goes round her; a bag at her side is carried, not worn
+
+def arms(V, F, B, t0=.22):
+    """Which faces of her skin are an arm's: round its axis, and looking away from it (her flank looks at it)."""
+    P = [V[list(f)] for f in F]; M = np.array([p.mean(0) for p in P]); N = np.array([np.cross(p[1] - p[0], p[2] - p[0]) for p in P]); out = np.zeros(len(M), bool)
+    for b, (a, q) in B.items():
+        d, t = off(M, a, q); me = (d < .09) & (t > (t0 if 'Upper' in b else 0.)) & (M[:, 0] * a[0] > 0) & (np.einsum('ij,ij->i', M - a - t[:, None] * (q - a), N) > 0); mid = me & (t > .45) & (t < .95); out |= me & (d < 1.35 * (np.median(d[mid]) if mid.any() else .05))
+    return out
+
+def _room(rig, X):
+    """How far each point stands off her trunk or legs; 0 where the nearest skin is an arm's."""
+    from mathutils.bvhtree import BVHTree
+    V = rig.V('body'); T = rig.tri('body'); arm = arms(V, T, {sd + b: tuple(np.array(p) for p in rig.bones[sd + b][:2]) for sd in ('left', 'right') for b in ('UpperArm', 'LowerArm')})
+    B = BVHTree.FromPolygons(V.tolist(), T.tolist()); g = np.zeros(len(X))
+    for i, x in enumerate(X):
+        p, n, k, d = B.find_nearest(x.tolist())
+        if p is not None and d < DEEPEST and not arm[k] and (x - np.array(p)) @ np.array(n) > 0: g[i] = d
+    return g
+
+def _cloud(rig):
+    if not hasattr(rig, '_yield'):
+        N = _garments(rig); X = np.concatenate([rig.V(n) for n in N]) if N else np.zeros((0, 3)); rig._yield = None
+        if len(X) and 'body' in rig.ob and 'leftUpperArm' in rig.bones:
+            S, E = (np.array(p) for p in rig.bones['leftUpperArm'][:2]); W = np.array(rig.bones['leftLowerArm'][1]); L = np.linalg.norm(E - S) + np.linalg.norm(W - E); H = np.array(rig.bones['leftHand'][1]); top, low = S[2] - .035, S[2] - L - 1.6 * np.linalg.norm(H - W)
+            from scipy.spatial import cKDTree
+            a, sd, m, r = _where(rig, X); g = _room(rig, X); rho = np.median(r[(np.abs(a) < 60) & (X[:, 2] < top) & (X[:, 2] > low)]) if len(X) else .1; U = np.stack([np.radians(a) * rho, X[:, 2], sd * 9.], 1); kd = cKDTree(U); G = np.array([g[k].max() for k in kd.query_ball_point(U, .022)])
+            P = ss((top - X[:, 2]) / .045) * ss((X[:, 2] - low) / .03) * ss((np.where(a < 0, 90, 104) - np.abs(a)) / 36); s = P * np.clip(g / np.maximum(G, 1e-6), 0, 1) * ss((G - KEEP * .7) / KEEP); pn = np.concatenate([np.full(len(rig.V(n)), j) for j, n in enumerate(N)]); below = np.array([any(pn[j] != pn[i] and .003 < g[j] < g[i] - .003 for j in k) for i, k in enumerate(kd.query_ball_point(U, .014))]); s = s * np.where(below, np.clip(1 - LAYER / np.maximum(g, 1e-6), .3, 1), 1); q = s > .35
+            if q.sum() > 12 and max(G[q].max(), 0) > KEEP * 1.5: rig._yield = dict(N=N, at=np.cumsum([0] + [len(rig.V(n)) for n in N]), X=X, a=a, sd=sd, m=m, r=r, g=g, G=G, s=s, U=U, rho=rho, lo=X[q, 2].min(), hi=X[q, 2].max())
+    return rig._yield
+
+def bones(rig):
+    """rig.py, beside soft.bones: the net over each flank."""
+    rig.give = {}; Y = _cloud(rig)
+    if Y is None or rig.conf.get('yield') == 0: return
+    n = int(np.clip(round((Y['hi'] - Y['lo']) / ROW), 2, 5)); Z = Y['lo'] + (np.arange(n) + .5) * (Y['hi'] - Y['lo']) / n; T = [b for b in ('hips', 'spine', 'chest', 'upperChest') if b in rig.bones]; J = np.array([rig.bones[b][0] for b in T + ['neck']]); q = Y['s'] > .3
+    for sd, sg in (('left', 1), ('right', -1)):
+        for i, z in enumerate(Z):
+            for k, a in enumerate(ANG):
+                u = np.array([sg * math.cos(math.radians(a)), math.sin(math.radians(a)), 0]); near = q & (Y['sd'] == sg) & (np.abs(Y['a'] - a) < 32) & (np.abs(Y['X'][:, 2] - z) < ROW * .8)
+                if near.sum() < 4: continue
+                o = np.array([0, np.interp(z, J[:, 2], J[:, 1]), z]); h = o + u * np.percentile(Y['r'][near], 85); par = next((b for b in reversed(T) if rig.bones[b][0].z <= z), 'hips'); nm = f'{sd}Flank{i}{"abc"[k]}{SUF}'
+                rig.add(nm, h, h - u * .02, par, (0, 0, 1)); rig.give[nm] = dict(parent=par, u=(math.radians(a) * Y['rho'], z, sg * 9.), row=i, col=k)
+
+def nest(rig, clear=.0065):
+    """A bulky layer right under another, a hair apart, comes out through it wherever the upper one is coarse or bends otherwise: it has room under it, so it is drawn that much closer to her."""
+    from mathutils.bvhtree import BVHTree
+    from scipy.spatial import cKDTree
+    Y = _cloud(rig); N = [n for n in Y['N'] if n in rig.weights]; big = [n for n in N if len(rig.V(n)) > 60 and min(sorted(rig.ob[n].dimensions)[1:]) > .1]; T = {n: BVHTree.FromPolygons(rig.V(n).tolist(), rig.tri(n).tolist()) for n in big}; said = []
+    for n in big:
+        j = Y['N'].index(n); g = Y['g'][Y['at'][j]:Y['at'][j + 1]]; X = rig.V(n); Q = np.array([v.normal for v in rig.ob[n].data.vertices]); m = Y['m'][Y['at'][j]:Y['at'][j + 1]]; Q = np.where((Q * m).sum(1, keepdims=True) > 0, -Q, Q); d = np.zeros(len(X)); under = np.full(len(X), 1.)      # a lining looks in: its cloth lies the other way
+        for o in big:
+            if o == n: continue
+            for i in np.flatnonzero(g > .008):
+                h = T[o].ray_cast((X[i] - Q[i] * .003).tolist(), Q[i].tolist(), clear + .003)
+                if h[0] is not None: d[i] = max(d[i], min(clear + .003 - h[3], g[i] - .005))
+            for i in np.flatnonzero(g > .004):                              # and never under what it lies on itself
+                h = T[o].ray_cast((X[i] - Q[i] * .0005).tolist(), (-Q[i]).tolist(), .02); under[i] = min(under[i], h[3] - .003) if h[0] is not None else under[i]
+        if d.max() < .001 or sum(d > 0) > .6 * len(d): continue
+        k = cKDTree(X); D, I = k.query(X, min(9, len(X))); w = 1 / (D + .004)
+        for _ in range(3): d = np.maximum(d, (d[I] * w).sum(1) / w.sum(1))
+        d = np.minimum(d, np.maximum(np.minimum(g - .004, under), 0)); Z = X - Q * d[:, None]; [setattr(v, 'co', z.tolist()) for v, z in zip(rig.ob[n].data.vertices, Z)]; said.append(f'{n} {d.max() * 1000:.0f} mm')
+    if said: print('RIGGED yield: drawn in under what covers it:', ', '.join(said))
+
+def weigh(rig):
+    """rig.py, once all cloth has its weights and before what sits on it takes them over: the net's share."""
+    if not rig.give: return
+    nest(rig)
+    from scipy.spatial import cKDTree
+    Y = _cloud(rig); B = list(rig.give); kd = cKDTree(np.array([rig.give[b]['u'] for b in B])); K = min(4, len(B)); D, I = kd.query(Y['U'], K); w = np.maximum(1 - D / np.maximum(D[:, -1:], 1e-9), 0) ** 1.5; w[Y['s'] <= 0] = 0; w /= np.maximum(w.sum(1, keepdims=True), 1e-9); out = {k: [] for k in ('X', 's', 'g', 'm', 'sd', 'part')}; names = sorted({c for n in Y['N'] if n in rig.weights for c in rig.weights[n][0]}); W0, WY = [], []
+    for j, n in enumerate(Y['N']):
+        if n not in rig.weights: continue                                # it sits on another part and takes that one's
+        c = slice(Y['at'][j], Y['at'][j + 1]); nm, W = rig.weights[n]; W = np.asarray(W, float); W = W / np.maximum(W.sum(1, keepdims=True), 1e-9); trunk = np.array([not any(x in b for x in ('Arm', 'Hand', 'Shoulder', 'Elbow')) for b in nm]); s = Y['s'][c] * (W[:, trunk].sum(1) if trunk.any() else 0); s = np.where(s < .02, 0, s); F = np.zeros((len(W), len(B))); np.put_along_axis(F, I[c], w[c] * s[:, None], 1)
+        E = np.zeros((len(W), len(names))); [E.__setitem__((slice(None), names.index(b)), E[:, names.index(b)] + W[:, i]) for i, b in enumerate(nm)]
+        if s.max(initial=0) <= 0: continue
+        rig.weights[n] = (list(nm) + B, np.hstack([W * (1 - s[:, None]), F])); W0.append(E); WY.append(F); [out[k].append(v) for k, v in dict(X=Y['X'][c], s=s, g=Y['g'][c], m=Y['m'][c], sd=Y['sd'][c], part=np.full(len(W), j)).items()]
+    np.savez(rig.ws + '/out/yield.npz', names=names, bones=B, parts=Y['N'], W0=np.vstack(W0), WY=np.vstack(WY), row=[rig.give[b]['row'] for b in B], col=[rig.give[b]['col'] for b in B], **{k: np.concatenate(v) for k, v in out.items()}); q = out['s'] and np.concatenate(out['s']) > .4
+    print(f"RIGGED yield: {len(B)} bones over {', '.join(n for n in Y['N'] if n in rig.weights and rig.weights[n][0][-1] == B[-1])}: room up to {np.concatenate(out['g'])[q].max() * 1000:.0f} mm, half of it over {np.median(np.concatenate(out['g'])[q]) * 1000:.0f}")
+
+# ------------------------------------------------------------ clip time
+CLOUD = {}
+def cloud(C):
+    if 'Y' not in CLOUD:
+        f = C.WS + '/out/yield.npz'; CLOUD['Y'] = None
+        if (C.RIGI or {}).get('yield') and os.path.exists(f): D = np.load(f); CLOUD['Y'] = {k: D[k] for k in D.files}; Y = CLOUD['Y']; Y['give'] = np.maximum(np.minimum(Y['g'] * HOME, Y['g'] - .0025), 0) * np.clip(Y['s'] / .8, 0, 1)
+    return CLOUD['Y']
+
+def hulls(C, HULLS):
+    """clip.py: S, what an arm may not pass: beside her, below the shoulder, that is her skin and a tenth of the cloth's room. (A one-piece's sleeve is rooted in its trunk and goes with the arm: it must not hold the arm off either.)"""
+    Y = cloud(C); o = C.bpy.data.objects.get('body')
+    if Y is None or o is None: return
+    from mathutils.bvhtree import BVHTree
+    from scipy.spatial import cKDTree
+    V = np.array([v.co for v in o.data.vertices]); F = [tuple(p.vertices) for p in o.data.polygons]; no = arms(V, F, {b: (np.array(C.B[b].head_local), np.array(C.B[b].tail_local)) for sd in ('left', 'right') for b in (sd + 'UpperArm', sd + 'LowerArm')}, .02); near = cKDTree(Y['X']); T = BVHTree.FromPolygons(V.tolist(), [f for f, n in zip(F, no) if not n]); top = C.B['leftUpperArm'].head_local.z; el = top - C.B['leftUpperArm'].length; soft_ = FLESH * C.cap_of('leftUpperArm')
+    for b, h in HULLS.items():
+        if b in ('head', 'neck'): continue
+        R = C.B[b].matrix_local; S = h['S'].copy()
+        for i in range(h['nz']):
+            for j in range(h['nt']):
+                t = -math.pi + (j + .5) * 2 * math.pi / h['nt']; o_ = R @ C.Vector((0, h['z0'] + (i + .5) * (h['z1'] - h['z0']) / h['nz'], 0)); u = (R.to_3x3() @ C.Vector((math.cos(t), 0, math.sin(t)))).normalized(); q = T.ray_cast(o_ + u * .5, -u, .5)
+                if q[0] is None or near.query(np.array(o_ + u * S[i, j]))[0] > .035: continue      # a bag, a sheath: that does not give
+                k = max(.5 - q[3], .5 * C.B['leftUpperArm'].head_local.x); f = float(ss((100 - math.degrees(math.atan2(abs(u.y), abs(u.x)))) / 38) * ss((top - o_.z) / .02 + .5)); S[i, j] -= f * max(0., S[i, j] - k - max(.003, (1 - HOME) * (S[i, j] - k))) + f * soft_ * float(ss((o_.z - el + .10) / .10))
+        h['S'] = S
+    C.BODY['yield'] = float(np.percentile(Y['give'][Y['s'] > .3], 90))
+
+def pressed(C, X):
+    """Her as dressed (points at rest), the cloth pressed home: what a hand is laid on (moves.py)."""
+    Y = cloud(C)
+    if Y is None: return X
+    from scipy.spatial import cKDTree
+    q = Y['give'] > .001; d, i = cKDTree(Y['X'][q]).query(X); return X + (Y['m'][q] * Y['give'][q][:, None])[i] * np.clip(1 - d / .012, 0, 1)[:, None]
+
+class Give:
+    def __init__(s, C):
+        s.C, s.Y = C, cloud(C); s.caps = []; cls = C.RIGI['classes']; sheets = C.RIGI.get('sheets') or {}; on = []; wide = {}
+        for o in C.bpy.data.objects:                                       # what she wears on her arms: a sleeve, or that part of a one-piece
+            if o.type != 'MESH' or cls.get(o.name) not in ('sleeve', 'cloth'): continue
+            if o.name in sheets: wide[np.sign(np.mean([v.co.x for v in o.data.vertices]))] = True; continue
+            gi = {g.index: any(x in g.name for x in ('Arm', 'Elbow')) for g in o.vertex_groups}; on += [v.co[:] for v in o.data.vertices if sum(g.weight for g in v.groups if gi[g.group]) > .7]
+        on = np.array(on).reshape(-1, 3)
+        for sd, (nm, g) in C.SIDES.items():
+            for b, a0, a1 in (('UpperArm', .28, 1.), ('LowerArm', 0., 1.), ('Hand', 0., 1.75)):
+                bn = C.B[nm + b]; p, q = np.array(bn.head_local), np.array(bn.tail_local); r = C.cap_of(nm + b); add = 0.
+                if b != 'Hand':
+                    d, t = off(on, p, q); m = (t > a0) & (t < a1) & (d < .09) & (on[:, 0] * g > 0); add = .007 if wide.get(g) else .45 * max(0., float(np.percentile(d[m], 60)) - r) if m.sum() > 8 else 0.
+                n = max(3, int(np.linalg.norm(q - p) * (a1 - a0) / (.6 * r)) + 1); s.caps.append((nm + b, g, p + (q - p) * np.linspace(a0, a1, n)[:, None], r + add))
+    def curve(s, c, a):
+        """A slow curve that is nowhere less than a asks for."""
+        return s.C.slow(c, a, HOLD=2, EASE=1.6)
+    def solve(s, c, M, names):
+        """M: frames x bones x 3 x 4, how each bone moved from rest (names); -> the net's own, frames x net x 3 x 4."""
+        Y = s.Y; F, K = len(M), len(Y['bones']); at = {n: i for i, n in enumerate(names)}; q = np.flatnonzero(Y['s'] > .06); q = q[:: max(1, len(q) // 3000)]; X, W, m, S = Y['X'][q], Y['W0'][q], Y['m'][q], Y['WY'][q]; sm = S.sum(1); w = S / np.maximum(sm[:, None], 1e-9); cap = Y['give'][q]; ib = [at[str(b)] for b in Y['names']]; A = np.zeros((F, K)); room = np.array([cap[w[:, k] > .4].max(initial=0.) if (w[:, k] > .4).any() else cap[w[:, k].argmax()] for k in range(K)]); side = np.array([1 if str(b).startswith('left') else -1 for b in Y['bones']]); X0 = np.zeros((F, len(q), 3)); D = np.zeros_like(X0); need = np.zeros((F, len(q)))
+        for f in range(F):
+            T = np.einsum('ij,jkl->ikl', W, M[f][ib]); X0[f] = np.einsum('ikl,il->ik', T[..., :3], X) + T[..., 3]; d = np.einsum('ikl,il->ik', T[..., :3], m); D[f] = d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
+            for b, g, P, r in s.caps:
+                Mb = M[f][at[b]]; Q = P @ Mb[:, :3].T + Mb[:, 3]; v = Q[None] - X0[f][:, None]; l = np.einsum('ijk,ik->ij', v, D[f]); h2 = (r + SKINNED) ** 2 - ((v ** 2).sum(2) - l ** 2); h = np.sqrt(np.maximum(h2, 0)); t = np.where((h2 > 0) & (l - h < cap[:, None] + .004), l + h, 0).max(1); need[f] = np.maximum(need[f], np.where(Y['sd'][q] == g, t, 0))
+        s.asked = need.max(1); need = np.minimum(need, cap); sq = np.maximum(sm, .3)
+        for _ in range(24):                                              # each bone as deep as the cloth on it asks for
+            v = np.maximum(need - (A @ w.T) * sq, 0) / sq; A = np.minimum(A + .6 * np.stack([(v * w[:, k]).max(1) for k in range(K)], 1), room)
+        up = [[j for j in range(K) if side[j] == side[k] and Y['col'][j] == Y['col'][k] and abs(Y['row'][j] - Y['row'][k]) == 1] for k in range(K)]; A = np.minimum(np.stack([np.maximum(A[:, k], .5 * A[:, up[k]].max(1)) if up[k] else A[:, k] for k in range(K)], 1), room)      # a dent runs out, it does not stop at a row
+        s.left = np.maximum(need - (A @ w.T) * sq, 0).max(1); A = np.minimum(s.curve(c, A), room); B = A.copy()
+        for k in range(K):                                               # what goes in beside comes out before and behind, where nothing presses
+            n = [j for j in range(K) if side[j] == side[k] and Y['row'][j] == Y['row'][k] and abs(Y['col'][j] - Y['col'][k]) == 1]
+            if n: B[:, k] = A[:, k] - np.minimum(BULGE * np.maximum(A[:, n].max(1) - 1.6 * A[:, k], 0), .15 * room[k] + .003)
+        s.A = B; Z = X0 + D * (B @ w.T)[..., None]; om = w * sm[:, None] ** 2; om = np.where(w > .05, om, 0); out = np.zeros((F, K, 3, 4)); tot = np.maximum(om.sum(0), 1e-9); xc = (om.T @ X) / tot[:, None]; yc = np.einsum('ik,fij->fkj', om, Z) / tot[:, None]
+        H = np.einsum('ik,ia,fib->fkab', om, X, Z) - tot[:, None, None] * np.einsum('ka,fkb->fkab', xc, yc); par = [at[s.C.RIGI['yield'][str(b)]] for b in Y['bones']]; H = H + 2e-3 * tot[:, None, None] * .03 * np.swapaxes(M[:, par][..., :3], 2, 3)      # leaning on the bone that carries it: too few points do not say how they are turned
+        U, _, Vt = np.linalg.svd(H); d = np.sign(np.linalg.det(np.swapaxes(Vt, 2, 3) @ np.swapaxes(U, 2, 3))); Vt[..., 2, :] *= d[..., None]; R = np.swapaxes(Vt, 2, 3) @ np.swapaxes(U, 2, 3); out[..., :3] = R; out[..., 3] = yc - np.einsum('fkab,kb->fka', R, xc)
+        for _ in range(12):                                              # then moved, not turned, until all of them together carry it
+            e = Z - np.einsum('ik,fkab,ib->fia', w, out[..., :3], X) - np.einsum('ik,fka->fia', w, out[..., 3]); out[..., 3] += .8 * np.einsum('ik,fia->fka', om, e) / tot[:, None]
+        s.miss = float(np.percentile(np.linalg.norm(e, axis=2) * sm, 98)); return out
+
+def bake(C, c, REC, SIZE, Ms=None, names=None, pre=0):
+    """clip.py: REC (every bone in every frame) gets the net; Ms, what the sleeves fall on, too."""
+    if cloud(C) is None: return
+    g = Give(C); bs = [b.name for b in C.B]; rest = {b: np.array(C.B[b].matrix_local) for b in bs}; ri = {b: np.linalg.inv(rest[b]) for b in bs}; M = np.zeros((len(REC), len(bs), 3, 4))
+    for f, r in enumerate(REC):
+        for b, (q, l) in r.items(): P = C.P[b]; P.rotation_quaternion = q; P.location = l; P.scale = SIZE[f].get(b, (1., 1., 1.))
+        C.upd(); M[f] = np.array([(np.array(C.P[b].matrix) @ ri[b])[:3] for b in bs])
+    N = g.solve(c, M, bs); at = {b: i for i, b in enumerate(bs)}; E = lambda a: np.vstack([a, [0, 0, 0, 1.]]); from_ = {}
+    for k, b in enumerate(str(x) for x in g.Y['bones']):
+        p = C.RIGI['yield'][b]; rel = [np.linalg.inv(E(M[f, at[p]])) @ E(N[f, k]) for f in range(len(REC))]; from_[b] = rel
+        for f, r in enumerate(REC): l, q, _ = C.Matrix((ri[b] @ rel[f] @ rest[b]).tolist()).decompose(); r[b] = (q, l)
+    if Ms is not None and len(Ms):
+        for i in range(len(Ms)):
+            f = (i - pre) % c.frames if c.loop else max(0, i - pre); f = min(f, len(REC) - 1); Ms[i] = np.array(Ms[i])
+            for b, rel in from_.items(): j, p = names.index(b), names.index(C.RIGI['yield'][b]); Ms[i][j] = (E(Ms[i][p][:3]) @ rel[f])[:len(Ms[i][j])]
+    print(f'NOTE {c.name}: her clothes give way up to {g.A.max() * 1000:.0f} mm (asked {g.asked.max() * 1000:.0f}), {g.left.max() * 1000:.0f} mm short, the bones {g.miss * 1000:.1f} mm off the cloth')

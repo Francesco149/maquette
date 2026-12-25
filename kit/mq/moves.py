@@ -183,7 +183,8 @@ FOLD = (43, 24, 40, 60, -20, 18, 16, 17, 5, -1, 12)                             
 HANG_ = dict(L=(39, 7, 38, 32, -32, 9, -1, 24, 4, 0, 0), R=(40, 3, 40, 28, -34, 8, -2, 26, 4, 0, 0))
 def rest(s, a):
     """An arm at the fold or close to it, as keyed; beside a skirt too wide to fold hands before, it hangs."""
-    return HANG_[s] if BODY.get('fold', 0) is None else a
+    if BODY.get('fold', 0) is not None: return a
+    h = HANG_[s]; return (min(h[0], BODY['hang'] + 2.), h[1] - 5, h[2], 20) + h[4:] if BODY.get('yield') else h      # clothes that give way (yield_.py) let it hang as near as her body does
 
 STAND = dict(x=12, hip=(0, 2.6, -2), back=(1.5, -5, 4), look=(1, 5.4, 2))      # nobody stands like a figurine: the weight on one leg, the shoulders the other way, the head a little to the side
 def settle(c, f, look=STAND['look'], happy=.17):
@@ -286,7 +287,7 @@ def _k():
 def _trunk_mesh():
     """Her trunk and thighs as dressed, at rest: points, the bones that carry them, faces. Read off the skin's weights: the hulls of clip.py leave out a one-piece dress, whose sleeves make all of it a sleeve."""
     if 'trunk' not in BODY:
-        C = _k(); inf = {k: d['parent'] for k, d in (C.RIGI.get('soft') or {}).items()}; bones = ['hips', 'spine', 'chest', 'upperChest', 'leftUpperLeg', 'rightUpperLeg']; X, Wt, F, G = [], [], [], []; wide = C.RIGI.get('wide') or ()
+        C = _k(); inf = C.yield_.parents(C.RIGI); bones = ['hips', 'spine', 'chest', 'upperChest', 'leftUpperLeg', 'rightUpperLeg']; X, Wt, F, G = [], [], [], []; wide = C.RIGI.get('wide') or ()
         def bone(b): b = C.soft.carrier(b, inf); return bones.index('hips' if b.startswith('skirt') else b) if b.startswith('skirt') or b in bones else -1
         for o in C.bpy.data.objects:
             if o.type != 'MESH' or o.get('face_mode') == 'swap' or C.RIGI['classes'].get(o.name) in ('hair', 'head', 'shoe', 'held') or not (min(b[0] for b in o.bound_box) < -.02 and max(b[0] for b in o.bound_box) > .02) and o.name not in wide: continue
@@ -298,7 +299,7 @@ def _trunk_mesh():
                     else: q += g.weight
                 if sum(w) > max(q, 1e-6): own[v.index] = len(X); X.append(tuple(v.co)); Wt.append([x / sum(w) for x in w])
             (G if o.name in wide else F).extend(tuple(own[i] for i in q.vertices) for q in o.data.polygons if all(i in own for i in q.vertices))
-        BODY['trunk'] = dict(X=np.array(X), W=np.array(Wt), F=F, G=G, bones=bones)      # G: a big bow on her back: no place for a hand, and an elbow stays before it (behind)
+        BODY['trunk'] = dict(X=C.yield_.pressed(C, np.array(X)), W=np.array(Wt), F=F, G=G, bones=bones)      # G: a big bow on her back: no place for a hand, and an elbow stays before it (behind)
     return BODY['trunk']
 
 def _kept(fn):
@@ -308,7 +309,7 @@ def _kept(fn):
     def g(*a, **k):
         q = inspect.signature(fn).bind(*a, **k); q.apply_defaults(); rig = (WS or '.') + '/out/rig.json'
         if not os.path.exists(rig): return fn(*a, **k)
-        d = (WS or '.') + '/out/laid'; f = d + '/' + hashlib.sha1(b''.join(open(p, 'rb').read() for p in (rig, __file__)) + repr((fn.__name__, sorted(q.arguments.items()))).encode()).hexdigest()[:20]
+        d = (WS or '.') + '/out/laid'; f = d + '/' + hashlib.sha1(b''.join(open(p, 'rb').read() for p in (rig, __file__, _k().yield_.__file__)) + repr((fn.__name__, sorted(q.arguments.items()))).encode()).hexdigest()[:20]
         try: x = pickle.load(open(f, 'rb'))
         except (OSError, EOFError, pickle.PickleError): x = None
         if x: c = Clip(q.arguments['name'], x['frames'], loop=x['loop']); c.layers = [_layer(c, *l) for l in x.pop('layers')]; c.__dict__.update(x); return c

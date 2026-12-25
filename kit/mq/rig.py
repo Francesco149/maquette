@@ -28,7 +28,7 @@ import numpy as np
 from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from mq import soft
+from mq import soft, yield_
 from mq import sort, mantle
 from mq.motion import THIGH
 from mq import sleeve as SL                                              # brings SciPy along (deps.py)
@@ -976,8 +976,8 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
             md = o.modifiers.new('rig', 'ARMATURE'); md.object = s.arm; o.parent = s.arm
 
     def run(s):
-        s.classify(); s.skeleton(); mantle.chains(s); s.hair_chains(); s.sleeve_chains(); s.allowance(); s.trim_lining(); s.skirt_chains(); s.lift_inner(); s.tail_chains(); fasten.cape(s); s.helpers(); soft.bones(s); s.build_armature(); s.weights = {}; s.girth()
-        s.skin_weights(); s.cloth_weights(); s.armholes(); mantle.sewn(s); s.tuck(); s.layers(); s.eased(); fasten.sewn(s); s.hair_weights(); s.tail_weights(); s.helper_weights(); fasten.elbow(s); s.lining(); s.turned_in(); s.under(); s.ornaments(); s.sewn_on(); soft.weigh(s); mantle.weigh(s); s.mount(); fasten.solid(s); fasten.ends(s); s.feet(); s.bind(); s.slim(); fasten.tucked(s); s.rehearse()
+        s.classify(); s.skeleton(); mantle.chains(s); s.hair_chains(); s.sleeve_chains(); s.allowance(); s.trim_lining(); s.skirt_chains(); s.lift_inner(); s.tail_chains(); fasten.cape(s); s.helpers(); soft.bones(s); yield_.bones(s); s.build_armature(); s.weights = {}; s.girth()
+        s.skin_weights(); s.cloth_weights(); s.armholes(); mantle.sewn(s); s.tuck(); s.layers(); s.eased(); fasten.sewn(s); s.hair_weights(); s.tail_weights(); s.helper_weights(); fasten.elbow(s); s.lining(); s.turned_in(); s.under(); s.ornaments(); s.sewn_on(); soft.weigh(s); yield_.weigh(s); mantle.weigh(s); s.mount(); fasten.solid(s); fasten.ends(s); s.feet(); s.bind(); s.slim(); fasten.tucked(s); s.rehearse()
         hum = {b: b for b in s.bones if not any(b.startswith(c + '.') for c in s.chains) and not b.endswith(('Helper', 'Twist', 'Soft')) and not b.startswith(('sleeve_', 'mantle', 'cuff'))}
         from mq import hands, prop; HI = s.info.get('held') or {}; hm = [o for n, o in s.ob.items() if n.startswith('hand') and s.V(n)[:, 0].mean() > 0]
         shapes = holds = {}
@@ -987,7 +987,7 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
         tucked = {sd: t for sd, X in s.grips.items() if shapes and (t := hands.tuck(s.arm.data.bones, hm[0], X)) is not None}
         held = prop.rig(s.arm, HI, hm[0], shapes, holds) if shapes else {}; s.cls.update({n: 'held' for h in held.values() for n in h['parts']})      # last: what she holds changes nothing about her
         info = dict(kinds=s.kind, why=s.sorted.why, notes=s.sorted.notes, tails={n: dict(parent=t['parent'], off=t['off']) for n, t in s.tails.items()}, shapes=shapes, holds=holds, tucked=tucked, held=held, bones=len(s.bones), humanoid=sorted(hum), helpers=[h[0] for h in s.helper_spec], chains=s.chains, classes=s.cls, faults=s.faults,
-                    hands=getattr(s, 'hand_info', {}), skirt=getattr(s, 'skirt', {}), hair={g: dict(parts=h['parts']) for g, h in getattr(s, 'hair', {}).items()}, sheets=getattr(s, 'sheets', {}), mantle=s.mantle, cuffs=s.cuffs, soft=s.soft, wide=fasten.wide(s), cloth={k: v for k, v in s.conf.get('cloth', {}).items() if k != 'bones'})
+                    hands=getattr(s, 'hand_info', {}), skirt=getattr(s, 'skirt', {}), hair={g: dict(parts=h['parts']) for g, h in getattr(s, 'hair', {}).items()}, sheets=getattr(s, 'sheets', {}), mantle=s.mantle, cuffs=s.cuffs, soft=s.soft, **{'yield': {b: d['parent'] for b, d in s.give.items()}}, wide=fasten.wide(s), cloth={k: v for k, v in s.conf.get('cloth', {}).items() if k != 'bones'})
         json.dump(info, open(s.ws + '/out/rig.json', 'w'), indent=1)
         bpy.ops.wm.save_as_mainfile(filepath=s.ws + '/out/rig.blend')
         for o in bpy.data.objects:

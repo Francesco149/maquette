@@ -16,7 +16,7 @@ import bpy, sys, os, json, math, pickle
 import numpy as np
 from mathutils import Vector, Quaternion, Matrix
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
-from mq import motion, sleeve, soft, steady, library, hands, prop, fall, armfacts, lies, mantle
+from mq import motion, sleeve, soft, yield_, steady, library, hands, prop, fall, armfacts, lies, mantle
 from mq.motion import set_world, rest_dir, reset, rot
 
 arm = bpy.data.objects['rig']; P = arm.pose.bones; B = arm.data.bones; RIGI = None
@@ -152,7 +152,7 @@ def build_colliders():
         gi = {g.index: g.name for g in o.vertex_groups}; own = {}
         for v in o.data.vertices:
             if not v.groups: continue
-            b = soft.carrier(gi[max(v.groups, key=lambda x: x.weight).group], {k: d['parent'] for k, d in (info.get('soft') or {}).items()})
+            b = soft.carrier(gi[max(v.groups, key=lambda x: x.weight).group], yield_.parents(info))
             if c == 'head': b = 'head'
             elif b.startswith('skirt'): b = 'hips'
             elif b not in torso and not (c == 'skin' and ('Leg' in b or 'Arm' in b)): continue
@@ -190,6 +190,7 @@ def build_colliders():
         else:
             p, q = np.array(bn.head_local), np.array(bn.tail_local); d = q - p; t = np.clip((X - p) @ d / (d @ d), 0, 1)
             CAPS.append(dict(bone=b, r=float(np.percentile(np.linalg.norm(X - p - t[:, None] * d, axis=1), 75))))
+    yield_.hulls(NS, HULLS)                                            # and bulky cloth pressed in by the arm that hangs beside it
 
 def hull_pen(p, which=None, pressed=False):
     """How far a world point is inside the body or head hulls (negative: outside), and the outward direction. pressed: soft parts give way to it (arms and hands)."""
@@ -473,10 +474,11 @@ def measure_hang():
             if v.groups: b = gi[max(v.groups, key=lambda g: g.weight).group]; bag.append(('leftLowerArm' if b.startswith('sleeve') else b, v.co.copy()))
     def bag_in():
         M = {b: P[b].matrix @ B[b].matrix_local.inverted() for b in {b for b, _ in bag} if b in P}; q = [hull_pen(M[b] @ co, ('hips',))[0] for b, co in bag if b in M]; return sum(x > .006 for x in q) / max(1, len(q))
-    for f in (-12, 6, 24):
+    near = bool(BODY.get('yield'))                                        # clothes that give way: she stands in them as she would without
+    for f in (0, 8) if near else (-12, 6, 24):
         for o in range(10, 60, 2):
             reset(arm); upd(); set_limb('arm', 'L', delta('upperChest') @ dir_of(o, f, 1), 28, 0)
-            if arm_pen('L', .012) <= 0 and (not bag or bag_in() < .05): break
+            if arm_pen('L', .004 if near else .012) <= 0 and (not bag or bag_in() < .05): break
         need = max(need, o)
     reset(arm); upd(); BODY['hang'] = float(need)
     # places a hand can go to (offsets from a bone, for hand_ik): the lapel, halfway between the chin's shadow and the breastbone and a little to her left; the hand's own length
@@ -780,6 +782,7 @@ def bake(c, conf, springs=True, data=None):
             for b, (q, l) in r.items():
                 if b.startswith(('hair', 'sleeve', 'skirt', 'tail_')) or b.endswith(soft.SUF): q0 = REC[0][b][0]; r[b] = (q.slerp(q0 if q.dot(q0) >= 0 else -q0, w), l.lerp(REC[0][b][1], w))
     if not lent: steady_chains(c, HIPS, UPS, ('skirt', 'tail_')); springs and sp.hair(HIPS, 1 / c.fps / sub); steady_chains(c, HIPS, UPS, ('hair',))
+    if springs: yield_.bake(NS, c, REC, SIZE, MS, SLV.names if SLV.on else None, len(MS) - n)
     if os.environ.get('MQ_LEND') and springs and not lent: Lent.keep(os.environ['MQ_LEND'])
     if SLV.on: RUN[name] = dict(Ms=np.array(MS)[:, :, :3], pre=len(MS) - n)      # the sleeves are laid apart from all this, once everything they hang from and rest on is known (fall.py)
     act = bpy.data.actions.new(name); arm.animation_data.action = act
