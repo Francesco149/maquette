@@ -246,6 +246,21 @@ def ready(C):
     import bpy
     m = [o for o in bpy.data.objects if o.type == 'MESH' and o.name.startswith('hand') and sum(v.co.x for v in o.data.vertices) > 0]; C.RIGI['shapes'], C.RIGI['holds'] = solve(C.B, m[0]) if m and 'leftThumbMetacarpal' in C.B else ({}, {}); return C.RIGI['shapes']
 
+def tuck(B, mesh, cuff):
+    """The thumb in a cuff that holds the hand (a knitted sleeve over half of it): along the palm inside it, tip out at the opening beside the fingers. Spread, as a hand is modelled, it stood out through the knit in every frame.
+    cuff: its points at rest, on her left (the right hand's mirrored). -> the thumb's five numbers, or None where the cuff ends before the thumb begins."""
+    H = Hand(B, mesh); X = np.array(cuff) - H.w; u = X @ H.m; rt = H.r['Thumb'] * .9; u0, u1 = u.min(), u.max(); c = X.mean(0); c = c - H.m * (c @ H.m); q = X - c - u[:, None] * H.m; R = np.linalg.norm(q, axis=1); q = q / R[:, None]; t = np.linspace(0, 1, 6)[:, None]
+    def inside(P):
+        """How far the thumb stands out of the cuff, point by point along it."""
+        S = np.vstack([a + (b - a) * t for a, b in zip(P, P[1:])]) - H.w; v = S @ H.m; r = S - c - v[:, None] * H.m; l = np.linalg.norm(r, axis=1); n = r / np.maximum(l, 1e-6)[:, None]; near = np.where(n @ q.T > .85, 0, 9.) + np.abs(np.clip(v, u0, u1)[:, None] - u[None]) * .5 + R[None]; return S + H.w, np.where(v < u1 + .3 * rt, l + rt - near.min(1), -1.)      # before the cuff too: there it would stand out through the slack sleeve
+    if inside(H.thumb([0] * 5))[1].max() < .3 * rt: return None
+    bars = [(H.w, H.j[f][0], H.floor) for f in FI] + [(a, b, H.r[f]) for f in FI[:2] for a, b in zip(H.j[f], H.j[f][1:])]
+    def cost(x):
+        S, o = inside(H.thumb(x)); S = S[3:]; k = 0.
+        for a, b, r in bars: d = b - a; w = np.clip((S - a) @ d / (d @ d), 0, 1)[:, None]; k += float((np.maximum(0, r + rt * .8 - np.linalg.norm(S - a - w * d, axis=1)) ** 2).sum())
+        return (3. * float((np.maximum(0, o + .1 * rt) ** 2).sum()) + k) / rt ** 2 + .15 * float(((np.array(x) / 60.) ** 2).sum())
+    lim = np.array([70., 70., 50., 45., 50.]); best = min((down(cost, s, [14] * 5, -lim, lim) for s in ([0] * 5, [30, 20, 0, 0, 0], [-30, 20, 0, 0, 0], [30, -20, 0, 10, 10], [-30, -20, 0, 10, 10], [50, 0, 20, 0, 0])), key=cost); print(f'CUFF holds her thumb: it stood out {inside(H.thumb([0] * 5))[1].max() * 1000:.0f} mm, tucked in {max(0., inside(H.thumb(best))[1].max()) * 1000:.1f}, {np.round(best).astype(int).tolist()}'); return [round(float(v), 2) for v in best]
+
 def held(C, sd, name):
     """Where the thing she holds in the shape `name` is now, armature space: a 4 x 4 matrix whose origin is the handle's (or ball's) middle, z along the handle toward the blade, y out of the forehand side. The right hand is the left one's mirror image."""
     h = C.RIGI['holds'][name]; z, y = np.array(h['along']), np.array(h['face']); M = Matrix(np.vstack([np.c_[np.stack([np.cross(y, z), y, z], 1), h['at']], [0, 0, 0, 1]]).tolist()); g = Matrix.Diagonal((-1, 1, 1, 1)); M = M if sd == 'L' else g @ M @ g
@@ -265,6 +280,7 @@ def put(C, sd, v, curls, spread=0.):
     for i in range(4): u = min(1.1, max(-.2, curls[i + 1] / 85.)); x[6 * i:6 * i + 6] = rest[6 * i:6 * i + 6] + (fist[6 * i:6 * i + 6] - rest[6 * i:6 * i + 6]) * u; x[6 * i:6 * i + 3] += spread * (1.5 - i) * .5
     x[24:29] = fist[24:29] * min(1.1, max(-.25, curls[0] / 44.)); w = {n: max(0., v(f'shape{sd}.{n}')) for n in T if n != 'fat'}; s = sum(w.values())
     if s > 1e-4: k = min(1., s); x = x * (1 - k) + sum(np.array(T[n]) * (q / s) for n, q in w.items() if q > 0) * k
+    if sd in (C.RIGI.get('tucked') or {}): k = min(1., sum(q for n, q in w.items() if n.startswith('hold_') or n in ('grip', 'penhold', 'pinch_ball', 'palm_ball'))); x[24:29] = x[24:29] * k + np.array(C.RIGI['tucked'][sd]) * (1 - k)      # the cuff has it, whatever the hand does, unless she holds something
     def lay(b, R):
         q = Matrix(R.tolist()).to_quaternion(); q = q if g > 0 else Quaternion((q.w, q.x, -q.y, -q.z)); bn = B[b].matrix_local.to_3x3().to_quaternion(); P[b].rotation_quaternion = bn.inverted() @ q @ bn      # the right hand is the left one's mirror image
     for i, f in enumerate(FI):
