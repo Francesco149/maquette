@@ -16,7 +16,13 @@ def say(k):
 D = os.environ.get('MQ_SLOTDIR') or f'/tmp/maquette-slots-{os.getuid()}'; n = many(); got = None; said = False; say('ask')
 try: os.makedirs(D, mode=0o700, exist_ok=True)
 except OSError: n = 0                                                            # nowhere to lock: better too many than none
+row = None
 while n and got is None:
+    if row is None:                                                              # first come, first served among those who may use as many slots: only the head of the row looks for a free one. Without it a newcomer took what another had waited an hour for
+        row = os.open(f'{D}/row{n}', os.O_RDWR | os.O_CREAT, 0o600)
+        try: fcntl.flock(row, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            said = True; print(f'waiting in the row for one of the {n} Blender slots of this machine', file=sys.stderr); fcntl.flock(row, fcntl.LOCK_EX)
     for i in random.sample(range(n), n):
         fd = os.open(f'{D}/{i}', os.O_RDWR | os.O_CREAT, 0o600)
         try: fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB); got = fd; break
@@ -24,6 +30,7 @@ while n and got is None:
     if got is None:
         if not said: said = True; print(f'waiting for one of the {n} Blender slots of this machine', file=sys.stderr)
         time.sleep(.2 + .3 * random.random())
+if row is not None: os.close(row)                                                 # the next one's turn
 def room():
     """Gigabytes a new process may still have (Linux says so; elsewhere: enough)."""
     try: return next(int(l.split()[1]) for l in open('/proc/meminfo') if l.startswith('MemAvailable')) / 2 ** 20
