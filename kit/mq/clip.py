@@ -565,6 +565,7 @@ SPR = {'hair': dict(stiff=.05, damp=.1, grav=1., pad=.008, limit=35), 'sleeve': 
        'tail': dict(stiff=.028, damp=.1, grav=0., pad=.006, limit=33, wag=1.2)}      # a tail and a long ear: each bone follows the one before it (Springs.trail), so they bend along their length; wag: how much a tail sways by itself (degrees more at every bone); limit: of each joint
 LED = .55                                                                    # how far a third of a frame takes hair and skirt to where the film has them
 BEND = 15.                                                                   # so far hair bends freely where it leaves the head or its bone before (degrees), .7 of that more at most; a thin lock that lies on her twice that, a ponytail tears
+LIMP = .92                                                                   # a long thin lock has no stiffness to tilt with her head: this much of it hangs as it hung (over.narrow)
 DRESSED = .034                                                               # a sleeve round an arm, for the hair
 def kind_of(ch): return 'skirt' if ch.startswith('skirt') else ch.split('_')[0]
 
@@ -595,9 +596,9 @@ class Springs:
         return s.seen[b]
     def fall(s, c, bs, tg, led, D):
         """Where a lock of hair would come to rest now: what lies on her along the way it lies, wherever her skin has taken that; what hangs free, as it was drawn, turned with her head but still tilted for the most part (a ponytail has a tie, and tears if it bends right there); what lay on her and does no more, straight down. The film is believed only for what hangs free, and as far as it is sure over the whole clip."""
-        Y = lies.yaw(D); path, lie = s.locks.path(c) if s.locks else (None, [0.] * len(bs)); lay = s.locks.at[c]['lie'] if s.locks else lie; out = [tg[0]]; Q = D
+        Y = lies.yaw(D); path, lie = s.locks.path(c) if s.locks else (None, [0.] * len(bs)); lay = s.locks.at[c]['lie'] if s.locks else lie; out = [tg[0]]; Q = D; limp = RIGI.get('hair', {}).get(c, {}).get('limp')
         for i, b in enumerate(bs):
-            L = (tg[i + 1] - tg[i]).length; d0 = rest_dir(arm, b); d = (D @ d0).lerp((Y @ d0).lerp(Vector((0, 0, -1)), lay[i]), lies.ramp((-d0.z - .1) / .4) * (.35 + .65 * lay[i])).normalized()
+            L = (tg[i + 1] - tg[i]).length; d0 = rest_dir(arm, b); d = (D @ d0).lerp((Y @ d0).lerp(Vector((0, 0, -1)), lay[i]), lies.ramp((-d0.z - .1) / .4) * max(.35 + .65 * lay[i], LIMP if limp else 0.)).normalized()
             if led: d = d.lerp(D @ led[i][0], s.sure(b) * (1 - lay[i])).normalized()
             if lie[i] > 0: a, w = s.locks.along(path, out[-1], L); lie[i] *= w; d = d.lerp(a, lie[i]).normalized()
             e = Q @ d0; a = math.degrees(e.angle(d, 0.)); m = BEND * (1 + lay[i])

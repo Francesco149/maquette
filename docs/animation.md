@@ -50,6 +50,12 @@ A short cape, a sailor collar, a wide collar worn off the shoulders lie on trunk
 every point starts where trunk and arm carry it between them, then all frames together get threads of one length, what lies out over an arm hangs, and everything is pushed off skin, clothes and sleeves as they are in that frame. Two things it took: **which way is out goes with the cloth as it was sewn**, for in a fold a face's own normal turns over; and a bone leans on the turn of its whole neighbourhood, for a few points in a row do not say how they are turned (without it a cape's tip jumped 60 mm in a frame).
 A sleeve that ends about the elbow (`cuffs`, `shorts`) goes with the blouse all round its armhole and then where the upper arm points, never rolling with it: rolled, a hand on the hip drew its underside across the flank. A long sleeve's bag that fell to a cord under a steep arm is carried broad and flat, as such sleeves are drawn (`bags`). And a hand that sinks into her clothes as they really hang (a robe on a hip pushed out hangs plumb, beside the hull the arms are solved against) is brought out by a slow curve, and the clip baked again (`hands_out`).
 
+## Long hair over a bow, a tail, a skirt
+
+A long thin lock pushed off her clothes point by point goes into a bow on one side and comes out on the other, with a kink at each. So it is a cord (`kit/mq/over.py`): its middle line is lifted by one slow curve until all of the lock lies outside the outermost thing under it, at its old length. A braid counts as one cord,
+and from the ribbon near its end on it is one solid thing with one bone. `wear.py` lays cords last, over all she has on; `rig.py` gives them bones of about 55 thousandths of her height, up to nine and one for the end; in a clip it hangs plumb whatever her head does, and is kept off what lies under it as seen
+from outside: the nearest surface alone does not know the right side of a bow. A curtain of hair goes over a tail as one soft hill, all its locks the same way. Where a tail is long and curls up beside her hair, a cage in the look gives it a place of its own: `"cage": {"tail/NAME": {"chest": {"front": 20}}}`.
+
 ## Soft parts
 
 Bust, seat, thighs and belly each get one bone: a bust always, by its size (`soft.amount`; `bust=0` for none), the others if a character asks for them (`RIG = dict(soft=dict(seat=.7))`). A weight on a spring at its tip lags, overshoots once or twice and dies down; how fast depends on the size of the part.
