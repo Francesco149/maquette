@@ -17,22 +17,28 @@ SOFT_OUT = ('under', 'socks', 'bottom', 'dress', 'top', 'waist', 'neck', 'arm') 
 def picture(o): return next(n for n in o.data.materials[0].node_tree.nodes if n.type == 'TEX_IMAGE')
 def pixels(im): p = np.empty(len(im.pixels), np.float32); im.pixels.foreach_get(p); return p.reshape(-1, 4)
 def rgb(h): return A([int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)])
-def main_colour(obs):
-    """The colour most of these parts' surface has, lines and shadows aside: read where their faces lie on the picture, not from what is left over in it."""
+def surface(obs):
+    """The colours these parts show and how much of each: read where their faces lie on the picture, not from what is left over in it."""
     C, G = [], []
     for o in obs:
         im = picture(o).image; w, h = im.size; p = pixels(im).reshape(h, w, 4); uv = np.empty(len(o.data.loops) * 2, np.float32); o.data.uv_layers[0].data.foreach_get('uv', uv); uv = uv.reshape(-1, 2)
         for q in o.data.polygons: u, v = uv[list(q.loop_indices)].mean(0); C.append(p[int(np.clip(v * h, 0, h - 1)), int(np.clip(u * w, 0, w - 1)), :3]); G.append(q.area)
-    C, G = A(C), A(G); u, i = np.unique((C * 14).astype(int), axis=0, return_inverse=True); i = i.ravel(); c = np.median(C[i == np.bincount(i, G).argmax()], 0); return np.median(C[np.linalg.norm(C - c, axis=1) < .09], 0)
+    return A(C), A(G)
+def main_colour(obs):
+    """The colour most of their surface has, lines and shadows aside."""
+    C, G = surface(obs); u, i = np.unique((C * 14).astype(int), axis=0, return_inverse=True); i = i.ravel(); c = np.median(C[i == np.bincount(i, G).argmax()], 0); return np.median(C[np.linalg.norm(C - c, axis=1) < .09], 0)
 def reskin(obs, a, b):
     """Skin of colour a becomes b, its lines and shades with it; what is no skin (nails, what is painted under the clothes) stays."""
     for m in {o.data.materials[0] for o in obs}:
         t = next(n for n in m.node_tree.nodes if n.type == 'TEX_IMAGE'); p = pixels(t.image); c = p[:, :3]; l = c / np.maximum(c.max(1, keepdims=True), 1e-3); la = a / a.max(); w = 1 - K.smooth((np.linalg.norm(l - la, axis=1) - .10) / .16); p[:, :3] = np.clip(c * (1 + (b / np.maximum(a, 1e-3) - 1) * w[:, None]), 0, 1)
         i = bpy.data.images.new(t.image.name, *t.image.size, alpha=True); i.pixels.foreach_set(p.ravel()); i.pack(); t.image = i
 
+def tone(obs):
+    """How light the outside of these parts is: two thirds up from their darkest, since a lining is as large as the cloth over it and darker."""
+    C, G = surface(obs); l = C @ A([.299, .587, .114]); k = l.argsort(); return float(l[k][np.searchsorted(np.cumsum(G[k]) / G.sum(), .66)])
 def dye(obs, col, ref):
-    """These parts in another colour: what was `ref` becomes col, darker stays darker and lighter lighter. One ref for hair and its crown, or two items of one head would differ."""
-    c = rgb(col); lum = A([.299, .587, .114]); r = max(float(ref @ lum), 1e-3)
+    """These parts in another colour: what was as light as `ref` (tone) becomes col, darker stays darker and lighter lighter. One ref for hair and its crown, or two items of one head would differ."""
+    c = rgb(col); lum = A([.299, .587, .114]); r = max(ref, 1e-3)
     for m in {o.data.materials[0] for o in obs}:
         t = next(n for n in m.node_tree.nodes if n.type == 'TEX_IMAGE'); p = pixels(t.image); k = (p[:, :3] @ lum / r)[:, None]; d = np.clip(k, 0, 1); l = np.clip(k - 1, 0, 1); p[:, :3] = np.clip(c * d + (1 - c * d) * l * .8, 0, 1)
         i = bpy.data.images.new(t.image.name, *t.image.size, alpha=True); i.pixels.foreach_set(p.ravel()); i.pack(); t.image = i
@@ -126,12 +132,12 @@ def main():
     if L.get('skin') and face: reskin([o for n, o in face['ob'].items() if o.get('mat') == 'face'], main_colour([face['ob'][f['part']]]), skin)
     for i in of('ears'):
         if i['name'].startswith('human'): reskin(list(i['ob'].values()), main_colour(list(i['ob'].values())), skin)
-    tint = L.get('tint', {}); ref_hair = main_colour(hair_) if hair_ else None
+    tint = L.get('tint', {}); ref_hair = tone(hair_) if hair_ else None
     for it, i in IT.items():
         t = tint.get(it) or tint.get(i['slot']) or (tint.get('hair') if i['slot'] == 'hair_top' else None); g = [o for n, o in i['ob'].items() if n not in tint]
-        if t and g: dye(g, t, ref_hair if i['slot'] in ('hair', 'hair_top') and hair_ else main_colour(g))
+        if t and g: dye(g, t, ref_hair if i['slot'] in ('hair', 'hair_top') and hair_ else tone(g))
         for n, o in i['ob'].items():
-            if n in tint: m = o.data.materials[0].copy(); o.data.materials[0] = m; dye([o], tint[n], main_colour([o]))
+            if n in tint: m = o.data.materials[0].copy(); o.data.materials[0] = m; dye([o], tint[n], tone([o]))
     s = main_colour(hair_) if hair_ else skin; im = picture(scalp).image; im.pixels.foreach_set(np.tile([*s, 1.], (64, 1)).astype(np.float32).ravel()); im.pack()
     # as build.py leaves a model
     info = dict(parts={}, joints={}, texels=F.info.get('texels', {}), tris=0, look=L, soft={}, hands={}, held={}, expr=face.get('expr') if face else None); used = {}; col = bpy.context.scene.collection
