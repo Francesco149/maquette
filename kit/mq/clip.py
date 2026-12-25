@@ -148,7 +148,7 @@ def build_colliders():
         c = cls.get(o.name, 'cloth')
         if c in ('sleeve', 'held') or (c == 'hair'): continue
         bb = [v[0] for v in o.bound_box]
-        if c == 'cloth' and not (min(bb) < -.02 and max(bb) > .02) and o.name not in info.get('wide', ()): continue   # a ribbon's tail or a flower at the side gives way to an arm; half of a big bow tied in the middle does not
+        if c == 'cloth' and not (min(bb) < -.02 and max(bb) > .02): continue   # a ribbon's tail or a flower at the side gives way to an arm
         gi = {g.index: g.name for g in o.vertex_groups}; own = {}
         for v in o.data.vertices:
             if not v.groups: continue
@@ -160,7 +160,7 @@ def build_colliders():
         V = [tuple(v.co) for v in o.data.vertices]
         for p in o.data.polygons:
             for b in {own[i] for i in p.vertices if i in own}:
-                if b in torso or b == 'head': F_.setdefault(b, {}).setdefault('loose' if c in ('cloth', 'band') and b != 'hips' and o.name not in info.get('wide', ()) else 'tight', []).append([V[i] for i in p.vertices])
+                if b in torso or b == 'head': F_.setdefault(b, {}).setdefault('loose' if c in ('cloth', 'band') and b != 'hips' else 'tight', []).append([V[i] for i in p.vertices])
     def cast(polys, Mi, zs, ths):
         """The outermost surface round a bone's axis: rays from outside, one a height and angle."""
         if not polys: return np.full((len(zs), len(ths)), np.nan)
