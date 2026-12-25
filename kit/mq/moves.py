@@ -276,3 +276,338 @@ def greet(name='greet', frames=72, size=1., waves=3, bow=1., tilt=1.):
         c.key(K(f), {'face.happy': hp, 'face.blink': b, 'face.surprised': sp, 'face.aa': aa, 'face.oh': o})
     for f, v in ((0, 0), (2.5, .5), (8, .3), (15, .1), (46, .1), (54, 0)): c.key(K(f), {'face.lookLeft': v})
     return c
+
+# ------------------------------------------------------------ stands and low-armed gestures, fitted to her
+def _k():
+    """The module the rig lives in (clip.py: a program of its own when it bakes, a module in the lab)."""
+    from sys import modules
+    return next(m for m in (modules.get('__main__'), modules.get('mq.clip')) if hasattr(m, 'hull_pen'))
+
+def _trunk_mesh():
+    """Her trunk and thighs as dressed, at rest: points, the bones that carry them, faces. Read off the skin's weights: the hulls of clip.py leave out a one-piece dress, whose sleeves make all of it a sleeve."""
+    if 'trunk' not in BODY:
+        C = _k(); inf = {k: d['parent'] for k, d in (C.RIGI.get('soft') or {}).items()}; bones = ['hips', 'spine', 'chest', 'upperChest', 'leftUpperLeg', 'rightUpperLeg']; X, Wt, F = [], [], []
+        def bone(b): b = C.soft.carrier(b, inf); return bones.index('hips' if b.startswith('skirt') else b) if b.startswith('skirt') or b in bones else -1
+        for o in C.bpy.data.objects:
+            if o.type != 'MESH' or o.get('face_mode') == 'swap' or C.RIGI['classes'].get(o.name) in ('hair', 'head', 'shoe', 'held') or not (min(b[0] for b in o.bound_box) < -.02 and max(b[0] for b in o.bound_box) > .02): continue
+            of = {g.index: bone(g.name) for g in o.vertex_groups}; own = {}
+            for v in o.data.vertices:
+                w = [0.] * 6; q = 0.
+                for g in v.groups:
+                    if of.get(g.group, -1) >= 0: w[of[g.group]] += g.weight
+                    else: q += g.weight
+                if sum(w) > max(q, 1e-6): own[v.index] = len(X); X.append(tuple(v.co)); Wt.append([x / sum(w) for x in w])
+            F += [tuple(own[i] for i in q.vertices) for q in o.data.polygons if all(i in own for i in q.vertices)]
+        BODY['trunk'] = dict(X=np.array(X), W=np.array(Wt), F=F, bones=bones)
+    return BODY['trunk']
+
+def _kept(fn):
+    """Laying hands takes seconds, and every clip of a workspace is made again wherever one of them is baked: what came out is kept beside the bakes, for as long as the rig, this file and what was asked are the same."""
+    import functools, hashlib, inspect, os, pickle
+    @functools.wraps(fn)
+    def g(*a, **k):
+        q = inspect.signature(fn).bind(*a, **k); q.apply_defaults(); rig = (WS or '.') + '/out/rig.json'
+        if not os.path.exists(rig): return fn(*a, **k)
+        d = (WS or '.') + '/out/laid'; f = d + '/' + hashlib.sha1(b''.join(open(p, 'rb').read() for p in (rig, __file__)) + repr((fn.__name__, sorted(q.arguments.items()))).encode()).hexdigest()[:20]
+        try: x = pickle.load(open(f, 'rb'))
+        except (OSError, EOFError, pickle.PickleError): x = None
+        if x: c = Clip(q.arguments['name'], x['frames'], loop=x['loop']); c.layers = [_layer(c, *l) for l in x.pop('layers')]; c.__dict__.update(x); return c
+        c = fn(*a, **k); os.makedirs(d, exist_ok=True); t = f'{f}.{os.getpid()}'
+        with open(t, 'wb') as h: pickle.dump(dict({n: getattr(c, n) for n in ('frames', 'loop', 'keys', 'drag', 'ik', 'plants', 'springs')}, layers=[(l.name, l.keys, l.drag) for l in c.layers]), h)
+        os.replace(t, f); return c
+    return g
+def _layer(c, name, keys, drag): l = c.layer(name); c.layers.pop(); l.keys, l.drag = keys, drag; return l
+
+class _Her:
+    """Her as posed at a moment: directions and places as seen from a bone (default her hips), x outward on side s, y back, z up."""
+    def __init__(h, c, f, s='L', ref='hips', pose=True):
+        h.C = C = _k(); h.s, h.g, h.nm = s, 1 if s == 'L' else -1, 'left' if s == 'L' else 'right'
+        if pose: C.pose_frame(c, f, ik=False)
+        from mathutils.bvhtree import BVHTree
+        T = _trunk_mesh(); X = np.zeros_like(T['X'])
+        for i, b in enumerate(T['bones']): M = np.array(C.P[b].matrix @ C.B[b].matrix_local.inverted()); X += T['W'][:, i:i + 1] * (T['X'] @ M[:3, :3].T + M[:3, 3])
+        h.T = BVHTree.FromPolygons(X.tolist(), T['F']); h.J = [C.wpos(b) for b in ('hips', 'spine', 'chest', 'upperChest', 'neck')]; h.see(ref)
+    def see(h, ref):
+        h.ref = ref; C = h.C; h.Q = C.delta(ref); h.O = C.wpos(ref); return h
+    def v(h, d): return h.Q @ h.C.Vector((h.g * d[0], d[1], d[2]))              # a direction of hers in the world
+    def said(h, w): x = h.Q.inverted() @ (w - h.O); return h.g * x.x, x.y, x.z   # a place in the world as she says it
+    def mid(h, z):
+        for a, b in zip(h.J, h.J[1:]):
+            if z <= b.z or b is h.J[-1]: return a.lerp(b, (z - a.z) / max(b.z - a.z, 1e-6))
+    def spine(h, z): return h.mid(h.J[0].z + z)                                 # the middle of her trunk, z above her hips
+    def deep(h, p):
+        """How far a place is inside her clothes, toward the middle of her trunk (below 0: outside)."""
+        o = h.mid(p.z); u = p - o; u.z = 0; r = u.length; u = u / max(r, 1e-6); q = h.T.ray_cast(o + u * .5, -u, .5); return -1. if q[0] is None else .5 - q[3] - r
+    def reach(h, z, d):
+        """How far her clothes reach from the middle of her trunk, z above her hips, in direction d."""
+        o, u = h.spine(z), h.v(d); u.z = 0; u.normalize(); q = h.T.ray_cast(o + u * .5, -u, .5); return .03 if q[0] is None else .5 - q[3]
+    def front(h, x, z):
+        """Her clothes' foremost place, x outward and z above her hips."""
+        o = h.spine(z) + h.v((x, 0, 0)); u = h.v((0, -1, 0)); u.z = 0; u.normalize(); q = h.T.ray_cast(o + u * .5, -u, .5); return o if q[0] is None else q[0]
+    def along(h, z, xs, lift, off, down=0.):
+        """Places for a hand laid across her front at that height, (wrist, fingers, palm), from the middle outward: the fingers follow her round."""
+        L = []
+        for x in xs:
+            a, b = h.front(x, z), h.front(x - .8 * BODY['hand'], z + lift); d = h.Q.inverted() @ (b - a); d = h.C.Vector((h.g * d.x, d.y, d.z)); d.normalize(); n = h.C.Vector((d.y, -d.x, 0)); n = n if n.y > 0 else -n; n.normalize(); L.append((a - h.v(n) * off + h.v((0, 0, down)), tuple(d), tuple(n)))
+        return L
+    def on(h, z, d, off=0.): u = h.v(d); u.z = 0; return h.spine(z) + u.normalized() * (h.reach(z, d) + off)
+
+def _marks():
+    """Heights above her hip bone, once a character, at rest: `waist`, where she is narrowest from the front; `shelf`, where a hand on her hip finds hold below it; `bust`, the underside of her chest."""
+    if 'marks' not in BODY:
+        C = _k(); C.reset(C.arm); C.upd(); h = _Her(None, 0, pose=False); top = C.wpos('chest').z - h.O.z; Z = np.linspace(.02, top + .02, 14); W = np.array([h.reach(z, (1, 0, 0)) for z in Z]); i = int(W.argmin())
+        up = C.wpos('upperChest').z + .04 - h.O.z; Y = np.linspace(Z[i], up, 16); F = np.array([h.reach(y, (.25, -1, 0)) for y in Y]); j = int(F.argmax()); k = next((n for n in range(j + 1) if F[n] > F[0] + .35 * (F[j] - F[0])), 0)
+        lo = W[:i + 1].max(); shelf = max(float(Z[i]) - .035, next((float(Z[n]) for n in range(i, -1, -1) if W[n] > W[i] + .25 * (lo - W[i])), float(Z[i]))); BODY['marks'] = dict(waist=float(Z[i]), shelf=shelf, bust=float(Y[k]), half=float(W[i]), front=float(F[0]), full=float(F[j]))
+    return BODY['marks']
+
+def _solve(h, T, m, p, u, S, start, soft=1., near=None):
+    """The arm's seven angles that bring the wrist to T, the hand pointing along m, its palm looking along p, the upper arm as near to u as that allows, forearm and elbow out of her: least squares on her own bones."""
+    C = h.C; V, Qn = C.Vector, C.Quaternion; s, nm, B = h.g, h.nm, C.B; up, lo, ha = nm + 'UpperArm', nm + 'LowerArm', nm + 'Hand'; Qp = C.delta('upperChest'); d0, l0 = C.rest_dir(C.arm, up), C.rest_dir(C.arm, lo); h0 = C.REST['ehinge' + h.s]
+    a, b = C.REST['alen' + h.s]; M = B[ha].matrix_local.to_3x3(); xh, zh = M.col[0].normalized(), M.col[2].normalized(); H = C.hands.hand_of(B); m0, p0 = V((s * H.m[0], H.m[1], H.m[2])), V((s * H.pal[0], H.pal[1], H.pal[2])); R = math.radians; ru, rl = C.cap_of(up), C.cap_of(lo)
+    def go(x):
+        dr = C.dir_of(x[0], x[1], s); Q = Qp @ Qn(dr, R(x[2])) @ d0.rotation_difference(dr); E = S + Q @ d0 * a; Q = Q @ Qn(h0, R(x[3])) @ Qn(l0, R(x[4])); W = E + Q @ l0 * b; Q = Q @ Qn(xh, R(-x[5])) @ Qn(zh, R(x[6])); return E, W, Q @ m0, Q @ p0, Qp @ dr
+    lim = ((2, 5, 135), (4, -80, 80), (5, -52, 58), (6, -24, 24))
+    def res(x):
+        E, W, mm, pp, ud = go(x); r = [*((W - T) / .001), *((mm - m) / .10), *((pp - p) / .16), *((ud - u) / .30 * soft)]
+        for i, l0_, h0_ in lim: q = x[3] if i == 2 else x[i]; r.append((max(0., q - h0_) - max(0., l0_ - q)) / 3.)
+        r.append(x[2] / 200.)
+        for q, rr in ((S.lerp(E, .8), ru), (E, ru), (E.lerp(W, .4), rl), (E.lerp(W, .75), rl)): r.append(max(0., h.deep(q) + rr * .8) / .004)
+        for q, rr in ((S.lerp(E, .7), ru), (E, ru), (E.lerp(W, .33), rl), (E.lerp(W, .66), rl)): r.append(max(0., C.hull_pen(q, pressed=True)[0] + rr - .009) / .003)      # what clip.py would push away
+        return np.array(r)
+    best = None
+    for x0 in start if near is None else (near, *start):
+        x = np.array(x0, float); r = res(x); k = 1e-2
+        for _ in range(26):
+            J = np.stack([(res(x + .5 * e) - r) / .5 for e in np.eye(7)], 1); A = J.T @ J; ok = False
+            for _ in range(5):
+                dx = np.clip(-np.linalg.solve(A + k * np.diag(np.diag(A) + 1e-6), J.T @ r), -25, 25); r1 = res(x + dx)
+                if r1 @ r1 < r @ r: ok = True; break
+                k *= 5
+            if not ok: break
+            done = np.abs(dx).max() < .15 or r @ r - r1 @ r1 < 2e-3 * (r @ r); x, r, k = x + dx, r1, k / 4
+            if done: break
+        q = r @ r + (0. if near is None else .0004 * float(((x - near) ** 2).sum()))      # an arm on its way stays on the same side of its joints
+        if best is None or q < best[0]: best = (q, x)
+        if q < 5.: break
+    return best[1]
+
+START = ((35, -5, 0, 70, 0, 0, 0), (40, 25, 30, 90, -20, 0, 0), (45, -20, -20, 80, 10, 10, 0))
+def lay(c, f, s, T, m, p, u, ref='hips', w=1., push=None, gap=-.001, rounds=5, curl=24, spread=4, up=0., reach=0., fingers=None, soft=1., her=None, tries=None, out=False):
+    """A hand laid where it belongs, at frame f, on the body as it is keyed there: T the wrist (world), m where the fingers point, p where the palm looks, u where the upper arm points (all as her `ref` bone sees them, x outward on side s). push: the direction in which it is then moved until the
+    skin of the hand is `gap` off her clothes. out: only ever moved away from her. tries: other (T, m, p) in turn, until the arm reaches one without going through her (a full chest and short arms). Keyed as the arm's own angles, and by hand_ik with weight w, so that it stays there while she sways. fingers: curls by name on top of curl. -> the wrist"""
+    C = _k(); V = C.Vector; g = 1 if s == 'L' else -1; arm(c, f, s, 40, 0, curl=curl, spread=spread, up=up, reach=reach); c.key(f, {f'arm{s}.out': 40, f'hand{s}.w': 0} | {f'{n}{s}.curl': v for n, v in (fingers or {}).items()}); ref = c.ik.get(s, ref); c.hand_ik(s, ref) if w else 0; keep = c.drag; c.drag = {}      # what is solved here is the pose of this frame, before anything trails
+    C.pose_frame(c, f, ik=False); h = her.see('hips' if out else ref); uw = h.v(u).normalized(); dirn = h.v(push).normalized() if push else None; nm = h.nm
+    S = C.wpos(nm + 'UpperArm'); pts = lambda: max(max(h.deep(q), C.hull_pen(q, pressed=True)[0]) + r for q, r in C.arm_points(s)[1:5]); best = None; far = .965 * BODY['arm']; done = c.__dict__.setdefault('laid', {}); near = max((q for q in done if q[0] == s and q[1] < f), key=lambda q: q[1], default=None); near = None if near is None else np.array(done[near][0]); memo = c.__dict__.setdefault('found', {}); kk = (s, tries and tries[0]); sl = 0; L = [(T, m, p)] if not tries else tries[1][max(0, memo.get(kk, 0) - 1):]
+    for T, m, p in L:
+        T = V(T); mw = h.v(m).normalized(); pw = h.v(p); pw = (pw - mw * pw.dot(mw)).normalized(); x = None
+        for i in range(rounds if push else 1):
+            T = S + (T - S) * min(1., far / (T - S).length); x = _solve(h, T, mw, pw, uw, S, START if x is None else (x,), soft, near if x is None else None); _put(C, s, x)
+            if not push: break
+            e = max(h.deep(C.arm.matrix_world @ C.P[b].matrix @ q) for b, q in C.hand_skin(s)) + gap
+            if w: e = max(e, C.hull_pen(T, pressed=True)[0] + C.cap_of(nm + 'Hand') + .0045)      # as near as clip.py lets a wrist come
+            if abs(e) < .0012 or out and e < 0: break
+            T = T + dirn * max(-.03, min(.03, e))
+        _put(C, s, x); off = (C.wpos(nm + 'Hand') - T).length; bad = off + 2 * max(0., pts() - .011)
+        if best is None or bad < best[0] - .002: best = (bad, x, C.wpos(nm + 'Hand').copy(), sl)
+        if bad < .005: break
+        sl += 1
+    _, x, T, sl = best; memo[kk] = max(0, memo.get(kk, 0) - 1) + sl; t = h.see(ref).said(T)
+    c.key(f, {f'arm{s}.out': x[0], f'arm{s}.fwd': x[1], f'arm{s}.twist': x[2], f'elbow{s}': x[3], f'forearm{s}.twist': x[4], f'hand{s}.bend': x[5], f'hand{s}.side': x[6], f'hand{s}.w': w, f'hand{s}.x': g * t[0], f'hand{s}.y': t[1], f'hand{s}.z': t[2]})
+    if w and best[0] > .014 and ('said', kk) not in memo: memo['said', kk] = 1; print(f'NOTE {c.name}: the {nm} hand does not come where it should ({tries[0] if tries else "place"}, {best[0] * 1000:.0f} thousandths): her build or sleeve leaves no room; another kind suits her better')
+    _put(C, s, x); done[s, float(f)] = ([float(q) for q in x], *_hand_at(C, s), curl); c.__dict__.setdefault('rests', {})[s, float(f)] = (ref, t, *_hand_at(C, s, ref)[1:], dict(curl=curl, spread=spread, up=up, reach=reach, fingers=fingers, soft=soft, w=w))
+    if w: _clear(C, c, f, s, x)
+    c.drag = keep; return T
+
+def stay(c, f, s, since):
+    """The hand at frame f where it was laid at frame `since`, seen from the bone it goes with; the arm solved anew. What rests on her does not wander."""
+    ref, t, m, p, u, k = c.rests[s, float(since)]; c.key(f, {f'shoulder{s}.up': k['up'], f'shoulder{s}.fwd': k['reach']}); h = _Her(c, f, s, ref); return lay(c, f, s, h.O + h.v(t), m, p, u, ref=ref, her=h, **k)
+
+def _hand_at(C, s, ref='hips'):
+    """Where a hand is and how it lies, as posed: wrist, fingers, palm, upper arm, seen from her hips (x outward on its side)."""
+    nm, g = C.SIDES[s]; H = C.hands.hand_of(C.B); D = C.delta(nm + 'Hand'); V = C.Vector; q = C.delta(ref).inverted(); W = C.wpos(nm + 'Hand'); f = lambda v: (lambda y: (g * y.x, y.y, y.z))(q @ v)
+    return f(W - C.wpos(ref)), f(D @ V((g * H.m[0], H.m[1], H.m[2]))), f(D @ V((g * H.pal[0], H.pal[1], H.pal[2]))), f((C.wpos(nm + 'LowerArm') - C.wpos(nm + 'UpperArm')).normalized())
+
+def travel(c, a, b, s, swing=.22):
+    """A hand on its way between the frames a and b, where it was laid: carried round her in a low arc, never through her, the arm solved at every step. swing: how far the way bows out, of its length."""
+    C = _k(); D = c.laid; V = C.Vector; A, B = (D[s, float(q)] for q in (a, b)); d = (V(B[1]) - V(A[1])).length; n = 2 if b - a < 9 else 3
+    if d < .02 and V(A[2]).angle(V(B[2])) < .35: return
+    for i in range(1, n + 1):
+        t = i / (n + 1); e = t * t * (3 - 2 * t); mix = lambda j: tuple(p + (q - p) * e for p, q in zip(A[j], B[j])); f = a + (b - a) * t; h = _Her(c, f, s, 'hips'); T = V(mix(1)); o = V((.9, -.35 if min(A[1][1], B[1][1]) < .03 else .1, 0)); T += o * (swing * d * math.sin(math.pi * t))
+        lay(c, f, s, h.O + h.v(T), mix(2), mix(3), mix(4), ref=c.ik.get(s, 'chest'), push=(.9, -.4 if T.y < .0 else .3, 0), gap=.006, out=True, curl=A[5] + (B[5] - A[5]) * e + 6, her=h)
+
+def _clear(C, c, f, s, x):
+    """The keyed arm under a laid hand, held clear of her: clip.py would push it out by itself, and turn the hand with it. Only the side its elbow lies on counts (hand_to), so it may point elsewhere, and straighter, as near as there is room."""
+    nm, g = C.SIDES[s]; _put(C, s, x); S, E, W = C.wpos(nm + 'UpperArm'), C.wpos(nm + 'LowerArm'), C.wpos(nm + 'LowerArm', 'tail'); a, b = C.REST['alen' + s]; Q = C.delta('upperChest'); d0, h0, l0 = C.rest_dir(C.arm, nm + 'UpperArm'), C.REST['ehinge' + s], C.rest_dir(C.arm, nm + 'LowerArm'); V = C.Vector
+    if C.arm_pen(s, .0045) <= 0: return
+    ax = (W - S).normalized(); po = (E - S) - ax * (E - S).dot(ax); po.normalize(); L = []
+    for D in ((.85, -.10, -.5), (.62, -.62, -.48), (.70, .52, -.48), (.95, -.25, -.15), (.45, -.88, -.15)):
+        D = (Q @ V((g * D[0], D[1], D[2]))).normalized()
+        for t in (.2, .4, .6, .8, 1.):
+            for k in (1., .65, .35): L.append((math.degrees(ax.angle(D)) * t + 40 * (1 - k), t, k, D))
+    for _, t, k, D in sorted(L, key=lambda q: q[0]):
+        u = ax.lerp(D, t).normalized(); q = ax.rotation_difference(u) @ po; e = max(12., x[3] * k); r = math.radians(e); dist = math.sqrt(a * a + b * b + 2 * a * b * math.cos(r)); y = a * b * math.sin(r) / dist; d = (u * math.sqrt(max(0., a * a - y * y)) + q * y) / a; l = (u * dist - d * a) / b; d, l = Q.inverted() @ d, Q.inverted() @ l; n = 1.
+        if d.z > -.03: continue
+        for _ in range(12): n = math.sqrt(1 + min(1., abs(n * d.x)) ** 2 * min(1., abs(n * d.y)) ** 2)
+        o, w = math.degrees(math.asin(max(-1., min(1., g * n * d.x)))), math.degrees(math.asin(max(-1., min(1., -n * d.y)))); dr = C.dir_of(o, w, g); now = (d0.rotation_difference(dr) @ C.Quaternion(h0, r)) @ l0; i, j = now - dr * now.dot(dr), l - dr * l.dot(dr); tw = math.degrees(math.atan2(i.cross(j).dot(dr), i.dot(j)))
+        y_ = (o, w, tw, e, *x[4:]); _put(C, s, y_)
+        if C.arm_pen(s, .0045) <= 0: c.key(f, {f'arm{s}.out': o, f'arm{s}.fwd': w, f'arm{s}.twist': tw, f'elbow{s}': e}); return
+
+def _put(C, s, x):
+    """One arm exactly at the angles x, the rest of her as she is posed, nothing pushed."""
+    nm, g = C.SIDES[s]; C.set_limb('arm', s, C.delta('upperChest') @ C.dir_of(x[0], x[1], g), x[3], x[2]); C.P[nm + 'LowerArm'].rotation_quaternion = C.P[nm + 'LowerArm'].rotation_quaternion @ C.Quaternion((0, 1, 0), math.radians(x[4])); C.P[nm + 'Hand'].rotation_quaternion = (1, 0, 0, 0); C.rot(C.arm, nm + 'Hand', 'lx', -x[5]); C.rot(C.arm, nm + 'Hand', 'lz', x[6]); C.upd()
+
+def place(c, f, s, where, w=1., **k):
+    """An arm to a place on her, at frame f, after the body is keyed there; it is measured on her as she is dressed, whatever her build. where: 'loose' (hangs, close), 'hip' (on her hip), 'behind' and 'behind2' (small of her back; the second lies on the first), 'under' and 'over' (arms folded under her bust: the inner, the
+    outer one), 'lap' and 'lap2' (hands before her), 'elbow' (holds the other elbow), 'heart' (a hand on her breastbone), 'offer' (a palm held out), 'temple' and 'flick' (two fingers up beside her face, and thrown out from there), 'skirt' (holds her skirt out). k: as in lay()."""
+    C = _k(); M = _marks(); V = C.Vector; L = BODY['arm']; H = BODY['hand']; c.key(f, {f'shoulder{s}.up': k.get('up', 0.), f'shoulder{s}.fwd': k.get('reach', 0.)}); h = _Her(c, f, s, 'hips'); S = C.wpos(h.nm + 'UpperArm'); at = h.said
+    def go(T, m, p, u, **q): return lay(c, f, s, T, m, p, u, **{**q, 'her': h, **k, 'w': w * q.get('w', 1.)})
+    if where == 'loose':
+        T = S + V((h.g * .02, -.014, -.965 * L)); r = max(h.reach(max(.0, T.z - h.O.z + d), (1, 0, 0)) for d in (-.04, 0, .03)); T.x = h.spine(max(0., T.z - h.O.z)).x + h.g * (r + .012); T.z = S.z - math.sqrt(max((.93 * L) ** 2 - (T.x - S.x) ** 2, (.6 * L) ** 2)); q = h.Q.inverted(); loc = lambda a: (lambda y: (h.g * y.x, y.y, y.z))(q @ V((h.g * a[0], a[1], a[2])))
+        return go(T, loc((-.06, -.20, -1)), loc((-1, .35, 0)), loc((.22, .10, -1)), push=loc((1, 0, 0)), gap=.002, curl=26, spread=3, ref='chest')
+    if where == 'hip':
+        z = M['shelf'] - .016; k = dict(dict(up=-5.), **k); c.key(f, {f'shoulder{s}.up': k['up']}); C.pose_frame(c, f, ik=False); h.see('hips'); A, e = h.on(z, (1, .24, 0)), h.on(z - .045, (1, -.62, 0)); d = V((h.g * (q := h.Q.inverted() @ (e - A)).x, q.y, q.z)).normalized(); N = V((-d.y, d.x, 0)).normalized(); T = A + h.v(N) * .02      # the fingers follow her round to the front
+        return go(T, tuple(d), tuple(-N), (.78, .06, -.62), push=(1, .08, .1), gap=.002, curl=20, spread=5)
+    if where in ('behind', 'behind2'):
+        two = where[-1] == '2'; z = M['waist'] - .015 - .02 * two; T = h.on(z, (.02, 1, 0), .02 + .024 * two) + h.v((.035, 0, 0)); return go(T, (-.80, .02, -.55), (0, 1, 0), (.32, .55, -.76), push=(0, 1, 0), gap=-.001 if not two else .022, curl=26 if not two else 34)
+    if where in ('under', 'over', 'lap', 'lap2', 'heart'):                      # across her front, as far as her arm reaches round her
+        o = where in ('over', 'lap2'); low = where[:3] == 'lap'; k = dict(dict(reach=14 if not low else 9), **k); c.key(f, {f'shoulder{s}.fwd': k['reach']}); C.pose_frame(c, f, ik=False); h.see('hips')
+        z = (max(-.02, M['waist'] - .07) if low else at(C.wpos('neck'))[2] - .075 if where == 'heart' else M['bust'] - .022) + .012 * o; X = [-.03 + .014 * i for i in range(12)] if where != 'heart' else [.03 + .014 * i for i in range(6)]
+        Q = h.along(z, X, -.045 if low else .03 if where == 'heart' else .012 * (1 if o else -1), .02 + .02 * o); return go(*Q[0], (.50, -.08, -.86), tries=(where, Q), ref='hips' if low else 'chest', push=(0, -1, 0), gap=-.001 if not o else .02, curl=16, spread=3)
+    if where == 'elbow':                                                         # from behind her back
+        o = 'right' if s == 'L' else 'left'; z = min(M['waist'], at(C.wpos(o + 'LowerArm'))[2]) + .004; T = h.on(z, (-.35, 1, 0), .02); return go(T, (-.96, -.12, -.10), (-.1, -1, 0), (.30, .55, -.78), push=(0, 1, 0), curl=30)
+    if where == 'offer':
+        T = S + h.v((.44 * L, -.70 * L, -.48 * L)); return go(T, (.30, -.93, .12), (-.10, .12, 1), (.62, -.40, -.68), ref='chest', curl=12, spread=7)
+    if where in ('temple', 'flick'):
+        o = where == 'flick'; T = S + h.v((.115, -.40 * L, .04 * L) if o else (.062, -.40 * L, -.06 * L)); return go(T, (.34, -.12, .93) if o else (-.16, .08, .98), (-.35, -.93, .1) if o else (-.80, -.5, .1), (.50, -.34, -.80), ref='chest', fingers=dict(index=2, middle=4, ring=78, little=82, thumb=36), spread=0)
+    if where == 'skirt':
+        T = S + h.v((.115, -.05, -.90 * L)); return go(T, (.25, -.15, -.95), (-.6, .8, 0), (.52, -.02, -.85), ref='chest', push=(1, 0, 0), gap=.004, fingers=dict(index=48, middle=54, ring=40, little=30, thumb=26))
+    raise TypeError(f"place() does not know '{where}'")
+
+# who stands how: s is the side the weight is on. hip lifts on that side; x, z: hips (thousandths); hip, back, look: bend, side (toward s), turn (toward s); feet: how far each ankle stands from the middle (of its place at rest), forward, turned out, the free knee turned in; own, other: what the arm on that side does; face
+WAYS = dict(
+    loose=dict(x=16, z=-3, hip=(0, -4.5, 3), back=(-1, 7, -5), look=(1, -5, -3), feet=(.42, .74, 28, 6, 16, 6), own='loose', other='loose', face=dict(happy=.18)),
+    hip=dict(x=30, z=-4, hip=(1, -9, 5), back=(-3, 13, -8), look=(1, -7, -6), feet=(.30, .86, 40, 4, 24, 4), own='hip', other='loose', face=dict(happy=.15, smirk=.35)),
+    hips=dict(x=14, z=-1, hip=(-1, -4, 2), back=(-6, 6, -3), look=(-3, -4, -2), feet=(.55, .84, 18, 8, 18, 0), own='hip', other='hip', face=dict(happy=.12, grin=.30)),
+    behind=dict(x=16, z=-2, hip=(3, -4.5, 3), back=(-8, 6, -5), look=(4, -7, -4), feet=(.36, .52, 26, 2, 8, 10), own='behind', other='behind2', face=dict(happy=.28)),
+    arms=dict(x=22, z=-3, hip=(0, -6.5, 4), back=(-3, 9, -6), look=(-1, -6, -4), feet=(.34, .80, 34, 6, 22, 4), own='over', other='under', face=dict(happy=.05, smirk=.30)),
+    coy=dict(x=18, z=-6, hip=(2, -5.5, 4), back=(1, 6, -7), look=(5, 7, -6), feet=(.34, .46, 30, 0, 2, 14), own='behind', other='heart', face=dict(happy=.22, eyeHalf=.15)),
+    languid=dict(x=26, z=-7, hip=(2, -7.5, 5), back=(3, 9, -4), look=(4, 9, -3), feet=(.32, .70, 34, 6, 20, 8), own='loose', other='elbow', face=dict(happy=.10, eyeHalf=.45)),
+    lap=dict(x=12, z=-2, hip=(1, -3.5, 2), back=(1, 5, -3), look=(3, -5, -3), feet=(.36, .42, 14, 2, 6, 8), own='lap', other='lap2', face=dict(happy=.25)))
+WAIT = dict(hip=108, hips=96, behind=120, arms=108, coy=114, languid=126, lap=108)
+
+def _trunk(c, f, W, s, pop=1., tilt=1., dx=0., dz=0., dhip=(0, 0, 0), dback=(0, 0, 0), dlook=(0, 0, 0)):
+    """The body of one of WAYS at frame f, on side s, and what is added to it there (sides and turns toward s)."""
+    g = 1 if s == 'L' else -1; t = lambda a, d, k=1.: (a[0] + d[0], g * (a[1] * k + d[1]), g * (a[2] * k + d[2])); body(c, f, g * (W['x'] * pop + dx), 0, W['z'] + dz, t(W['hip'], dhip, pop), t(W['back'], dback, pop), t(W['look'], dlook, tilt))
+
+def _feet(W, s, narrow=1.):
+    """Where her feet stand: (offsets, turns, the free knee's turn)."""
+    a, b, fw, ya, yb, kn = W['feet']; o = 'R' if s == 'L' else 'L'; A = BODY['ankle']; g = 1 if s == 'L' else -1; k = min(1., max(.35, (BODY['hem'] - .02) / .2)); a, b = (1 - (1 - q) * narrow for q in (a, b)); u = U() * .001
+    return {s: (g * (a - 1) * A, 0), o: (-g * (b - 1) * A, -fw * u * k)}, {s: g * ya, o: -g * yb}, {f'knee{o}.turn': g * kn}
+
+def _arms(c, f, W, s, w=1.):
+    o = 'R' if s == 'L' else 'L'; Q = [(s, W['own']), (o, W['other'])]
+    for sd, q in sorted(Q, key=lambda x: x[1] in ('elbow', 'behind2', 'over', 'lap2')): stay(c, f, sd, 0) if f and q != 'loose' else place(c, f, sd, q, w)      # what lies on the other hand comes after it
+
+def _wave(c, f, t, kind, W, side, pop=1., tilt=1., sway=1., glance=1., **d):
+    """Her body at frame f as stand() has it at t (0 to 1) of its loop; d: what a gesture adds."""
+    a = 2 * math.pi * t; k = dict(behind=1.9, languid=1.3, hips=.8, arms=.8).get(kind, 1.) * sway; w, v, q = ((math.sin(a - z) + math.sin(z)) * k for z in (0., .35, .8)); e = glance * max(0., math.sin(a - 1.9)) ** 2; j = lambda n, *x: tuple(p + r for p, r in zip(x, d.get(n, (0, 0, 0))))
+    _trunk(c, f, W, side, pop, tilt, dx=4.5 * w + d.get('dx', 0), dz=-1.2 * abs(w) + d.get('dz', 0), dhip=j('dhip', 0, -1.3 * w, .8 * w), dback=j('dback', 0, 1.8 * v, -1.2 * v), dlook=j('dlook', -1.5 * e, -1.2 * q + 2.5 * e, q + 8 * e))
+
+@_kept
+def stand(name='stand', kind='hip', side='R', frames=None, pop=1., sway=1., breath=1., tilt=1., narrow=1., face=None, glance=1.):
+    """How a grown woman stands and waits, a loop (feet close, the weight on `side`, that hip out, shoulders the other way): 'hip' (a hand on it, the other arm loose), 'hips' (both hands), 'behind' (hands joined behind her back, chest open, a slow sway), 'arms' (folded under her bust), 'coy' (a hand at her collarbone, the elbow in
+    the other hand), 'languid' (holds her own elbow, heavy lids), 'lap' (hands together before her), 'loose' (both arms hang, close). Hands are laid on her as she is built and dressed (place()). pop: how far the hip goes out; sway, breath: how much of either; tilt: of the head; narrow: how close the feet (0: as at rest); face: other
+    expressions than the kind's, {'smirk': .5}; glance: how far eyes and head wander once a loop. side='L' mirrors her."""
+    if kind not in WAYS: raise TypeError(f'stand() knows {tuple(WAYS)}, not {kind}')
+    W = WAYS[kind]; n = frames or WAIT.get(kind, 108); c = Clip(name, n, loop=True); g = 1 if side == 'L' else -1; follow(c, 2.4, 0.); at, yaw, kn = _feet(W, side, narrow); c.stand(at, yaw); c.key(0, kn)
+    for i, t in enumerate((0., .125, .25, .375, .5, .625, .75, .875)):     # one slow wave of the weight a loop, the trunk after the hips, the head after both
+        _wave(c, t * n, t, kind, W, side, pop, tilt, sway, glance); _arms(c, t * n, W, side) if i % 2 == 0 else None
+    return _alive(c, n, W, side, breath, face, glance)
+
+def _alive(c, n, W, side, breath, face, glance):
+    P = n / 2.; l = c.layer('breath')
+    for i in range(2):
+        for t, v in ((0, 0), (.11, .16), (.22, .54), (.33, .88), (.44, 1), (.58, .84), (.72, .48), (.86, .14)): l.key((i + t) * P, {'chest.bend': -1.8 * breath * v, 'upperChest.bend': -1.4 * breath * v, 'neck.bend': 2. * breath * v, 'shoulderL.up': 2.6 * breath * v, 'shoulderR.up': 2.3 * breath * v, 'root.z': .0016 * breath * v * U()})
+    F = dict(W['face'], **(face or {})); lk = 'Left' if side == 'L' else 'Right'; c.key(0, {'face.' + k: v for k, v in F.items()}).key(0, {'face.blink': 0, f'face.look{lk}': 0}); T = lambda t: t * n
+    for t, v in ((.40, 0), (.44, .55), (.62, .5), (.67, 0)): c.key(T(t), {f'face.look{lk}': v * glance})
+    for t in (.42, .69, .93):
+        for d, v in ((-2, 0), (0, 1), (1, 1), (4, 0)): c.key(T(t) + d, {'face.blink': v})
+    return c
+
+SETTLED = dict(x=STAND['x'], z=-9, hip=STAND['hip'], back=STAND['back'], look=STAND['look'], feet=(1, 1, 0, 0, 0, 0), own=None, other=None, face=dict(happy=.17))
+LONG = dict(pose=60, salute=56, invite=72, bow=78, curtsy=74, stretch=80)
+@_kept
+def gesture(name='act', kind='pose', base='loose', side='R', hand=None, frames=None, size=1., wink=None, face=None):
+    """One gesture with the upper arms low, from how she stands and back to it: base is the kind of stand() she waits in, with the same side: then the two follow on each other without a seam; or 'settle', as idle() begins (for who can fold her hands there: BODY['fold']; otherwise idle() holds her arms wide). 'pose' (the hip pops, a hand goes to it, the head tilts, a wink), 'salute' (two fingers flicked from beside her
+    face, a wink), 'invite' (leans in, holds out a palm, the fingers call), 'bow' (hands together before her), 'curtsy' (a foot behind, sinks, holds her skirt out), 'stretch' (hands behind her back, chest out, eyes shut, a happy sigh). hand: the one that acts (by itself the free one); size: of the body's part in it; wink: which eye ('L', 'R', '')."""
+    if kind not in LONG: raise TypeError(f'gesture() knows {tuple(LONG)}, not {kind}')
+    st = base == 'settle'
+    if st: side = 'L'
+    if not st and base not in WAYS: raise TypeError(f"base is 'settle' or one of {tuple(WAYS)}, not {base}")
+    W = dict(SETTLED, z=-9 * soft_knees()) if st else WAYS[base]; n = frames or LONG[kind]; k = n / LONG[kind]; c = Clip(name, n); K = lambda f: f * k; o = 'R' if side == 'L' else 'L'; own, other = side, o; hand = hand or ('R' if st else other); rest_ = 'L' if hand == 'R' else 'R'; z = size
+    wink = {None: hand if kind == 'salute' else side}.get(wink, wink) if kind in ('pose', 'salute') else ''; follow(c, 2.2, .6); c.drag = {g: v for g, v in c.drag.items() if g[:-1] not in ('arm', 'elbow', 'forearm', 'hand')}; at, yaw, kn = ({}, {}, {}) if st else _feet(W, side); c.key(0, kn) if kn else None
+    B = lambda f, **d: _wave(c, K(f), 0., base, W, side, **d); g = 1 if side == 'L' else -1
+    def home(f, sides='LR'):
+        for sd, q in sorted(((own, W['own']), (other, W['other'])), key=lambda x: x[1] in ('elbow', 'behind2', 'over', 'lap2')):
+            if sd not in sides: continue
+            if st: _settled(c, K(f), sd)
+            elif f and f < LONG[kind] and (sd, 0.) in c.rests and max(b for a, b in c.laid if a == sd) in same[sd]: stay(c, K(f), sd, 0.); same[sd].add(K(f))
+            elif f == LONG[kind]: stay(c, K(f), sd, 0.)
+            else: place(c, K(f), sd, q); same[sd] = {K(f)}
+    def go(f, sd, where, w=1., **m):
+        """The arm at a place at frame f, and on its way there from where it was last laid."""
+        L = [q for s_, q in c.laid if s_ == sd and q < K(f)]; L0 = held.get(sd); held[sd] = (where, L0[1] if L0 and L0[0] == where else K(f)) if where else None
+        if not where: home(f, sd)
+        elif L0 and L0[0] == where: stay(c, K(f), sd, L0[1])
+        else: place(c, K(f), sd, where, w, **m)
+        if L and K(f) - max(L) > 5 * k: way.append((max(L), K(f), sd))
+    way = []; held = {}; same = dict(L=set(), R=set())
+    B(0); home(0); F = {'blink': 0, **W['face']}; T = []
+    if kind == 'pose':
+        p = [(5, .0, dict(dz=-9 * z, dx=-7 * z, dhip=(2, 3 * z, 0), dlook=(4, 3, 0))), (15, 1, dict(dx=17 * z, dz=1, dhip=(-1, -8 * z, 4), dback=(-3, 8 * z, -4), dlook=(-1, -12 * z, 5))), (20, 1, dict(dx=14 * z, dz=0, dhip=(0, -6.5 * z, 4), dback=(-2, 6.5 * z, -4), dlook=(0, -10 * z, 5))), (41, 1, dict(dx=15 * z, dz=0, dhip=(0, -7 * z, 4), dback=(-3, 7 * z, -4), dlook=(0, -11 * z, 6))), (51, 0, dict(dx=-2, dz=-4, dhip=(0, 1, 0), dlook=(2, 1, 0)))]
+        for f, _, d in p: B(f, **d)
+        a = own if st or W['own'] == 'loose' or W['own'] is None else None; hs = own if st else a or other; keep = [q for q in 'LR' if q != hs]
+        for f in (15, 20, 41): go(f, hs, 'hip'); [home(f, q) for q in keep if not st]
+        T = [(6, dict(W['face'])), (14, dict(happy=.2, grin=.55)), (42, dict(happy=.2, grin=.5)), (52, dict(W['face']))]; w0, w1 = 19, 33
+    if kind == 'salute':
+        for f, d in ((4, dict(dz=-6 * z, dlook=(4, 0, 0))), (13, dict(dback=(-2, 0, 0), dlook=(-2, -4 * z, 0))), (19, dict(dz=-2, dback=(2, 2, 0), dlook=(-3, -8 * z, 3))), (36, dict(dback=(1, 2, 0), dlook=(-2, -8 * z, 4))), (47, dict(dz=-3, dlook=(2, 0, 0)))): B(f, **d)
+        go(13, hand, 'temple'); [home(f, rest_) for f in (13, 36) if not st]
+        go(20, hand, 'flick'); go(36, hand, 'flick')
+        T = [(5, dict(W['face'])), (14, dict(happy=.2, grin=.5)), (38, dict(happy=.2, grin=.5)), (48, dict(W['face']))]; w0, w1 = 18, 31
+    if kind == 'invite':
+        for f, d in ((5, dict(dz=-4, dlook=(3, 0, 0), dback=(-2, 0, 0))), (17, dict(dz=-6 * z, dhip=(6 * z, 0, 0), dback=(7 * z, 0, 5), dlook=(-9 * z, -7 * z, -2))), (30, dict(dz=-5 * z, dhip=(5 * z, 0, 0), dback=(6 * z, 0, 5), dlook=(-7 * z, -10 * z, -2))), (48, dict(dz=-6 * z, dhip=(6 * z, 0, 0), dback=(7 * z, 0, 5), dlook=(-8 * z, -9 * z, -2))), (61, dict(dz=-3, dlook=(2, 0, 0)))): B(f, **d)
+        for f in (17, 48): go(f, hand, 'offer'); home(f, rest_) if not st else None
+        for f, q in ((24, 10), (29, 52), (34, 14), (40, 48), (46, 12)): c.key(K(f), {f'fingers{hand}.curl': q, f'index{hand}.curl': q * .8, f'ring{hand}.curl': q * 1.1, f'little{hand}.curl': q * 1.15})
+        T = [(6, dict(W['face'])), (17, dict(happy=.3, smileopen=.35, eyeHalf=.25)), (48, dict(happy=.3, smileopen=.3, eyeHalf=.25)), (60, dict(W['face']))]
+    if kind == 'bow':
+        for f, d in ((6, dict(dback=(-3, 0, 0), dlook=(-3, 0, 0))), (15, dict(dback=(1, 0, 0), dlook=(1, 0, 0))), (29, dict(dz=-5, dhip=(11 * z, 0, 0), dback=(15 * z, -W['back'][1] * .6, -W['back'][2] * .6), dlook=(9 * z, -W['look'][1] * .7, -W['look'][2] * .7))), (46, dict(dz=-5, dhip=(12 * z, 0, 0), dback=(16 * z, -W['back'][1] * .6, -W['back'][2] * .6), dlook=(10 * z, -W['look'][1] * .7, -W['look'][2] * .7))), (63, dict(dback=(-2, 0, 0), dlook=(-3, 0, 0))), (70, dict())): B(f, **d)
+        for f in (16, 29, 46, 62): go(f, own, 'lap'); go(f, other, 'lap2')
+        T = [(12, dict(happy=.35)), (28, dict(happy=1.)), (48, dict(happy=1.)), (62, dict(happy=.4)), (72, dict(W['face']))]
+    if kind == 'curtsy':
+        q = min(1., max(.35, (BODY['hem'] - .02) / .2)); leg = BODY['leg']; a0 = at.get(o, (0, 0))
+        for f, d in ((6, dict(dz=2, dback=(-2, 0, 0))), (17, dict(dz=-10 * q, dback=(-3, 0, 0), dlook=(1, 0, 0))), (30, dict(dz=-52 * z * q, dhip=(5 * z, 2, 0), dback=(6 * z, -2, 0), dlook=(10 * z, -5, 0))), (43, dict(dz=-54 * z * q, dhip=(5 * z, 2, 0), dback=(6 * z, -2, 0), dlook=(10 * z, -7, 0))), (56, dict(dz=-6, dback=(-2, 0, 0), dlook=(-4, 0, 0)))): B(f, **d)
+        c.plant(side, 0, n + 1, at=at.get(side, (0, 0)), yaw=yaw.get(side, 0.)); c.plant(o, 0, K(8), at=a0, yaw=yaw.get(o, 0.), off=18, roll=(0, K(5)), lift=.02); c.plant(o, K(19), K(48), at=(a0[0] + g * .55 * BODY['ankle'], .20 * leg * q), yaw=yaw.get(o, 0.) * .6, strike=-24, off=30, roll=(1e4, 1e4), lift=.02); c.plant(o, K(60), n + 1, at=a0, yaw=yaw.get(o, 0.), strike=-14, roll=(K(5), 0), lift=.02)
+        for f in (17, 30, 43): go(f, own, 'skirt'); go(f, other, 'skirt')
+        T = [(14, dict(happy=.35)), (29, dict(happy=.95)), (44, dict(happy=.95)), (58, dict(happy=.3)), (68, dict(W['face']))]
+    if kind == 'stretch':
+        for f, d in ((6, dict(dz=-5, dback=(4, 0, 0), dlook=(5, 0, 0))), (18, dict(dback=(1, 0, 0), dlook=(4, 0, 0))), (32, dict(dz=5, dhip=(5 * z, 0, 0), dback=(-13 * z, 0, 0), dlook=(-10 * z, -5, 0))), (48, dict(dz=5, dhip=(5 * z, 0, 0), dback=(-14 * z, 3, 0), dlook=(-11 * z, -9, 0))), (59, dict(dz=-9, dback=(5, 0, 0), dlook=(6, 0, 0))), (71, dict(dlook=(-1, 0, 0)))): B(f, **d)
+        for f in (18, 32, 48, 58): go(f, own, 'behind', up=5 if f in (32, 48) else 0); go(f, other, 'behind2', up=5 if f in (32, 48) else 0)
+        T = [(16, dict(W['face'])), (28, dict(happy=.2, eyeJoy=.0, blink=1, smile=.4)), (50, dict(happy=.2, blink=1, smile=.4)), (58, dict(happy=.3, blink=0, oh=.35)), (68, dict(W['face']))]
+    if kind != 'curtsy': c.stand(at, yaw)
+    B(LONG[kind])
+    for sd in 'LR': go(LONG[kind], sd, None)
+    for a, b, sd in way: travel(c, a, b, sd)
+    names = {q for _, d in T for q in d} | set(F); face = face or {}
+    for f, d in [(0, F), *T, (LONG[kind], F)]: c.key(K(f), {'face.' + q: d.get(q, 0.) for q in names})
+    if face: c.key(K(T[1][0]), {'face.' + q: v for q, v in face.items()}).key(K(T[-2][0]), {'face.' + q: v for q, v in face.items()}); [c.key(K(f), {'face.' + q: F.get(q, 0.) for q in face}) for f in (0, LONG[kind])]
+    if wink:
+        q = 'face.blink' + ('Left' if wink == 'L' else 'Right')
+        for f, v in ((0, 0), (w0 - 3, 0), (w0, 1), (w1, 1), (w1 + 4, 0)): c.key(K(f), {q: v})
+    elif kind == 'invite':
+        for f, v in ((9, 0), (11, 1), (12, 1), (16, 0)): c.key(K(f), {'face.blink': v})
+    return c
+
+def _settled(c, f, s):
+    """The arm of settle() as plain angles, for a clip that takes the hand elsewhere: folded hands are held by hand_ik, and stay so."""
+    fold(c, f, sides=s); arm(c, f, s, *rest(s, (FOLD[0] + (BODY.get('fold') or (0, 0, 0))[2],) + FOLD[1:])); c.hand_ik(s, 'chest'); w = c.keys.get(f'hand{s}.w', {}).get(float(f), (0.,))[0]; c.key(f, {f'hand{s}.w': w}); C = _k(); C.pose_frame(c, f); x = [c.keys[q][float(f)][0] for q in (f'arm{s}.out', f'arm{s}.fwd', f'arm{s}.twist', f'elbow{s}', f'forearm{s}.twist', f'hand{s}.bend', f'hand{s}.side')]; at = _hand_at(C, s); c.__dict__.setdefault('laid', {})[s, float(f)] = (x, *at, 25)
+    if not w: h = _Her(c, f, s, 'chest', pose=False); t = h.said(C.wpos(h.nm + 'Hand')); c.key(f, {f'hand{s}.x': h.g * t[0], f'hand{s}.y': t[1], f'hand{s}.z': t[2]})

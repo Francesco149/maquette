@@ -83,11 +83,16 @@ Make it hers with few, large decisions: carriage, tempo, size, one pose held lon
 
 ```python
 c = moves.walk('walk', step=.62, bounce=1.2, sway=.8, swing=1.1, out=27)   # idle, walk, march, jump, greet; the parameters are in mq/moves.py (read that one function, not the file)
+c = moves.stand('idle', 'hip', side='R')       # how a grown woman waits (loop): hip hips behind arms coy languid lap loose; pop sway breath tilt narrow glance face={'smirk': .5}
+c = moves.gesture('act', 'pose', base='hip', side='R')      # one-shot with the upper arms low: pose salute invite bow curtsy stretch; base and side: the stand() it leaves and comes back to, without a seam
 c.add(head__side=3)                          # a constant offset on any channel, over the whole clip
 l = c.layer(); l.key(0, {'armR.fwd': 0}).key(9, {'armR.fwd': 12}).key(18, {'armR.fwd': 0})   # an added layer: a correction without touching the keys under it
 moves.arm(c, 20, 'R', out, fwd, twist, elbow, roll, bend, side, curl)       # a whole arm, or moves.body(c, f, x, y, z, hip, back, look), in one call
 ```
 `BODY` holds her measures (leg, arm, hang, sash, lapel, hem ...).
+
+`stand` and `gesture` lay each hand on her as she is built and dressed (`moves.place(c, f, 'R', 'hip')` does it for one hand in a clip of yours, once the body is keyed at f; `moves.travel` carries it there round her). Who is who: `hip` teasing, sure of herself; `hips` proud, bossy; `behind` sweet, playful; `arms` cool, unimpressed; `coy` tender, a hand
+on her breastbone; `languid` sleepy, lazy; `lap` gentle, well-mannered; `loose` plain. A `NOTE ... does not come where it should` means short arms or thick cuffs round a full chest leave no room: `arms`, `coy`, `lap` and `bow` are the ones that ask for it; take `hip`, `hips`, `behind` or `languid`. The first call takes 5 to 10 seconds a clip; it is kept in `out/laid`.
 
 ## Channels (degrees unless said; a channel you never key stays at the rest pose)
 
