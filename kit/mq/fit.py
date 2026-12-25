@@ -2,7 +2,7 @@
 
 Clothes were once moved from body to body point by point, each point pushed off the skin for itself: stripes tore, a card crumpled. Here the SPACE round the body is bent instead (Field): where the donor's skin has to go two fingers
 out to become the frame's, everything that lies there goes along, shirt, button and trim by the same way. What must keep its shape (stiff) then takes the one place, turn and size that comes nearest to where its points were sent."""
-import bpy, json, math, fnmatch
+import bpy, json, math, fnmatch, functools
 import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
@@ -211,7 +211,12 @@ def under(P0, P, n0, n, T0, X, F, wide=.035, back=.02, most=.004, rounds=4):
 def layers(X0, X, F, order, T0, T1, only=None, hard=()):
     """Garments of one body carried to another keep their order: what lay over a piece lies over it by as much (up to 4 mm), looked at from both sides; small things (a button, a buckle) go with the cloth they are on.
     X0, X: the points of each part before and now; F their faces; order: the item's layer, then how far off the skin; T0, T1: her skin before and now; only: how much each point may move; hard: numbers of the parts that are no cloth. -> new points, the furthest move."""
-    X = list(X); d = [np.nan_to_num(closest(T0, x, .05)[2], nan=.05) for x in X0]; big = sorted([i for i, x in enumerate(X0) if len(x) >= 24 and np.ptp(x, 0).max() > .08 and i not in hard], key=lambda i: (order[i], np.median(d[i]))); gone = {}; far = 0.
+    X = list(X); d = [np.nan_to_num(closest(T0, x, .05)[2], nan=.05) for x in X0]; big = [i for i, x in enumerate(X0) if len(x) >= 24 and np.ptp(x, 0).max() > .08 and i not in hard]; gone = {}; far = 0.; T_ = {i: tree(X0[i], F[i]) for i in big}
+    def over(i, j):
+        """Which of two lies further out: by the item's layer, then where they meet (all in all a skirt stands further off her than the blouse over its waist)."""
+        if order[i] != order[j]: return -1 if order[i] < order[j] else 1
+        a, b = (d[p][~np.isnan(closest(T_[q], X0[p], .03)[2])] for p, q in ((i, j), (j, i))); a, b = (a, b) if min(len(a), len(b)) > 5 else (d[i], d[j]); return float(np.median(a) - np.median(b))
+    big = sorted(big, key=functools.cmp_to_key(over))
     def joined(ids, P): k = np.cumsum([0] + [len(P[i]) for i in ids]); return tree(np.vstack([P[i] for i in ids]), [[a + k[n] for a in q] for n, i in enumerate(ids) for q in F[i]])
     def out(T, P): C, N, _ = closest(T, P, .2); v = P - C; l = np.linalg.norm(v, axis=1)[:, None]; v = np.where(l > 1e-3, v / np.maximum(l, 1e-9), N); return np.where((v * N).sum(1)[:, None] < 0, -v, v)
     n0, n1 = [out(T0, x) for x in X0], [out(T1, x) for x in X]
