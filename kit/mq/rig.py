@@ -255,7 +255,7 @@ class Rig:
 
     def sleeve_chains(s):
         """A wide sleeve is cloth with bones of its own, spread over it (sleeve.py); a tight one follows its arm."""
-        s.sleeve = {}; s.sheets = {}; s.sheet_w = {}; s.sheet_D = {}
+        s.sleeve = {}; s.sheets = {}; s.sheet_w = {}; s.sheet_D = {}; s.cuffs = {}
         for n, c in s.cls.items():
             if c != 'sleeve': continue
             V = s.V(n); sx = '.L' if V[:, 0].mean() > 0 else '.R'; sd = side(sx); a0, el, wr = s.bones[sd + 'UpperArm'][0], s.bones[sd + 'LowerArm'][0], s.bones[sd + 'LowerArm'][1]; wide = bool(s.ob[n].get('shell', 0)) or SL.wide(V, a0, el, wr, s.R['elbow' + sx]); s.sleeve[n] = dict(side=sx, chain=None, sheet=wide)
@@ -264,6 +264,7 @@ class Rig:
             for k, i in enumerate(at): p = Vector(X[i]); near = lambda q, r: (p - q - (r - q) * max(0., min(1., (p - q).dot(r - q) / (r - q).length_squared))).length; s.add(names[k], p, p + Vector(y[k]) * .025, sd + ('UpperArm' if near(a0, el) < near(el, wr) else 'LowerArm'), Vector(z[k]))
             edge = [i for L in SL.loops_of(F) if not set(L) & set(hole) for i in L] or list(range(len(X))); s.chains[nm] = names; s.sheet_w[n] = SL.weights(D); s.sheet_D[n] = D; s.sheets[n] = dict(side=sd, name=nm, tube=tube, tuck=SL.TUCK, bones=names, cloth=len(X), quads=F, pins=list(hole), grip=s.grip(X, F, hole, sx), corner=int(min(edge, key=lambda i: X[i][2])), cuff=int(max(edge, key=lambda i: X[i][2])), watch=[int(i) for i in sorted(edge)[::max(1, len(edge) // 12)]] + [int(i) for i in at[::3]],
                 arm=s.arm_round(sx))
+            if s.sheets[n]['grip']: s.cuffs[sx[1:]] = np.array(X)[s.sheets[n]['grip']] * [1 if sx == '.L' else -1, 1, 1]
 
     def skirt_chains(s, N=8):
         s.skirt = {}
@@ -982,8 +983,9 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
         if hm and 'leftThumbMetacarpal' in s.bones:
             H_ = {**prop.sizes(HI), **s.conf.get('holds', {})}; nm, W = s.weights[hm[0].name]; k = np.argsort(nm); got, keep = s.known('hand', open(hands.__file__).read(), s.V(hm[0].name), sorted(nm), np.asarray(W)[:, k], [list(p) for b in sorted(s.bones) if b.startswith('left') and ('Hand' in b or any(f in b for f in FING)) for p in s.bones[b][:2]], repr(sorted(H_.items(), key=str)))
             shapes, holds = got or hands.solve(s.arm.data.bones, hm[0], H_); keep((shapes, holds)) if got is None else None
+        tucked = {sd: t for sd, X in s.cuffs.items() if shapes and (t := hands.tuck(s.arm.data.bones, hm[0], X)) is not None}
         held = prop.rig(s.arm, HI, hm[0], shapes, holds) if shapes else {}; s.cls.update({n: 'held' for h in held.values() for n in h['parts']})      # last: what she holds changes nothing about her
-        info = dict(kinds=s.kind, why=s.sorted.why, notes=s.sorted.notes, tails={n: dict(parent=t['parent'], off=t['off']) for n, t in s.tails.items()}, shapes=shapes, holds=holds, held=held, bones=len(s.bones), humanoid=sorted(hum), helpers=[h[0] for h in s.helper_spec], chains=s.chains, classes=s.cls, faults=s.faults,
+        info = dict(kinds=s.kind, why=s.sorted.why, notes=s.sorted.notes, tails={n: dict(parent=t['parent'], off=t['off']) for n, t in s.tails.items()}, shapes=shapes, holds=holds, tucked=tucked, held=held, bones=len(s.bones), humanoid=sorted(hum), helpers=[h[0] for h in s.helper_spec], chains=s.chains, classes=s.cls, faults=s.faults,
                     hands=getattr(s, 'hand_info', {}), skirt=getattr(s, 'skirt', {}), hair={g: dict(parts=h['parts']) for g, h in getattr(s, 'hair', {}).items()}, sheets=getattr(s, 'sheets', {}), soft=s.soft, cloth={k: v for k, v in s.conf.get('cloth', {}).items() if k != 'bones'})
         json.dump(info, open(s.ws + '/out/rig.json', 'w'), indent=1)
         bpy.ops.wm.save_as_mainfile(filepath=s.ws + '/out/rig.blend')

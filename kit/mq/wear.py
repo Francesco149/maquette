@@ -6,7 +6,7 @@ look.json: {"frame": "chibi", "wear": ["face/kaede", "ears/human", "hair/calico_
             "cage": {"hair/calico_bob": {"crown": {"wide": 1.08}, "top": {"up": -10}}}}
   params: numbers of a part turned for her: {"dress/knit": {"length": 1}}; that version is built from the part's model.py (its param() lines say what there is) and lies in the library as SLOT/NAME@length=1.
   face: her face, a preset or sliders, eye colour and painted marks, visage.py: {"preset": "gentle", "iris": "#5a86d8", "marks": ["freckles"]}. build: her figure, a preset or its controls (height, weight, bust, muscle ...), figure.py: {"preset": "curvy", "height": 1.05}. cage: a piece bent to fit her by a few named handles, cage.py. size: a hat larger or smaller, {"hat/helmet": 1.3}: one that was cut for thinner hair presses this hair flat, and her head looks squeezed; with the cage bring it down and forward until its rim covers where the hair ends. shape: dress.SLIDERS, 1 as the frame is (bust, belly, seat: 0). tint: a slot, an item or a part ("hair_ribbon*"; null: it keeps its own colours). skin: another skin; else the face's own, and the body takes it."""
-import bpy, sys, os, json, functools
+import bpy, sys, os, json, math, functools
 import numpy as np
 from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -20,6 +20,7 @@ from mq import outline as O
 from mq import hang as H
 A = np.array
 HAIR = ('hair', 'hair_top', 'hair_ornament')
+BARE = 250     # scalp seen beside a hat, in thousandths of her face's height squared: above this the crown is needed
 SOFT_OUT = ('under', 'socks', 'bottom', 'dress', 'top', 'waist', 'neck', 'arm')      # cloth that lies over cloth, by its layer
 
 def picture(o): return next(n for n in o.data.materials[0].node_tree.nodes if n.type == 'TEX_IMAGE')
@@ -69,7 +70,55 @@ def under_hat(X, hat, skull, gap=.004, inner=False, ease=0.):
         v.sort(axis=1); k = np.minimum(k, v[:, :8].mean(1))
     return skull.c + (X - skull.c) * k[:, None], n
 
-def main():
+def bare_scalp(sc, F_sc, over, H):
+    """How much of the scalp one sees, in thousandths of her face's height squared: from sixteen sides, level, a little from above and from below. Under hair it is a last resort, not a head of hair."""
+    own = K.tree(sc, F_sc); P = A([sc[list(q)].mean(0) for q in F_sc]); n = A([np.cross(sc[q[2]] - sc[q[0]], sc[q[-1]] - sc[q[1]]) / 2 for q in F_sc]); area = np.linalg.norm(n, axis=1); n /= area[:, None] + 1e-12; n *= np.sign((n * (P - sc.mean(0))).sum(1))[:, None]; most = 0.
+    for e in (-15, 5, 25):
+        for a in range(0, 360, 45 // 2 + 1):
+            a_, e_ = np.radians([a, e]); d = A([np.sin(a_) * np.cos(e_), -np.cos(a_) * np.cos(e_), np.sin(e_)]); see = 0.
+            for p, m, w in zip(P, n, area):
+                if m @ d > .15:
+                    o = Vector(p + m * .0005)
+                    if own.ray_cast(o, Vector(d), 2.)[0] is None and all(t.ray_cast(o, Vector(d), 2.)[0] is None for t in over): see += w * (m @ d)
+            most = max(most, see)
+    return most / H ** 2 * 1000
+
+def close_under(o, sc, faces, neck, chin, H):
+    """The head closed from below: the scalp ends at the nape and a face at its jaw, and between the two and the neck one looked into an empty head from the side and from behind. A shallow bowl from the neck up to
+    whatever comes first going out, face or scalp; skin where it meets the face, hair behind. It is part of the scalp's mesh, whose picture has hair in its left half and skin in its right."""
+    n = 32; me = o.data; old = [tuple(p.vertices) for p in me.polygons]; own = K.tree(sc, old); top = neck[:, 2].max(); ring = neck[neck[:, 2] > top - .012 * H / .08]; c = A([*ring[:, :2].mean(0), 0]); rn = np.linalg.norm(ring - c - [0, 0, 1] * ring, axis=1).mean(); lo = top - .16 * H; O_, skin = [], []
+    for j in range(n):
+        az = 2 * math.pi * j / n; d = A([math.sin(az), -math.cos(az), 0.]); got = None
+        for z in np.arange(max(lo, chin - .05 * H), chin + 1.6 * H, .03 * H):
+            hit = [(h[3], k) for k, t in enumerate((faces, own)) if (h := t.ray_cast(Vector(c + [0, 0, z]), Vector(d), .6))[0] is not None and h[3] > rn]
+            if hit: got = (min(hit), z); break
+        if got is None: return 0
+        (r, k), z = got; O_.append((max(r - .03 * H, rn * 1.05), z + .03 * H)); skin.append(k == 0)
+    R = A(O_); R[:, 1] = np.maximum(R[:, 1], lo); R[:, 1] = np.minimum(R[:, 1], np.maximum(np.maximum(np.roll(R[:, 1], 1), np.roll(R[:, 1], -1)), lo)); V, F_, sk = [], [], []; T = (0., .3, .65, 1.)
+    for t in T:
+        for j, (r, z) in enumerate(R): az = 2 * math.pi * j / n; q = rn * .6 + (r - rn * .6) * t; V.append(c + [math.sin(az) * q, -math.cos(az) * q, lo + (z - lo) * t ** 2])
+    for i in range(len(T) - 1):
+        for j in range(n): k = (j + 1) % n; F_.append((i * n + j, i * n + k, (i + 1) * n + k, (i + 1) * n + j)); sk.append(skin[j] and skin[k])
+    a_ = [abs((360 * j / n + 180) % 360 - 180) for j in range(n)]; up = R.copy()      # below the ears the face's back edge and the scalp's front edge do not meet either: there the bowl's rim goes on up behind both, skin wherever it stands behind the face: that edge is cut in steps, and hair behind it showed every one
+    was = skin
+    for i in range(1, 5):
+        now = []
+        for j in range(n):
+            az = 2 * math.pi * j / n; z = up[j][1] + .14 * H; hit = [(h[3], q) for q, t in enumerate((faces, own)) if (h := t.ray_cast(Vector(c + [0, 0, z]), Vector([math.sin(az), -math.cos(az), 0.]), .6))[0] is not None and h[3] > rn]; now.append(bool(hit) and min(hit)[1] == 0); up[j] = (min(hit)[0] - .03 * H if hit else up[j][0], z); V.append(c + [math.sin(az) * up[j][0], -math.cos(az) * up[j][0], z])
+        for j in range(n):
+            k = (j + 1) % n; b_ = (len(T) - 2 + i) * n
+            if 55 <= a_[j] <= 125 and 55 <= a_[k] <= 125: F_.append((b_ + j, b_ + k, b_ + n + k, b_ + n + j)); sk.append(was[j] or was[k] or now[j] or now[k])
+        was = now
+    V = A(V); q = V[list(F_[0])]
+    if np.cross(q[1] - q[0], q[2] - q[0])[2] > 0: F_ = [f[::-1] for f in F_]
+    b = len(sc); smooth = [p.use_smooth for p in me.polygons]; m = me.materials[0]; me.clear_geometry(); me.from_pydata(np.vstack([sc, V]).tolist(), [], old + [tuple(x + b for x in f) for f in F_]); me.polygons.foreach_set('use_smooth', [True] * len(me.polygons)); me.uv_layers or me.uv_layers.new(name='UVMap'); uv = me.uv_layers[0].data
+    if not me.materials: me.materials.append(m)
+    for p in me.polygons:
+        x0 = .6 if p.index >= len(old) and sk[p.index - len(old)] else .1
+        for a, l in enumerate(p.loop_indices): uv[l].uv = (x0 + .3 * (a % 4 in (1, 2)), .1 + .8 * (a % 4 in (2, 3)))
+    me.update(); C.weigh(o, [[('head', 1.)]] * len(me.vertices)); return len(F_)
+
+def main(crown=False):
     a = sys.argv[sys.argv.index('--') + 1:]; ws, lib = map(os.path.abspath, a[:2]); L = json.load(open(ws + '/look.json')); os.makedirs(ws + '/out', exist_ok=True); bpy.ops.wm.read_factory_settings(use_empty=True)
     F = C.Frame(lib, L['frame']); bd, bad = FG.resolve(L.get('build'), L['frame']); sh = dict(D.SLIDERS, **L.get('shape', {})); bad += [f'no slider {k}' for k in set(sh) - set(D.SLIDERS)]
     if bad: print('WEAR build:', '; '.join(bad)); sys.exit(1)
@@ -86,7 +135,7 @@ def main():
         if not os.path.exists(p + '/item.json'): print(f'WEAR no item {os.path.relpath(p, lib)}'); sys.exit(1)
         i = json.load(open(p + '/item.json')); i['ob'] = {n: o for n, o in C.load(p + '/item.blend').items() if not K.match(n, L.get('without', []))}; IT[it] = i
         if q and any(k in L.get('tint', {}) for k in (it, i['slot'])): was = C.load(f"{lib}/{L['frame']}/{it}/item.blend"); i['tone'] = tone([o for n, o in was.items() if not any(k == n or '*' in k and K.match(n, [k]) for k in L['tint'])]); [bpy.data.objects.remove(o) for o in was.values()]      # dyed as the part itself would be: a longer skirt is no other colour
-    if not any(i['slot'] in ('hat', 'hair_top') for i in IT.values()):      # hair that was made under a hat brings the crown it needs without one
+    if (crown or not any(i['slot'] == 'hat' for i in IT.values())) and not any(i['slot'] == 'hair_top' for i in IT.values()):      # hair that was made under a hat brings the crown it needs without one, or under one that hides less (a table on her head)
         for i in [i for i in IT.values() if i.get('crown')]:
             p = f"{lib}/{L['frame']}/{i['crown']}"
             if os.path.exists(p + '/item.json'): j = json.load(open(p + '/item.json')); j['ob'] = {n: o for n, o in C.load(p + '/item.blend').items() if not K.match(n, L.get('without', []))}; IT[i['crown']] = j; note.append('with ' + i['crown'])
@@ -111,7 +160,8 @@ def main():
     skull = K.Skull(F.face, L['frame'], wide(F.face['W'])); sc = mid(K.xyz(scalp), wide(F.face['W'])); hats = [K.tree(*join(h)) for h in of('hat')]
     if face and not hats:                                                # a forehead higher than the skull goes in under it, or it stands through a crown
         o = face['ob'][f['part']]; Q = K.xyz(o); up = K.smooth((Q[:, 2] - f['chin'] - 1.7 * f['H']) / (.5 * f['H']))[:, None]; U = skull.unit(Q); n_ = np.linalg.norm(U, axis=1)[:, None]; d = (skull.back(U * np.minimum(1, .975 / n_)) - Q) * up; C.through(o, lambda P: P + d); note.append(f'forehead in by {np.linalg.norm(d, axis=1).max() * 1000:.0f} mm')
-    if hats: [IT.pop(it) for it, i in list(IT.items()) if i['slot'] == 'hair_top']      # a crown is for bare heads: under a hat the hair ends as it was made
+    if hats and not crown: [IT.pop(it) for it, i in list(IT.items()) if i['slot'] == 'hair_top']      # under a hat that hides it the hair ends as it was made (a crown would bulge out through a visor that stands open); if a bare scalp shows after all, everything once more with the crown, see below
+    bare_ = not hats or bool(of('hair_top'))
     for i in of('hair', 'hair_top', 'hat', 'hair_ornament'):
         k = wide(i['W'])
         if abs(k - 1) > .005: [C.through(o, lambda Q: mid(Q, k)) for o in i['ob'].values()]
@@ -120,7 +170,7 @@ def main():
             for o in i['ob'].values():
                 if K.xyz(o)[:, 2].mean() > f['chin']: C.through(o, lambda Q: (Q - skull.c) * z + skull.c)
             note.append(f"{i['name']} {z:g} times as large")
-    if not hats:                                                         # hair lies outside the skull, whichever head it was made on: this gives every head its round
+    if bare_:                                                            # hair lies outside the skull, whichever head it was made on: this gives every head its round
         for i in of('hair', 'hair_top', 'hair_ornament'):
             old = X(i); V, Q_ = join(i); low = 1 - K.smooth((F.face['chin'] + F.face['H'] - V[:, 2]) / (.6 * F.face['H'])); Y = skull.lift(V, 1.02 if i['slot'] != 'hair_top' else 1.03, .045, Q_); V = V + (Y - V) * low[:, None]; w = np.linalg.norm(V - split_(old), axis=1).max()
             if w > .001: set_(i, split(i, V), old); note.append(f"{i['name']} out of the skull by up to {w * 1000:.0f} mm")
@@ -153,23 +203,31 @@ def main():
                 q = [n for n in q if n in new]
                 if q: r = K.rigid(np.vstack([old[n] for n in q]), np.vstack([new[n] for n in q]), .95, 1.05); new.update({n: r(old[n]) for n in q})
             set_(i, new, old); note.append(f"{i['name']} bent by its cage, up to {np.linalg.norm(split_(new) - split_(old), axis=1).max() * 1000:.0f} mm")
-    if not hats:
+    if bare_:
         for i in of('hair', 'hair_top'): sc, _ = under_hat(sc, K.tree(*join(i)), skull, .004, inner=True)      # and the scalp stays in under it
     for h in hats: sc, _ = under_hat(sc, h, skull, .006)
     C.put(scalp, sc); hats = [K.tree(*join(h)) for h in of('hat')]
     if face and hats:                                                    # a high forehead under a low hat
         o = face['ob'][f['part']]; Q = K.xyz(o); up = K.smooth((Q[:, 2] - f['chin'] - 1.5 * f['H']) / (.4 * f['H']))[:, None]
         for h in hats: Y, n = under_hat(Q, h, F.skull, .008); d = (Y - Q) * up; C.through(o, lambda P: P + d); Q = Q + d
+    if of('hair_top') and hats:                                          # hair and crown go in under the hat as one, or the lower would come through the upper
+        js = of('hair', 'hair_top'); ol = [X(i) for i in js]; V = np.vstack([split_(o) for o in ol]); c_ = np.cumsum([0] + [len(split_(o)) for o in ol])
+        for h in of('hat'): V, n = under_hat(V, K.tree(*join(h)), F.skull, ease=.5); note.append(f"{n} points of hair and crown under {h['name']}")
+        for i, o, a_, b_ in zip(js, ol, c_, c_[1:]): set_(i, split(i, V[a_:b_]), o)
     for i in of('hair'):
         old = X(i); V, _ = join(i); V0 = V.copy()
         if face and face['of'] != i['of']:
             T = K.tree(K.xyz(face['ob'][f['part']]), [tuple(p.vertices) for p in face['ob'][f['part']].data.polygons]); front = (V[:, 1] < f['ny'] + 1.0 * f['W']).astype(float); V, w = K.clear(V, [T], .003 * f['W'] / .046, reach=.35 * f['W'], wide=.12 * f['W'], only=front); note.append(f'hair off the face {w * 1000:.0f} mm')
-        for h in of('hat'):
+        for h in of('hat') if not of('hair_top') else []:
             HV, HQ = join(h); V, n = under_hat(V, K.tree(HV, HQ), F.skull, ease=.7); note.append(f"{n} points of hair under {h['name']}")
             if face: V, _ = K.clear(V, [K.tree(K.xyz(face['ob'][f['part']]), [tuple(p.vertices) for p in face['ob'][f['part']].data.polygons])], .003 * f['W'] / .046, reach=.2 * f['W'], wide=.12 * f['W'], only=(V[:, 1] < f['ny'] + 1.0 * f['W']).astype(float))
         body = [K.tree(F.skin.V, F.skin.F)] + [K.tree(*join(j)) for j in of('top', 'dress') if j['of'] != i['of']]; low = (V[:, 2] < F.bones['head'][0][2] + .01).astype(float)
         if low.any() and (len(body) > 1 or True): V, w = K.clear(V, body, .005, reach=.04, wide=.02, only=low); note.append(f'hair off the clothes {w * 1000:.0f} mm') if w > .001 else None
         set_(i, split(i, V), old)
+    if hats and not crown and any(i.get('crown') and os.path.exists(f"{lib}/{L['frame']}/{i['crown']}/item.json") for i in of('hair')) or hats and not crown and any(it.startswith('hair_top/') for it in L['wear']):
+        fq = [tuple(p.vertices) for p in scalp.data.polygons]; q = bare_scalp(K.xyz(scalp), fq, [K.tree(*join(i)) for i in of('hair', 'hat', 'ears', 'hair_ornament', 'face')] + [K.tree(F.skin.V, F.skin.F)], f['H']); print(f'SCALP bare under {of("hat")[0]["name"]}: {q:.0f}')
+        if q > BARE: print('WEAR once more, with the crown of her hair'); return main(True)
+    if face: close_under(scalp, K.xyz(scalp), K.tree(K.xyz(face['ob'][f['part']]), [tuple(p.vertices) for p in face['ob'][f['part']].data.polygons]), F.skin.V[np.abs(F.skin.V[:, 0]) < .1], f['chin'], f['H'])
     # cloth over cloth: the outer item goes out where the inner one is, the same way for all its parts
     worn = sorted(of(*SOFT_OUT), key=lambda i: i['layer'])
     for k, i in enumerate(worn):
@@ -265,7 +323,7 @@ def main():
         if t and g: dye(g, t, ref_hair if i['slot'] in ('hair', 'hair_top') and hair_ else i.get('tone') or tone(g))
         for n, o in i['ob'].items():
             if own_.get(n): dye([o], own_[n], tone([o]))
-    s = main_colour(hair_) if hair_ else skin; im = picture(scalp).image; im.pixels.foreach_set(np.tile([*s, 1.], (64, 1)).astype(np.float32).ravel()); im.pack()
+    s = main_colour(hair_) if hair_ else skin; im = picture(scalp).image; px = np.ones((8, 8, 4), np.float32); px[:, :4, :3] = s; px[:, 4:, :3] = skin; im.pixels.foreach_set(px.ravel()); im.pack()      # left hair, right skin (close_under)
     # as build.py leaves a model, and each part with the item it came from (an exported node carries it in its extras)
     from_ = {o.name_full: it for it, i in IT.items() for o in i['ob'].values()}; from_[scalp.name_full] = next((it for it, i in IT.items() if i['slot'] == 'hair'), 'frame')
     for _, o, *_ in todo: o['item'] = from_.get(o.name_full, 'frame')
