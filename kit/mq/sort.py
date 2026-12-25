@@ -35,7 +35,7 @@ def sectors(a, n=12): return len(set(((a + math.pi) / (2 * math.pi) * n).astype(
 
 class Sort:
     def __init__(s, parts, info, said=None):
-        s.P = {n: (np.asarray(p[0], float), *p[1:]) for n, p in parts.items()}; s.said = dict(said or {}); s.J = {k: np.array(v['at']) for k, v in info['joints'].items()}; s.R = {k: v['r'] for k, v in info['joints'].items()}; s.kind = {}; s.why = {}; s.notes = []; s.strung = {}
+        s.P = {n: (np.asarray(p[0], float), *p[1:]) for n, p in parts.items()}; s.said = dict(said or {}); s.J = {k: np.array(v['at']) for k, v in info['joints'].items()}; s.R = {k: v['r'] for k, v in info['joints'].items()}; s.kind = {}; s.why = {}; s.notes = []; s.strung = {}; s.group = {}
         s.D = {n: dense(p[0], p[1]) for n, p in s.P.items()}; s.lo = {n: p[0].min(0) for n, p in s.P.items()}; s.hi = {n: p[0].max(0) for n, p in s.P.items()}; s.size = {n: float((s.hi[n] - s.lo[n]).max()) for n in s.P}
         s.chin = (info.get('face') or {}).get('chin', s.J['neck'][2]); s.trees = {}; B = s.D['body']; J = s.J
         s.hx = (J['hip.L'][0] - J['hip.R'][0]) / 2; s.mx = (J['hip.L'][0] + J['hip.R'][0]) / 2; s.hz = (J['hip.L'][2] + J['hip.R'][2]) / 2; s.kz = (J['knee.L'][2] + J['knee.R'][2]) / 2; s.sz = min(J['shoulder.L'][2], J['shoulder.R'][2]); s.nz = J['neck'][2]
@@ -235,6 +235,7 @@ class Sort:
             g = grp[a] + grp[b]
             if max(np.max([s.hi[n] for n in g], 0) - np.min([s.lo[n] for n in g], 0)) < .12:
                 for n in g: grp[n] = g
+        s.group = grp
         for n in tiny:
             h = s.host(n, grp[n]); k = s.kind.get(h or '', '')
             if k == 'tail' or k.startswith('over:') and s.kind.get(k[5:]) == 'tail' or k.startswith('on:tail') : s.put(n, 'over:' + (h if k == 'tail' else k.split(':')[1]), 'a lock of it'); continue

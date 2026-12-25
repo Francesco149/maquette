@@ -32,6 +32,7 @@ from mq import soft
 from mq import sort
 from mq.motion import THIGH
 from mq import sleeve as SL                                              # brings SciPy along (deps.py)
+from mq import fasten
 from scipy import sparse
 from scipy.sparse.linalg import factorized
 from scipy.sparse.csgraph import dijkstra
@@ -660,9 +661,9 @@ class Rig:
             elif x in s.bones: s.weights[n] = ([x], np.ones((len(X), 1)))
             elif x not in s.ob or x == n: s.faults.append(f'{n}: {s.kind[n]}? no bone and no part of that name'); s.weights[n] = (['hips'], np.ones((len(X), 1)))
             else:
-                put(x)
+                put(x); g = [m for m in next((q for q in s.info.get('solid', []) if n in q), s.sorted.group.get(n, (n,))) if s.kind.get(m) == s.kind[n]]      # small things that touch are one: a bow's loops each with the spot nearest to it went two ways
                 if w == 'over': W, _ = s.copy_part(X, x); s.weights[n] = (list(s.weights[x][0]), s.smooth(n, W, 2))
-                else: names, W = spot(X, x, 4 if s.cls[x] in ('skirt', 'hair') else 2); s.weights[n] = (list(names), np.repeat(W, len(X), 0))
+                else: names, W = spot(np.vstack([s.V(m) for m in g]), x, 4 if s.cls[x] in ('skirt', 'hair') else 2); s.weights[n] = (list(names), np.repeat(W, len(X), 0))
             done.add(n)
         s.under_way = set(); [put(n) for n in s.kind]
         for n in [n for n in s.kind if s.word(n) == 'on' and s.kind.get(s.end_of(n)) == 'suit']:      # puffy cloth gives way under a pouch or a clasp, and stays under it
@@ -974,8 +975,8 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
             md = o.modifiers.new('rig', 'ARMATURE'); md.object = s.arm; o.parent = s.arm
 
     def run(s):
-        s.classify(); s.skeleton(); s.hair_chains(); s.sleeve_chains(); s.allowance(); s.trim_lining(); s.skirt_chains(); s.lift_inner(); s.tail_chains(); s.helpers(); soft.bones(s); s.build_armature(); s.weights = {}; s.girth()
-        s.skin_weights(); s.cloth_weights(); s.armholes(); s.tuck(); s.layers(); s.eased(); s.hair_weights(); s.tail_weights(); s.helper_weights(); s.lining(); s.turned_in(); s.under(); s.ornaments(); s.sewn_on(); soft.weigh(s); s.mount(); s.feet(); s.bind(); s.slim(); s.rehearse()
+        s.classify(); s.skeleton(); s.hair_chains(); s.sleeve_chains(); s.allowance(); s.trim_lining(); s.skirt_chains(); s.lift_inner(); s.tail_chains(); fasten.cape(s); s.helpers(); soft.bones(s); s.build_armature(); s.weights = {}; s.girth()
+        s.skin_weights(); s.cloth_weights(); s.armholes(); s.tuck(); s.layers(); s.eased(); fasten.sewn(s); s.hair_weights(); s.tail_weights(); s.helper_weights(); fasten.solid(s); fasten.elbow(s); s.lining(); s.turned_in(); s.under(); s.ornaments(); s.sewn_on(); soft.weigh(s); s.mount(); fasten.ends(s); s.feet(); s.bind(); s.slim(); s.rehearse()
         hum = {b: b for b in s.bones if not any(b.startswith(c + '.') for c in s.chains) and not b.endswith(('Helper', 'Twist', 'Soft')) and not b.startswith('sleeve_')}
         from mq import hands, prop; HI = s.info.get('held') or {}; hm = [o for n, o in s.ob.items() if n.startswith('hand') and s.V(n)[:, 0].mean() > 0]
         shapes = holds = {}
