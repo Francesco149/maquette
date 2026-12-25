@@ -239,6 +239,14 @@ class Rig:
         if (d[m] < .0015).sum() < 8: return hole                             # (only near it: a sleeve beside a robe, sewn at its own end)
         return sorted(set(hole) | {int(i) for i in np.flatnonzero(a <= a[m][cKDTree(X[m]).query(X)[1]] + 1e-6)})
 
+    def grip(s, X, F, hole, sx):
+        """The cuff of a wide sleeve that ends in a narrow ring round the wrist or the hand: knitted or buttoned, it holds on there, and goes with them. As loose cloth it crumpled and the fingers came through it. -> its points, none for an open sleeve."""
+        el, wr = (np.array(s.bones[side(sx) + 'LowerArm'][k]) for k in (0, 1)); ln = np.linalg.norm(wr - el); ax = (wr - el) / ln; u = (X - el) @ ax; r = np.linalg.norm(X - el - u[:, None] * ax, axis=1); R = s.R['wrist' + sx]
+        for L in SL.loops_of(F):
+            if set(L) & set(hole) or r[L].mean() > 2.4 * R or r[L].max() > 3.2 * R or u[L].mean() < .6 * ln: continue
+            return [int(i) for i in np.flatnonzero((u > u[L].max() - max(.022, 1.2 * R)) & (r < 1.45 * r[L].mean())) if i not in set(hole)]
+        return []
+
     def sleeve_chains(s):
         """A wide sleeve is cloth with bones of its own, spread over it (sleeve.py); a tight one follows its arm."""
         s.sleeve = {}; s.sheets = {}; s.sheet_w = {}; s.sheet_D = {}
@@ -248,7 +256,7 @@ class Rig:
             if not wide: continue
             X, F, hole, tube = s.sew(n, a0); hole = s.armhole(X, F, hole); at, D = SL.bones(X, F, hole, int(s.conf.get('cloth', {}).get('bones', SL.K_BONES))); nm = f'sleeve_{sd}' + ('' if not any(v['side'] == sd for v in s.sheets.values()) else 'b'); y, z = SL.frame(X, F, at); names = [f'{nm}{k + 1:02d}' for k in range(len(at))]
             for k, i in enumerate(at): p = Vector(X[i]); near = lambda q, r: (p - q - (r - q) * max(0., min(1., (p - q).dot(r - q) / (r - q).length_squared))).length; s.add(names[k], p, p + Vector(y[k]) * .025, sd + ('UpperArm' if near(a0, el) < near(el, wr) else 'LowerArm'), Vector(z[k]))
-            edge = [i for L in SL.loops_of(F) if not set(L) & set(hole) for i in L] or list(range(len(X))); s.chains[nm] = names; s.sheet_w[n] = SL.weights(D); s.sheet_D[n] = D; s.sheets[n] = dict(side=sd, name=nm, tube=tube, tuck=SL.TUCK, bones=names, cloth=len(X), quads=F, pins=list(hole), corner=int(min(edge, key=lambda i: X[i][2])), cuff=int(max(edge, key=lambda i: X[i][2])), watch=[int(i) for i in sorted(edge)[::max(1, len(edge) // 12)]] + [int(i) for i in at[::3]],
+            edge = [i for L in SL.loops_of(F) if not set(L) & set(hole) for i in L] or list(range(len(X))); s.chains[nm] = names; s.sheet_w[n] = SL.weights(D); s.sheet_D[n] = D; s.sheets[n] = dict(side=sd, name=nm, tube=tube, tuck=SL.TUCK, bones=names, cloth=len(X), quads=F, pins=list(hole), grip=s.grip(X, F, hole, sx), corner=int(min(edge, key=lambda i: X[i][2])), cuff=int(max(edge, key=lambda i: X[i][2])), watch=[int(i) for i in sorted(edge)[::max(1, len(edge) // 12)]] + [int(i) for i in at[::3]],
                 arm=s.arm_round(sx))
 
     def skirt_chains(s, N=8):
@@ -582,6 +590,11 @@ class Rig:
                 for j in (i, i + m):
                     W[j] = 0
                     for b, x in w.items(): W[j, names.index(b)] = x / tot
+            if sh.get('grip'):                                             # the cuff: the forearm's as far as the wrist, the hand's past it
+                g = np.array(sh['grip']); el, wr = (np.array(s.bones[sh['side'] + 'LowerArm'][k]) for k in (0, 1)); ln = np.linalg.norm(wr - el); R = s.R['wrist' + ('.L' if sh['side'] == 'left' else '.R')]; h = np.clip(((X[g] - el) @ (wr - el) / ln - ln + .6 * R) / (1.6 * R), 0, 1); h = h * h * (3 - 2 * h)
+                for b, x in ((sh['side'] + 'LowerArm', 1 - h), (sh['side'] + 'Hand', h)):
+                    if b not in names: names.append(b); W = np.hstack([W, np.zeros((len(W), 1))])
+                for k in (g, g + m): W[k] = 0; W[k, names.index(sh['side'] + 'LowerArm')] = 1 - h; W[k, names.index(sh['side'] + 'Hand')] = h
             s.weights[n] = (names, W)
 
     def known(s, what, *of):

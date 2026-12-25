@@ -343,10 +343,10 @@ class Sleeves:
             o = objs[part]; n = sh['cloth']; sd = sh['side']; V = np.array([v.co for v in o.data.vertices])[:n]; F = [list(f) for f in sh['quads']]; I, W = skin_table(o, s.bi); I, W = I[:n], W[:n]
             pins = np.array(sh['pins'], int); ib = np.array([s.bi[b] for b in sh['bones']]); col = {b: k for k, b in enumerate(ib)}; w = np.zeros((n, len(ib)))
             for j in range(4): k = np.array([col.get(b, -1) for b in I[:, j]]); m = k >= 0; w[np.flatnonzero(m), k[m]] += W[m, j]
-            free = np.setdiff1d(np.arange(n), pins); up, fo, ha = s.bi[sd + 'UpperArm'], s.bi[sd + 'LowerArm'], s.bi[sd + 'Hand']; fin = sd + 'MiddleProximal'; e = pt(fin, 'tail_local') if fin in s.bi else pt(sd + 'Hand', 'tail_local'); r = sh['arm']
+            tied = np.r_[pins, np.setdiff1d(np.array(sh.get('grip') or [], int), pins)]; free = np.setdiff1d(np.arange(n), tied); up, fo, ha = s.bi[sd + 'UpperArm'], s.bi[sd + 'LowerArm'], s.bi[sd + 'Hand']; fin = sd + 'MiddleProximal'; e = pt(fin, 'tail_local') if fin in s.bi else pt(sd + 'Hand', 'tail_local'); r = sh['arm']
             a0, el, wr = pt(sd + 'UpperArm'), pt(sd + 'LowerArm'), pt(sd + 'LowerArm', 'tail_local'); ax = nrm(wr - a0); u = np.clip((V - a0) @ ax / np.linalg.norm(wr - a0), 0, 1); g = sm((u - .35) / .3)      # the pose the cloth starts from: turned with its arm
-            s.sl.append(dict(part=part, sd=sd, el=el, V=V, F=F, C=Cloth(V, F, pins), I=I, W=W, w=w, pins=pins, ib=ib, free=free, imp=L_imp(V, F, pins), g=g, up=up, fo=fo, caps=[(up, a0, up, el, r[0], r[1]), (fo, el, fo, wr, r[1], r[2]), (ha, wr, ha, e, r[2], r[2]), (up, el + (a0 - el) * CROOK, fo, el + (wr - el) * CROOK, r[1] * .95, (r[1] + r[2]) / 2)] + ([(hb, el, hb, el + .004 * ax, r[1] + .005, r[1] + .005)] if (hb := s.bi.get(sd + 'ElbowHelper')) is not None else [])))      # upper arm, forearm, hand; across the crook of the elbow: cloth spans it, caught in it it would knot; and the point of a bent elbow, which comes out with its helper bone (motion.FOLD), with the room that a sleeve's few bones cut off there
-        for L in s.sl: s.hold(L); pins_ = set(int(p) for p in L['pins']); L['cuff'] = np.array(sorted({i for lp in loops_of(L['F']) if not set(lp) & pins_ for i in lp}), int)
+            s.sl.append(dict(part=part, sd=sd, el=el, V=V, F=F, C=Cloth(V, F, pins), I=I, W=W, w=w, pins=pins, tied=tied, ib=ib, free=free, imp=L_imp(V, F, pins), g=g, up=up, fo=fo, caps=[(up, a0, up, el, r[0], r[1]), (fo, el, fo, wr, r[1], r[2]), (ha, wr, ha, e, r[2], r[2]), (up, el + (a0 - el) * CROOK, fo, el + (wr - el) * CROOK, r[1] * .95, (r[1] + r[2]) / 2)] + ([(hb, el, hb, el + .004 * ax, r[1] + .005, r[1] + .005)] if (hb := s.bi.get(sd + 'ElbowHelper')) is not None else [])))      # upper arm, forearm, hand; across the crook of the elbow: cloth spans it, caught in it it would knot; and the point of a bent elbow, which comes out with its helper bone (motion.FOLD), with the room that a sleeve's few bones cut off there
+        for L in s.sl: L['C'].w[L['tied']] = 0; s.hold(L); pins_ = set(int(p) for p in L['pins']); L['cuff'] = np.array(sorted({i for lp in loops_of(L['F']) if not set(lp) & pins_ for i in lp}), int)
         bt = {b.name: (np.array(b.head_local), np.array(b.tail_local)) for b in B}; skin = []
         for nm, c in cls.items():
             if c == 'skin' and nm in objs: o = objs[nm]; gi = {g.index: g.name for g in o.vertex_groups}; skin.append((np.array([v.co for v in o.data.vertices]), [gi[max(v.groups, key=lambda x: x.weight).group] if v.groups else '' for v in o.data.vertices]))
@@ -406,7 +406,7 @@ class Sleeves:
     # ---- the solve
     def fall(s, L, Ms, TR, fps, air=1., guide=None, when=None):
         """Where the cloth is at the end of every frame of Ms."""
-        cf = s.cf; C = L['C']; sub = cf['sub']; h = 1 / fps / sub; pins = L['pins']; w = C.w[:, None]; free = C.w > 0; from_ = lambda M: lbs(L['V'], np.stack([np.full(C.n, L['up']), np.full(C.n, L['fo'])], 1), np.stack([1 - L['g'], L['g']], 1), M)
+        cf = s.cf; C = L['C']; sub = cf['sub']; h = 1 / fps / sub; pins = L['tied']; w = C.w[:, None]; free = C.w > 0; from_ = lambda M: lbs(L['V'], np.stack([np.full(C.n, L['up']), np.full(C.n, L['fo'])], 1), np.stack([1 - L['g'], L['g']], 1), M)
         pin = lambda M: lbs(L['V'][pins], L['I'][pins], L['W'][pins], M); ends = lambda M: [(M[b, :, :3] @ p + M[b, :, 3], M[c, :, :3] @ q + M[c, :, 3]) for b, p, c, q, _, _ in L['caps']]
         P = from_(Ms[0]); P[pins] = pin(Ms[0]); V = np.zeros_like(P); out = np.zeros((len(Ms),) + P.shape); p0, c0, hip = pin(Ms[0]), ends(Ms[0]), s.spine[0]; H = L['hand']; h0 = H.ends(Ms[0]); at = lambda M: M[hip, :, :3] @ s.rest[hip][:3, 3] + M[hip, :, 3]; 
         for f, M in enumerate(Ms):
@@ -459,7 +459,7 @@ class Sleeves:
         """Cloth drags on what it lies on: sideways slip against it, less up to friction times the push."""
         d = P[m] - old[m] - go; t = d - n * np.einsum('ij,ij->i', d, n)[:, None]; l = np.linalg.norm(t, axis=1, keepdims=True); P[m] -= t * np.minimum(1, mu * dp / np.maximum(l, 1e-12))
 
-    def pinned(s, L, M): q = L['pins']; return lbs(L['V'][q], L['I'][q], L['W'][q], M)
+    def pinned(s, L, M): q = L['tied']; return lbs(L['V'][q], L['I'][q], L['W'][q], M)
 
     def fit(s, L, X, film=None): G, L['made'] = steady.fit(L, X, LEAN, s.cf['fit'], film, THICK); return G
 

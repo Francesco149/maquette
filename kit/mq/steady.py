@@ -117,7 +117,7 @@ class Film:
         p, d = s.pen(P); dp = p + s.cf['pad'] + s.cf['gap'] * sm(dot(N, d) * 2) - s.allow; far = np.full(dp.shape, 9.)
         for m, n, r in on: far[m] = np.minimum(far[m], press(dot(d[m], n), r, most, *GIVE))
         far[far > 8] = most
-        P += d * np.clip(dp, 0, far)[..., None] * s.free; P[s.L['pins']] = s.pin
+        P += d * np.clip(dp, 0, far)[..., None] * s.free; P[s.L['tied']] = s.pin
         return float(np.maximum(0, p - s.allow)[(s.C.w > 0) & ((s.C.along > PITS) | (len(s.C.pins) == 0))].max(initial=0.))      # (in the armpit there is never room, and nobody looks)
 
     @staticmethod
@@ -159,11 +159,11 @@ class Film:
         Z = P - s.at; a = s.acc(Z) / s.cap; a = np.maximum.reduce([a, a[:, s.pv], a[:, s.nx]]); w = s.near @ (s.near @ sm(a - .8)); w = np.maximum(w, sm(a - 1)) * s.mid; Z += (k * w)[..., None] * ((Z[:, s.pv] + Z + Z[:, s.nx]) / 3 - Z)
         if not s.loop and s.n > 3:
             for e, i, j in ((0, 1, 2), (-1, -2, -3)): Z[:, e] += (k * w[:, i])[:, None] * (2 * Z[:, i] - Z[:, j] - Z[:, e])      # the ends have one neighbour: on from the two frames beside
-        P[:] = Z + s.at; P[s.L['pins']] = s.pin
+        P[:] = Z + s.at; P[s.L['tied']] = s.pin
 
     def settle(s, X, sweeps=SWEEPS):
         """X: frames x points x 3, the cloth as it fell. -> the same, steady and in order."""
-        P = X.transpose(1, 0, 2).copy(); P[s.L['pins']] = s.pin; s.ways = s.sides(P); P = s.even(P - s.at, 2) + s.at; deep = 0.
+        P = X.transpose(1, 0, 2).copy(); P[s.L['tied']] = s.pin; s.ways = s.sides(P); P = s.even(P - s.at, 2) + s.at; deep = 0.
         for i in range(sweeps):
             if i % 15 == 10: met = s.meet(P, i == 10)
             s.pull(P); s.fair(P); s.curtain(P, s.cf['gap']); i >= 10 and s.apart(P, met); s.seam(P); deep = s.clear(P); s.time(P); s.time(P) if i > sweeps - 6 else None
