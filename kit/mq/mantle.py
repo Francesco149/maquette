@@ -39,6 +39,8 @@ def short(s, V, sx):
 def sewn(s):
     """A short sleeve hangs whole on her blouse: all round the armhole it goes with the cloth it is sewn to, underneath too, and only then with the arm. Eased at the top alone (armholes), its lower half swung out with an arm laid back and stood before her armpit as a flap."""
     from scipy.spatial import cKDTree
+    from scipy.sparse.csgraph import dijkstra
+    from mq import sleeve
     tops = s.tops()
     for n, d_ in s.sleeve.items():
         X = s.V(n)
@@ -47,7 +49,11 @@ def sewn(s):
         if at.sum() < 8: continue
         far = cKDTree(X[at]).query(X)[0]; f = np.clip(1 - far / max(.6 * float(far.max()), 1e-4), 0, 1); f = f * f * (3 - 2 * f); names, W = s.weights[n]; tn, TW = s.weights[t]; al = list(dict.fromkeys(list(names) + list(tn))); A = np.zeros((len(X), len(al))); B = np.zeros_like(A)
         A[:, [al.index(b) for b in names]] = W / np.maximum(W.sum(1, keepdims=True), 1e-9); k = cKDTree(s.V(t)).query(X, k=4); g = 1 / (k[0] + .003) ** 2; g /= g.sum(1, keepdims=True); B[:, [al.index(b) for b in tn]] = np.einsum('vk,vkb->vb', g, (TW / np.maximum(TW.sum(1, keepdims=True), 1e-9))[k[1]])
-        s.weights[n] = (al, s.smooth(n, A * (1 - f)[:, None] + B * f[:, None], 4, keep=at))
+        c = s.cuffs.get(n)
+        if c is None: s.weights[n] = (al, s.smooth(n, A * (1 - f)[:, None] + B * f[:, None], 4, keep=at)); continue
+        P, w, E, l = welded(X, s.tri(n)); G = graph(P, E, l); D = np.stack([np.nan_to_num(dijkstra(G, directed=False, indices=int(np.linalg.norm(P - np.array(s.bones[b][0]), axis=1).argmin())), posinf=9) for b in c['bones']], 1)[w]      # now: a lining may have gone since
+        near = np.clip(1 - far / max(.3 * float(far.max()), 1e-4), 0, 1); near = near * near * (3 - 2 * near); c['held'] = [float(x) for x in f]; c['to'] = t; B = np.where(B < .08, 0, B); B /= B.sum(1, keepdims=True); c['W'] = (list(tn) + c['bones'], np.hstack([B[:, [al.index(b) for b in tn]] * near[:, None], sleeve.weights(D) * (1 - near)[:, None]]))
+        s.weights[n] = c['W']
 def side_of(sx): return 'left' if sx == '.L' else 'right'
 
 def links(X, k=LINKS):
@@ -63,11 +69,25 @@ def graph(P, E, l):
     from scipy import sparse
     return sparse.coo_matrix((np.r_[l, l] + 1e-6, (np.r_[E[:, 0], E[:, 1]], np.r_[E[:, 1], E[:, 0]])), shape=(len(P),) * 2).tocsr()
 
+def cuffs(s, K_=9):
+    """Before the armature: a short sleeve gets a few bones of its own. With the upper arm's it would roll as that rolls: a hand on the hip turned the sleeve's underside out behind her and drew its cloth over the flank."""
+    from mathutils import Vector
+    from scipy.sparse.csgraph import dijkstra
+    s.cuffs = {}
+    for n, k in s.kind.items():
+        if k != 'sleeve': continue
+        X = s.V(n); sx = '.L' if X[:, 0].mean() > 0 else '.R'
+        if not short(s, X, sx) or s.conf.get('cuffs') is False: continue
+        P, w, E, l = welded(X, s.tri(n)); G = graph(P, E, l); a = np.array(s.bones[side_of(sx) + 'UpperArm'][0]); D = [np.nan_to_num(dijkstra(G, directed=False, indices=int(np.linalg.norm(P - a, axis=1).argmax())), posinf=9)]
+        while len(D) < K_: D.append(np.nan_to_num(dijkstra(G, directed=False, indices=int(np.min(D, 0).argmax())), posinf=9))
+        at = [int(d.argmin()) for d in D]; nm = f'cuff{sx[1]}'; names = [f'{nm}{q + 1}' for q in range(K_)]; [s.add(b, Vector(P[i]), Vector(P[i]) + Vector((0, 0, .02)), side_of(sx) + 'UpperArm', Vector((0, -1, 0))) for b, i in zip(names, at)]
+        s.chains[nm] = names; s.cuffs[n] = dict(side=side_of(sx), bones=names)
+
 def chains(s):
     """Before the armature is built: which pieces, and their bones, as far from each other as they can be."""
     from mathutils import Vector
     from scipy.sparse.csgraph import dijkstra
-    s.mantle = {}; N = found(s)
+    s.mantle = {}; cuffs(s); N = found(s)
     if not N: return
     X = np.vstack([s.V(n) for n in N]); off = np.cumsum([0] + [len(s.V(n)) for n in N]); F = np.vstack([s.tri(n) + o for n, o in zip(N, off)]); P, w, E, l = welded(X, F); G = graph(P, E, l); size = np.linalg.norm(np.ptp(P, axis=0)); area = np.linalg.norm(np.cross(X[F[:, 1]] - X[F[:, 0]], X[F[:, 2]] - X[F[:, 0]]), axis=1).sum() / 2
     k = int(s.conf.get('cloth', {}).get('mantle', max(12, min(K, len(P) // 8)))); at = [int(P[:, 0].argmax()), int(P[:, 0].argmin())]; D = [np.nan_to_num(dijkstra(G, directed=False, indices=i), posinf=9) for i in at]
@@ -88,7 +108,9 @@ def share(s, P, E):
 
 def weigh(s):
     from mq import sleeve
-    M = getattr(s, 'mantle', None)
+    for n, c in s.cuffs.items():
+        if 'W' in c: s.weights[n] = c.pop('W')      # whatever was laid over it since
+    s.cuffs = {n: c for n, c in s.cuffs.items() if 'to' in c}; M = getattr(s, 'mantle', None)
     if not M: return
     W = sleeve.weights(M.pop('D')); o = 0
     for n in M['parts']: k = len(s.V(n)); s.weights[n] = (list(M['bones']), W[o:o + k]); o += k
@@ -193,9 +215,9 @@ def solve(P, E, l, X0, hold, U, loop, sweeps=SWEEPS, log=None, fall=0.):
         if log is not None and k % 30 == 0: log.append(float(deep.max()))
     return X
 
-def fit(P, W, Y, T=None, its=10):
+def fit(P, W, Y, T=None, its=10, base=0.):
     """Bones (frames x bones x 4 x 4, skinning matrices) that carry the points P to Y with the weights W."""
-    K_ = W.shape[1]; h = np.c_[P, np.ones(len(P))]; A = np.stack([rigid(P, Y, np.sqrt(W[:, k]) + .02) for k in range(K_)], 1)[..., :3, :3]; T = np.stack([rigid(P, Y, W[:, k] + 1e-6, A[:, k]) for k in range(K_)], 1) if T is None else T.copy(); C = [np.einsum('v,fij,vj->vfi', W[:, k], T[:, k, :3], h) for k in range(K_)]; Z = sum(C)
+    K_ = W.shape[1]; h = np.c_[P, np.ones(len(P))]; A = np.stack([rigid(P, Y, np.sqrt(W[:, k]) + .02) for k in range(K_)], 1)[..., :3, :3]; T = np.stack([rigid(P, Y, W[:, k] + 1e-6, A[:, k]) for k in range(K_)], 1) if T is None else T.copy(); C = [np.einsum('v,fij,vj->vfi', W[:, k], T[:, k, :3], h) for k in range(K_)]; Z = sum(C) + base
     for _ in range(its):
         for k in range(K_):
             w = W[:, k]; m = w > .02; q = (Y[m] - (Z[m] - C[k][m])) / w[m, None, None]; near = np.einsum('fij,vj->vfi', T[:, k, :3], h[m]); T[:, k] = rigid(P[m], .85 * q + .15 * near, w[m] ** 2 + 1e-5, A[:, k]); c = np.einsum('v,fij,vj->vfi', w, T[:, k, :3], h); Z += c - C[k]; C[k] = c
@@ -259,6 +281,24 @@ def bags(arm, ws, clip, least=.75):
     elif os.path.exists(f): os.remove(f)
     return say
 
+def shorts(arm, ws, clip):
+    """The short sleeves of a clip: sewn to the blouse all round, they go where the upper arm points and never roll with it, hang a little, and lie off arm and body."""
+    import bpy
+    info = json.load(open(ws + '/out/rig.json')); H = info.get('cuffs') or {}; say = []; out_b, out_L = [], []
+    if not H: return []
+    Ms, R = poses(arm, clip); n = len(Ms); B = arm.data.bones; names = [b.name for b in B]; bi = {b: i for i, b in enumerate(names)}; S = Ms @ np.linalg.inv(R)[None]; loop = bool(json.load(open(f'{ws}/out/anim/{clip}.json'))[clip].get('loop')); seg = lambda b: (R[bi[b]][:3, 3], np.array(B[b].tail_local)); ch = S[:, bi['upperChest'], :3, :3]
+    for part, c in H.items():
+        o = bpy.data.objects[part]; V = np.array([v.co for v in o.data.vertices]); F = np.array([(p.vertices[0], p.vertices[i], p.vertices[i + 1]) for p in o.data.polygons for i in range(1, len(p.vertices) - 1)]); P, w, E, l = welded(V, F); one = np.zeros(len(P), int); one[w] = np.arange(len(w)); f = np.array(c['held'])[one]; W = table(o, bi)[one]; mb = [bi[b] for b in c['bones']]; fixed = W.copy(); fixed[:, mb] = 0; ua = bi[c['side'] + 'UpperArm']
+        t = bpy.data.objects[c['to']]; from scipy.spatial import cKDTree
+        TV = np.array([v.co for v in t.data.vertices]); d, j = cKDTree(TV).query(P, k=4); g = 1 / (d + .003) ** 2; TW = np.einsum('vk,vkb->vb', g / g.sum(1, keepdims=True), table(t, bi)[j]); a, e = seg(c['side'] + 'UpperArm'); d0 = nrm(e - a); d1 = np.einsum('fji,fj->fi', ch, np.einsum('fij,j->fi', S[:, ua, :3, :3], d0))      # where the arm points, as her chest sees it
+        k = np.cross(d0, d1); co = np.clip(d1 @ d0, -.95, 1); X_ = np.zeros((n, 3, 3)); X_[:, 0, 1], X_[:, 0, 2], X_[:, 1, 2] = -k[:, 2], k[:, 1], -k[:, 0]; X_ -= X_.transpose(0, 2, 1); Q = ch @ (np.eye(3) + X_ + X_ @ X_ / (1 + co)[:, None, None]); at = Ms[:, ua, :3, 3]
+        swing = at[None] + np.einsum('fij,vj->vfi', Q, P - a); X0 = f[:, None, None] * skinned(P, TW, S) + (1 - f)[:, None, None] * swing
+        U = Under([x for x in bpy.data.objects if info['classes'].get(x.name) == 'skin' or x.name == c['to']], info, bi, S, P, [seg(b) for b in ('hips', 'spine', 'chest', 'upperChest', 'neck', 'leftUpperArm', 'leftLowerArm', 'rightUpperArm', 'rightLowerArm') if b in bi])
+        for L in U.L: L['off'] = np.where(f > .5, -FAR, np.minimum(L['off'], GAP * .6))
+        Y = solve(P, E, l, X0, .03 + .9 * f ** 2, U, loop, fall=.4 * FALL * (1 - f)[:, None]); base = skinned(P, fixed, S); G, Z = fit(P, W[:, mb], Y, base=base); par = [ua] * len(mb)
+        out_b += c['bones']; out_L.append(np.linalg.inv(np.linalg.inv(R[par]) @ R[mb])[None] @ np.linalg.inv(Ms[:, par]) @ (G @ R[mb][None])); say.append(f'NOTE {clip}: {part} hangs from its armhole and goes where the arm points; its bones miss that by {np.linalg.norm(Z - Y, axis=2).mean() * 1000:.1f} mm, {U.push(Z, MOST)[1].max() * 1000:.0f} mm in arm or body at most'); print(say[-1], flush=True)
+    np.savez(f'{ws}/out/anim/{clip}.cuffs.npz', bones=out_b, L=np.concatenate(out_L, 1)); return say
+
 def put(arm, ws, clip, lod=False, what='mantle'):
     """The keys of its bones into the clip (or its simple version: the bones are keyed against their parents, and the body is the same)."""
     import bpy
@@ -278,5 +318,6 @@ if __name__ == '__main__':
     from mq import deps
     A = sys.argv[sys.argv.index('--') + 1:]; ws, clip = os.path.abspath(A[0]), A[1]; arm = bpy.data.objects['rig']
     said = bags(arm, ws, clip); put(arm, ws, clip, what='bags') if said else None      # first what hangs from the arms, then what lies on them
+    if shorts(arm, ws, clip): put(arm, ws, clip, what='cuffs'); said = True
     if lay(arm, ws, clip): put(arm, ws, clip); said = True
     if said: bpy.context.preferences.filepaths.save_version = 0; bpy.ops.wm.save_as_mainfile(filepath=f'{ws}/out/anim/{clip}.blend', copy=True)

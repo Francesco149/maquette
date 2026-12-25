@@ -892,7 +892,7 @@ def merge(ws):
     for n in out:
         L = f'{ws}/out/anim/{n}'
         if os.path.exists(L + '.lod') and os.path.exists(L + '.gates.json') and RIGI.get('sheets'): fall.put(arm, ws, n, ','.join(f'{p}:{t}' for p, t in json.load(open(L + '.takes.json'))['now'].items()), pickle.load(open(L + '.lod', 'rb')))      # the simple version has the same body: the same sleeves
-        [mantle.put(arm, ws, n, True, w_) for w_ in ('bags', 'mantle')]
+        [mantle.put(arm, ws, n, True, w_) for w_ in ('bags', 'cuffs', 'mantle')]
     arm.animation_data.action = left; reset(arm)
     for o in bpy.data.objects:
         if o.type == 'MESH' and o.data.shape_keys and 'fit' not in o.data.shape_keys.key_blocks: o.data.shape_keys.animation_data_create()
