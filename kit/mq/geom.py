@@ -380,15 +380,15 @@ def _front(p):
 
 # ---------------------------------------------------------------- hair
 class Skull:
-    """The head's inner ball that hair sits on: centre, half width rx, front ry0, back ry1, top, bottom (half heights)."""
-    def __init__(s, c, rx, front, back, up, down): s.c = A(c); s.r = (rx, front, back, up, down)
+    """The head's inner ball that hair sits on: centre, half width rx, front ry0, back ry1, top, bottom (half heights). p over 2: the upper half fuller at its shoulders than an ellipse."""
+    def __init__(s, c, rx, front, back, up, down, p=2.): s.c = A(c); s.r = (rx, front, back, up, down); s.p = p
     def at(s, az, el, lift=0):
         """A point over the skull: az degrees round the head (0 front, 90 her left, 180 back), el 90 = the crown."""
         a, e = math.radians(az), math.radians(el); rx, f, b, u, d = s.r; D = A([math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)])
-        R = A([rx, f if D[1] < 0 else b, u if D[2] > 0 else d]) + lift; return s.c + D * R
+        R = A([rx, f if D[1] < 0 else b, u if D[2] > 0 else d]) + lift; k = (math.cos(e) ** s.p + D[2] ** s.p) ** (-1 / s.p) if D[2] > 0 and s.p != 2 and el < 89.99 else 1.; return s.c + D * R * k
     def front(s, x, z, lift=0, side=-1):
         """The skull's surface under a front-picture point (side=1: a back-picture point)."""
-        rx, f, b, u, d = s.r; q = 1 - (x / (rx + lift)) ** 2 - ((z - s.c[2]) / ((u if z > s.c[2] else d) + lift)) ** 2
+        rx, f, b, u, d = s.r; t = abs(z - s.c[2]) / ((u if z > s.c[2] else d) + lift); q = (1 - t ** 2 if z <= s.c[2] or s.p == 2 else max(1 - t ** s.p, 0) ** (2 / s.p)) - (x / (rx + lift)) ** 2
         return A([x, s.c[1] + side * ((f if side < 0 else b) + lift) * math.sqrt(max(q, 0)), z])
     def cap(s, name='hair_cap', hem=None, lift=.0, seg=24, rows=8, mat='hair', start=-70):
         """The hair mass over the skull. hem = [(az, el), ...] for az 0..180: how far down it comes at each side

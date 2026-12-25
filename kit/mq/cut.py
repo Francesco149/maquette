@@ -138,10 +138,7 @@ def items(run, cuts, lib, only):
             if g and not self_: r = K.rigid(np.vstack([X[n] for n in g]), np.vstack([move[n](X[n]) for n in g]), by=np.vstack([bones[n](X[n]) for n in g]) if all(n in bones for n in g) else None); [move.__setitem__(n, r) for n in g]
         for n, o in zip(names, obs): through(o, move[n]); weigh(o, S.W[n])
         Y = [K.xyz(o) for o in obs]
-        if slot == 'hair' and not self_:                                  # off the egg, all its locks together
-            Z = F.skull.lift(np.vstack(Y)); k = 0
-            for o, y in zip(obs, Y): put(o, Z[k:k + len(y)]); k += len(y)
-            Y = [K.xyz(o) for o in obs]
+        if slot == 'hair': U = np.linalg.norm(F.skull.unit(np.vstack(Y)), axis=1); info['skull'] = [round(float(x), 3) for x in np.percentile(U, [2, 50, 98])]      # where it lies against the frame's skull (1: on it); wear.py lays it on the skull of the face it is worn with
         if slot in ('hair', 'hat', 'hair_ornament'): info['W'] = S.face['W'] * (1. if self_ else F.face['H'] / S.face['H'])      # how wide a face it was made round
         if slot == 'shoes': info['open'] = it in cuts.get('OPEN', []); info['lift'] = round(max(0., -min(y[:, 2].min() for y in Y)), 4)
         if slot not in HEAD + ('tail', 'held', 'neck', 'nails'):

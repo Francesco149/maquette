@@ -43,13 +43,16 @@ def dye(obs, col, ref):
         t = next(n for n in m.node_tree.nodes if n.type == 'TEX_IMAGE'); p = pixels(t.image); k = (p[:, :3] @ lum / r)[:, None]; d = np.clip(k, 0, 1); l = np.clip(k - 1, 0, 1); p[:, :3] = np.clip(c * d + (1 - c * d) * l * .8, 0, 1)
         i = bpy.data.images.new(t.image.name, *t.image.size, alpha=True); i.pixels.foreach_set(p.ravel()); i.pack(); t.image = i
 
-def under_hat(X, hat, skull, gap=.004):
-    """Hair pressed in where a hat is: seen from the skull's middle, nothing of it may be further out than the hat's inside."""
+def under_hat(X, hat, skull, gap=.004, inner=False):
+    """Hair pressed in where a hat is: seen from the skull's middle, nothing of it may be further out than the hat's inside. inner: a scalp under hair, which has many layers: only what stands out through the outermost goes in."""
     c = Vector(skull.c); Y = X.copy(); n = 0
     for i, x in enumerate(X):
         d = Vector(x) - c; r = d.length
         if r < 1e-6: continue
-        h = hat.ray_cast(c, d / r, r + .03)
+        if inner:
+            h = hat.ray_cast(c + d / r * .5, -d / r, .5); h = (h[0], 0, 0, .5 - h[3]) if h[0] is not None else (None,)
+            if h[0] is not None and h[3] < .6 * r: continue            # a lock far below, not the hair over this place
+        else: h = hat.ray_cast(c, d / r, r + .03)
         if h[0] is not None and r > h[3] - gap: Y[i] = skull.c + A(d / r) * (h[3] - gap); n += 1
     return Y, n
 
@@ -68,20 +71,27 @@ def main():
         for n, o in i['ob'].items():
             d = V[n] - old[n]; C.through(o, lambda Q, d=d: Q + d)
     def join(i, skip=()): V, Q, k = [], [], 0; [(V.append(K.xyz(o)), Q.extend([[j + k for j in p.vertices] for p in o.data.polygons]), k := k + len(o.data.vertices)) for n, o in i['ob'].items() if n not in skip]; return np.vstack(V), Q
+    split_ = lambda d: np.vstack(list(d.values()))
     def split(i, V): out = {}; k = 0; [(out.__setitem__(n, V[k:k + len(o.data.vertices)]), k := k + len(o.data.vertices)) for n, o in i['ob'].items()]; return out
     f = face['face'] if face else F.face
     # ears go where this face's cheeks are; hair goes round this face, under the hat and over the clothes
     for i in of('ears'):
         if face and i['name'].startswith('human') and i['of'] != face['of']: old = X(i); dx = f['W'] - (F.face['W'] if i['of'] != F.info['run'] else F.face['W']); set_(i, {n: v + np.stack([np.sign(v[:, 0].mean()) * dx * np.ones(len(v)), 0 * v[:, 0], 0 * v[:, 0]], 1) for n, v in old.items()}, old)
     wide = lambda W: 1 + .5 * (f['W'] / W - 1); mid = lambda Q, k: (Q - [0, F.skull.c[1], 0]) * [k, k, 1] + [0, F.skull.c[1], 0]      # a wider face than the hair was made round: half the way
-    sc = mid(K.xyz(scalp), wide(F.face['W'])); hats = [K.tree(*join(h)) for h in of('hat')]
-    for h in hats: sc, _ = under_hat(sc, h, F.skull, .006)
-    C.put(scalp, sc)
+    skull = K.Skull(F.face, L['frame'], wide(F.face['W'])); sc = mid(K.xyz(scalp), wide(F.face['W'])); hats = [K.tree(*join(h)) for h in of('hat')]
+    if face and not hats:                                                # a forehead higher than the skull goes in under it, or it stands through a crown
+        o = face['ob'][f['part']]; Q = K.xyz(o); up = K.smooth((Q[:, 2] - f['chin'] - 1.7 * f['H']) / (.5 * f['H']))[:, None]; U = skull.unit(Q); n_ = np.linalg.norm(U, axis=1)[:, None]; d = (skull.back(U * np.minimum(1, .975 / n_)) - Q) * up; C.through(o, lambda P: P + d); note.append(f'forehead in by {np.linalg.norm(d, axis=1).max() * 1000:.0f} mm')
     if hats: [IT.pop(it) for it, i in list(IT.items()) if i['slot'] == 'hair_top']      # a crown is for bare heads: under a hat the hair ends as it was made
     for i in of('hair', 'hair_top', 'hat', 'hair_ornament'):
         k = wide(i['W'])
         if abs(k - 1) > .005: [C.through(o, lambda Q: mid(Q, k)) for o in i['ob'].values()]
-    hats = [K.tree(*join(h)) for h in of('hat')]
+    if not hats:                                                         # hair lies outside the skull, whichever head it was made on: this gives every head its round
+        for i in of('hair', 'hair_top', 'hair_ornament'):
+            old = X(i); V, _ = join(i); low = 1 - K.smooth((F.face['chin'] + F.face['H'] - V[:, 2]) / (.6 * F.face['H'])); Y = skull.lift(V, 1.02 if i['slot'] != 'hair_top' else 1.03, .045); V = V + (Y - V) * low[:, None]; w = np.linalg.norm(V - split_(old), axis=1).max()
+            if w > .001: set_(i, split(i, V), old); note.append(f"{i['name']} out of the skull by up to {w * 1000:.0f} mm")
+        for i in of('hair', 'hair_top'): sc, _ = under_hat(sc, K.tree(*join(i)), skull, .004, inner=True)      # and the scalp stays in under it
+    for h in hats: sc, _ = under_hat(sc, h, skull, .006)
+    C.put(scalp, sc); hats = [K.tree(*join(h)) for h in of('hat')]
     if face and hats:                                                    # a high forehead under a low hat
         o = face['ob'][f['part']]; Q = K.xyz(o); up = K.smooth((Q[:, 2] - f['chin'] - 1.5 * f['H']) / (.4 * f['H']))[:, None]
         for h in hats: Y, n = under_hat(Q, h, F.skull, .008); d = (Y - Q) * up; C.through(o, lambda P: P + d); Q = Q + d

@@ -179,16 +179,21 @@ def clear(V, trees, gap, reach=.05, wide=.018, rounds=4, only=None, stay=None):
 
 # ------------------------------------------------------------ the head
 class Skull:
-    """The round every hairstyle sits on, worked out from a face's measures: an egg with its own front, back, top and bottom, under the hairline of any face so placed."""
-    def __init__(s, face, kind='chibi'):
-        W, H = face['W'], face['H']; c = dict(chibi=(1.125, 1.816, 1.12, 1.03, 1.24, 1.86, 1.9), full=(1.25, 1.553, 1.12, 1.05, 1.37, 1.44, 1.35))[kind]
-        s.c = A([0, face['ny'] + c[0] * W, face['chin'] + c[1] * H]); s.r = A([c[2] * W, c[3] * W, c[4] * W, c[5] * H, c[6] * H])
+    """The round every hairstyle sits on, worked out from a face's measures: its own front, back, top and bottom, and fuller at the shoulders than an ellipse (p over 2), so that no head goes to a point.
+    The first one (up 1.86 and 1.44) was an egg: 3.7 face heights from chin to top for a chibi and 3.0 for a full-size head, where the finished cast's hair ends at 2.9; it pushed good hair up. Measure with outline.py before changing these."""
+    def __init__(s, face, kind='chibi', wide=1.):
+        W, H = face['W'], face['H']; c = dict(chibi=(1.125, 1.75, 1.19, 1.03, 1.24, 1.72, 1.9), full=(1.25, 1.50, 1.12, 1.05, 1.40, 1.14, 1.35))[kind]; s.p = dict(chibi=2.3, full=2.25)[kind]
+        s.c = A([0, face['ny'] + c[0] * W, face['chin'] + c[1] * H]); s.r = A([c[2] * W * wide, c[3] * W * wide, c[4] * W * wide, c[5] * H, c[6] * H])      # wide: for a wider face
+    def round(s, u):
+        """How far out a direction lies, 1 on the surface: an ellipse going round, fuller going up."""
+        h = np.hypot(u[:, 0], u[:, 1]); z = u[:, 2]; return np.where(z > 0, (h ** s.p + np.abs(z) ** s.p) ** (1 / s.p), np.hypot(h, z))
     def unit(s, X):
-        """Points in the egg's own measure (length 1: on it)."""
-        d = X - s.c; return d / np.stack([np.full(len(X), s.r[0]), np.where(d[:, 1] < 0, s.r[1], s.r[2]), np.where(d[:, 2] > 0, s.r[3], s.r[4])], 1)
-    def back(s, U): return s.c + U * np.stack([np.full(len(U), s.r[0]), np.where(U[:, 1] < 0, s.r[1], s.r[2]), np.where(U[:, 2] > 0, s.r[3], s.r[4])], 1)
+        """Points in the skull's own measure (length 1: on it)."""
+        d = X - s.c; u = d / np.stack([np.full(len(X), s.r[0]), np.where(d[:, 1] < 0, s.r[1], s.r[2]), np.where(d[:, 2] > 0, s.r[3], s.r[4])], 1); return u * (s.round(u) / np.maximum(np.linalg.norm(u, axis=1), 1e-9))[:, None]
+    def back(s, U):
+        u = U * (np.linalg.norm(U, axis=1) / np.maximum(s.round(U), 1e-9))[:, None]; return s.c + u * np.stack([np.full(len(U), s.r[0]), np.where(U[:, 1] < 0, s.r[1], s.r[2]), np.where(U[:, 2] > 0, s.r[3], s.r[4])], 1)
     def lift(s, X, least=1.02, wide=.03):
-        """Hair out of the egg, neighbours along with it."""
+        """Hair out of the skull, neighbours along with it."""
         for _ in range(3):
             U = s.unit(X); n = np.linalg.norm(U, axis=1); need = np.clip(least - n, 0, None)
             if need.max(initial=0) < 1e-4: break
