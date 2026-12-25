@@ -135,11 +135,11 @@ def fat(V, W, J):
 class Outside:
     """How far each point of a cord is off the outermost thing under it, seen from outside, in every frame of a clip (lies.Settle). The nearest surface alone does not know which side is right: once a lock has swung through the near loop of a bow, the inside of that loop sends it further in."""
     R, NEAR = .10, .035
-    def __init__(s, trunk, Ms, V):
-        s.t, s.V, s.Ms = trunk, V, Ms; mid = trunk.arm.data.bones['head'].head_local; s.u = unit(np.c_[(V[:, :2] - [mid.x, mid.y]) * [.4, 1.], np.zeros(len(V))]); b = next(trunk.names.index(b) for b in ('hips', 'spine', 'chest', 'upperChest') if b in trunk.names); s.turn = [M[b][:3, :3] for M in Ms]; s.trees = {}
+    def __init__(s, trunk, Ms, V, F, aside=.4, R=None):
+        s.t, s.V, s.Ms, s.F, s.R = trunk, V, Ms, F, R or s.R; mid = trunk.arm.data.bones['head'].head_local; s.u = unit(np.c_[(V[:, :2] - [mid.x, mid.y]) * [aside, 1.], np.zeros(len(V))]); b = next(trunk.names.index(b) for b in ('hips', 'spine', 'chest', 'upperChest') if b in trunk.names); s.turn = [M[b][:3, :3] for M in Ms]; s.trees = {}
     def only(s, i): s.V, s.u = s.V[i], s.u[i]
     def tree(s, f):
-        if f not in s.trees: s.trees[f] = BVHTree.FromPolygons(np.einsum('nb,bij,nj->ni', s.t.W, s.Ms[f][:, :3], s.t.V0).tolist(), s.t.F)
+        if f not in s.trees: s.trees[f] = BVHTree.FromPolygons(np.einsum('nb,bij,nj->ni', s.t.W, s.Ms[f][:, :3], s.t.V0).tolist(), s.F)
         return s.trees[f]
     def cast(s, tree, P, U):
         g = np.full(len(P), 9.)
@@ -147,5 +147,10 @@ class Outside:
             e = Vector(u); hit = tree.ray_cast(Vector(p) + e * s.R, -e, s.R + s.NEAR)
             if hit[0] is not None: g[j] = hit[3] - s.R
         return g
-    def rest(s): return np.minimum(s.cast(s.t.T0, s.V, s.u), .05)      # what hangs in the open now may come to lie on something
+    def rest(s): return np.minimum(s.cast(BVHTree.FromPolygons(s.t.V0[:, :3].tolist(), s.F), s.V, s.u), .05)      # what hangs in the open now may come to lie on something
     def off(s, f, P): U = s.u @ s.turn[f].T; return s.cast(s.tree(f), P, U), U
+
+def tails(trunk, Ms, V):
+    """What a curtain of hair (its points V) goes over besides her clothes: the tails it hangs down past. All its locks go the same way out, as in `drape`; each pushed off its own side of the tail, they let it through between them."""
+    if not trunk.Ft: return None
+    z = trunk.V0[np.unique([i for f in trunk.Ft for i in f]), 2]; return Outside(trunk, Ms, V, trunk.Ft, .6, .055) if V[:, 2].min() < z.max() - .4 * np.ptp(z) and V[:, 1].mean() > trunk.arm.data.bones['head'].head_local.y else None
