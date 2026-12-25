@@ -268,7 +268,8 @@ def bags(arm, ws, clip, least=.75):
         if pinch > least: continue
         E_, W_ = Ms[:, bi[sd + 'LowerArm'], :3, 3], np.einsum('fij,j->fi', S[:, bi[sd + 'LowerArm'], :3], np.r_[w, 1]); d = nrm(W_ - E_); steep = np.clip((-d[:, 2] - .45) / .3, 0, 1); steep = slow(steep * steep * (3 - 2 * steep), 6); low = np.clip((.35 - d[:, 2]) / .35, 0, 1); low = slow(low * low * (3 - 2 * low), 6)
         fwd = np.einsum('fij,j->fi', S[:, bi['upperChest'], :3, :3], np.array([0, -1., 0])); h = d * (1, 1, 0) + .8 * steep[:, None] * nrm(fwd * (1, 1, 0)); h = slow(nrm(h), 8); h = nrm(h * (1, 1, 0)); side = np.stack([-h[:, 1], h[:, 0], 0 * steep], 1)
-        h0 = nrm((w - e) * (1, 1, 0)); s0 = np.array([-h0[1], h0[0], 0]); A = e + .8 * (w - e); Af = slow(E_ + .8 * (W_ - E_), 3); u, v, y = (V - A) @ h0, (V - A) @ s0, V[:, 2] - A[2]; c = np.median(v[band]); F = np.stack([u, .35 * (v - c) + c * .35, y], 1)
+        h0 = nrm((w - e) * (1, 1, 0)); s0 = np.array([-h0[1], h0[0], 0]); A = e + .8 * (w - e); at = Ms[:, bi['hips'], :3, 3]; Af = at + slow(E_ + .8 * (W_ - E_) - at, 3);      # beside her hips: a walk goes on, its last frame lies a cycle ahead of its first
+        u, v, y = (V - A) @ h0, (V - A) @ s0, V[:, 2] - A[2]; c = np.median(v[band]); F = np.stack([u, .35 * (v - c) + c * .35, y], 1)
         T = Af[None] + F[:, 0][:, None, None] * h[None] + F[:, 1][:, None, None] * side[None]; T[..., 2] += F[:, 2][:, None]
         q = np.clip((z - 1.2 * lr) / (.3 * deep), 0, 1); q = q * q * (3 - 2 * q); X0 = X + (q[:, None] * low[None])[..., None] * (T - X)
         Q = np.array(sh['quads']); D = np.vstack([Q[:, [0, 1]], Q[:, [1, 2]], Q[:, [2, 3]], Q[:, [3, 0]], Q[:, [0, 2]], Q[:, [1, 3]]]); D = np.unique(np.sort(D, 1), axis=0); D = D[D[:, 0] != D[:, 1]]; flat = V.copy(); flat += q[:, None] * (.65 * (c - v) - .65 * c)[:, None] * s0; l = np.linalg.norm(flat[D[:, 0]] - flat[D[:, 1]], axis=1)
