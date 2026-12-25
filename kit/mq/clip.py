@@ -914,7 +914,11 @@ if __name__ == '__main__':
         if LOD:                                                        # the simple version: the same body as solved before, nothing hangs or swings; merge puts the sleeves of the other on it
             R = pickle.load(open(B_ + '.run', 'rb')); CURVE.update(R['curve']); DROP.update(R['drop']); c.take and c.take.__dict__.update(R['touch']); bake(c, conf, False); bpy.data.libraries.write(B_ + '.lod.blend', {a for a in bpy.data.actions if a.name.startswith(name + '_lod')}, fake_user=True, compress=True)
             pickle.dump(RUN[name + '_lod']['Ms'] if SLV.on else None, open(B_ + '.lod', 'wb')); print(f'LOD {name}'); continue
-        solve_pass(c, conf); data = []; bake(c, conf, True, data); meshes_out(False); t = c.take if getattr(c, 'take', None) and c.take.cloth and 'free' not in c.springs else None
+        solve_pass(c, conf); data = []; bake(c, conf, True, data)
+        for _ in range(2):                                             # a hand that sank into her clothes as they really hang
+            if not mantle.hands_out(NS, c, RIGI): break
+            arm.animation_data.action = None; bpy.data.actions.remove(bpy.data.actions[name]); data.clear(); bake(c, conf, True, data)
+        meshes_out(False); t = c.take if getattr(c, 'take', None) and c.take.cloth and 'free' not in c.springs else None
         pickle.dump(RUN.get(name, {}) | dict(curve=dict(CURVE), drop=dict(DROP), touch={k: getattr(c.take, k) for k in ('table', 'now') if hasattr(c.take, k)}, loop=c.frames if c.loop else 0, fps=c.fps, each=c.sleeves, film=t and dict(name=t.name, mirror=t.mirror, own=t.own, when=[float(t.when(f)) for f in range(c.frames + 1)])), open(B_ + '.run', 'wb'))
         json.dump({name: dict(frames=c.frames, loop=c.loop, fps=c.fps, travel=list(c.travel), contacts=c.contacts, marks=[m for d in data for m in d.pop('marks')], held=list(c.held), film=next((n for n in ([os.path.basename(c.take.src).split('.')[0]] if c.take else []) if os.path.exists(f'{WS}/out/film/{n}.fit.npz')), None), **(dict(when=[round(c.take.when(f), 2) for f in range(c.frames + 1)]) if c.take and c.take.tm is not None else {}), data=data)}, open(f'{WS}/out/anim/{name}.json', 'w'))
         deform(True); bpy.ops.wm.save_as_mainfile(filepath=f'{WS}/out/anim/{name}.blend', copy=True); deform(False)
