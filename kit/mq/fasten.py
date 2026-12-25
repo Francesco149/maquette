@@ -150,8 +150,8 @@ def swings():
 def turned(d0, d1):
     v = np.cross(d0, d1); c = float(d0 @ d1); K_ = A([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]]); return np.eye(3) + K_ + K_ @ K_ / (1 + c)
 
-def behind(X, F, plates, S, E, over=None, gap=.006, wide=.05, most=.06):
-    """A cape X (faces F) over plates [(points, faces, how much of the arm's way they go)] that ride on the arm S..E: how far back each of its points has to hang so that they never come through it. Its edge stays under the plate `over` (points, faces) it comes out from."""
+def behind(X, F, plates, S, E, over=None, on=None, gap=.006, wide=.05, most=.06):
+    """A cape X (faces F) over plates [(points, faces, how much of the arm's way they go)] that ride on the arm S..E: how far back each of its points has to hang so that they never come through it. Its edge stays under the plate `over` (points, faces) it comes out from, and above what lies beneath that (`on`, points)."""
     d0 = (E - S) / np.linalg.norm(E - S); sg = np.sign(d0[0]); need = np.zeros(len(X)); st = .006; D = [sort.dense(v, t, .004) for v, t, _ in plates]; go = np.concatenate([np.full(len(q), float(w)) for q, (_, _, w) in zip(D, plates)]); D = np.vstack(D)
     G = X[:, (0, 2)]
     for d in swings():
@@ -169,11 +169,13 @@ def behind(X, F, plates, S, E, over=None, gap=.006, wide=.05, most=.06):
     if not len(hid): return m
     k, j = sort.KD(X[hid]).query(X); hid = np.flatnonzero((top < 9) | (k < .035) & (X[:, 2] > X[hid[j], 2] - .006)); top = np.where(top < 9, top, 9.)      # and what is beside it at that height goes with it
     dh = np.linalg.norm((X[hid][:, None] - X[hid][None]) * [1, .3, 1.6], axis=2); near = ease(1 - dh / .04); even = lambda v, w=ease(1 - dh / .03): (w * v).sum(1) / w.sum(1); m[hid] = even(np.minimum(m[hid], top[hid] - .0035 - X[hid, 1]))      # as one edge: point by point it came out in teeth
+    floor = np.full(len(hid), -.022)
+    if on is not None: q = on[on[:, 1] > S[1]]; q = [q[i, 1].max() if len(i) else -9. for i in sort.KD(q[:, (0, 2)]).query_ball_point(X[hid][:, (0, 2)], .008)]; floor = np.maximum(floor, np.minimum(A(q) + .0015 - X[hid, 1], 0))
     for _ in range(12):
         Y = X[:, 1] + m; Q = np.einsum('ki,fij->fkj', W, np.c_[X[:, 0], Y, X[:, 2]][F]); lim = under_(Q.reshape(-1, 3)).reshape(Q.shape[:2]); bad = np.where(lim < 9, Q[..., 1] - lim + .0025, 0).max(1)
         if bad.max() < 5e-4: break
-        less = np.zeros(len(X)); np.maximum.at(less, F.ravel(), np.repeat(bad, 3)); m[hid] = np.maximum(m[hid] - .6 * even((near * less[hid]).max(1)), -.022)
-    return m
+        less = np.zeros(len(X)); np.maximum.at(less, F.ravel(), np.repeat(bad, 3)); m[hid] = np.maximum(m[hid] - .6 * even((near * less[hid]).max(1)), floor)
+    free = hid[top[hid] > 8.9]; m[free] = np.maximum(m[free], need[free]); return m      # (beside the plate only what it lies on counts)
 
 # what follows takes the Rig (rig.py) and changes its weights, or the rig's own copy of a mesh
 def stiffs(s): return [n for n in s.kind if s.word(n) == 'on' and s.kind[n][3:] in s.bones and s.cls[n] == 'cloth' and not round_her(s.V(n), {k: A(v) for k, v in s.J.items()})]
@@ -195,7 +197,7 @@ def cape(s):
         if not pl or not up: continue
         V, F, k = [], [], 0
         for n in up: a, b = tris(n); V.append(a); F.append(b + k); k += len(a)
-        over = np.vstack(V), np.vstack(F); O = sort.dense(*over, .004)
+        over = np.vstack(V), np.vstack(F); on = np.vstack([sort.dense(*tris(n), .004) for n, w in s.kind.items() if s.cls[n] == 'cloth' and w in ('cloth', 'suit', 'on:chest', 'on:upperChest') and round_her(s.V(n), J)] or [np.zeros((0, 3))]); O = sort.dense(*over, .004)
         for n in [n for n, w in s.kind.items() if w == 'cloth']:
             X = s.V(n)
             if np.ptp(X, 0).max() < .1 or X[:, 1].mean() < S[1] or round_her(X, J) or behind(X, s.tri(n), pl, S, E).max() < .003: continue
@@ -203,18 +205,14 @@ def cape(s):
             if not hid(X).any(): continue
             me = s.ob[n].data; bm = bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table(); h = hid(X); ed = [e for e in bm.edges if h[e.verts[0].index] != h[e.verts[1].index] and abs(e.verts[0].co.z - e.verts[1].co.z) > .6 * e.calc_length()]
             if ed: bmesh.ops.subdivide_edges(bm, edges=ed, cuts=2, use_grid_fill=True)
-            bm.to_mesh(me); bm.free(); me.update(); X = s.V(n); m = behind(X, s.tri(n), pl, S, E, over)
+            bm.to_mesh(me); bm.free(); me.update(); X = s.V(n); m = behind(X, s.tri(n), pl, S, E, over, on)
             for v, y in zip(me.vertices, m): v.co.y += float(y)
             me.update(); print(f'NOTE cape {n}: hangs up to {m.max() * 1000:.0f} mm further back, clear of ' + ', '.join(q for q in go if s.kind[q].startswith('on:' + sd)))
 
 def solid(s):
-    """After the helper bones took their share: a stiff piece has one set of weights, not one a point (a plate near the shoulder joint was bent by them); and a plate between two rides half way."""
-    go = ride(s)
-    for n in stiffs(s):
-        if n not in s.weights: continue
-        names, W = s.weights[n]; w = go.get(n, 1.)
-        if n in go: names, W = [s.kind[n][3:].replace('UpperArm', 'Shoulder'), s.kind[n][3:]], np.tile([1 - w, w], (len(W), 1))
-        W = W / (W.sum(1, keepdims=True) + 1e-12); s.weights[n] = (names, np.repeat(W.mean(0, keepdims=True), len(W), 0))
+    """After every piece has its weights: a plate between two rides half way."""
+    for n, w in ride(s).items():
+        if w < 1: b = s.kind[n][3:]; s.weights[n] = ([b.replace('UpperArm', 'Shoulder'), b], np.tile([1 - w, w], (len(s.V(n)), 1))); print(f'NOTE {n} goes half the way of the arm')
 
 def sewn(s, own=.45, cap=.087):
     """A sleeve that is a `suit` on one arm, sewn into the armhole of a top point for point: that seam is one line, whatever the arm does."""
