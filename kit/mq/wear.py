@@ -4,7 +4,7 @@
 look.json: {"frame": "chibi", "wear": ["face/kaede", "ears/human", "hair/calico_bob", "top/kosode", "bottom/hakama", "waist/obi_bow", "shoes/zori"],
             "shape": {"legs": 1.1, "bust": 0.5}, "tint": {"hair": "#c86a7a", "bottom/hakama": "#7a2f4d"}, "skin": "#f3c9a8", "without": ["bow_*"],
             "cage": {"hair/calico_bob": {"crown": {"wide": 1.08}, "top": {"up": -10}}}}
-  build: her figure, a preset or its controls (height, weight, bust, muscle ...), figure.py: {"preset": "curvy", "height": 1.05}. cage: a piece bent to fit her by a few named handles, cage.py. shape: dress.SLIDERS, 1 as the frame is (bust, belly, seat: 0). tint: a slot, an item or a part. skin: another skin; else the face's own, and the body takes it."""
+  face: her face, a preset or sliders, eye colour and painted marks, visage.py: {"preset": "gentle", "iris": "#5a86d8", "marks": ["freckles"]}. build: her figure, a preset or its controls (height, weight, bust, muscle ...), figure.py: {"preset": "curvy", "height": 1.05}. cage: a piece bent to fit her by a few named handles, cage.py. shape: dress.SLIDERS, 1 as the frame is (bust, belly, seat: 0). tint: a slot, an item or a part. skin: another skin; else the face's own, and the body takes it."""
 import bpy, sys, os, json
 import numpy as np
 from mathutils import Vector
@@ -14,6 +14,7 @@ from mq import fit as K
 from mq import cut as C
 from mq import cage as G
 from mq import figure as FG
+from mq import visage as VS
 from mq import outline as O
 A = np.array
 SOFT_OUT = ('under', 'socks', 'bottom', 'dress', 'top', 'waist', 'neck', 'arm')      # cloth that lies over cloth, by its layer
@@ -64,6 +65,8 @@ def main():
     a = sys.argv[sys.argv.index('--') + 1:]; ws, lib = map(os.path.abspath, a[:2]); L = json.load(open(ws + '/look.json')); os.makedirs(ws + '/out', exist_ok=True); bpy.ops.wm.read_factory_settings(use_empty=True)
     F = C.Frame(lib, L['frame']); bd, bad = FG.resolve(L.get('build'), L['frame']); sh = dict(D.SLIDERS, **L.get('shape', {})); bad += [f'no slider {k}' for k in set(sh) - set(D.SLIDERS)]
     if bad: print('WEAR build:', '; '.join(bad)); sys.exit(1)
+    vis, bad = VS.resolve(L.get('face'))
+    if bad: print('WEAR face:', '; '.join(bad)); sys.exit(1)
     sh = {k: x * FG.sliders(bd).get(k, 1.) if D.SLIDERS[k] else x for k, x in sh.items()}; flesh = any(bd[k] for k in ('weight', 'muscle', 'bust', 'bust_up', 'bust_apart', 'seat', 'belly', 'thighs', 'cheeks'))
     IT = {}; note = []
     for it in L['wear']:
@@ -84,6 +87,10 @@ def main():
     split_ = lambda d: np.vstack(list(d.values()))
     def split(i, V): out = {}; k = 0; [(out.__setitem__(n, V[k:k + len(o.data.vertices)]), k := k + len(o.data.vertices)) for n, o in i['ob'].items()]; return out
     f = face['face'] if face else F.face
+    if face and L.get('face'):                                           # before hair and ears are laid round it. The swap face is a set of pictures of the face as it was: it goes
+        for n in [n for n, o in face['ob'].items() if o.get('face_mode') == 'swap']: bpy.data.objects.remove(face['ob'].pop(n))
+        if face.get('expr'): face['expr'] = dict(face['expr'], swap=[])
+        note += VS.bend(face['ob'], f, vis)
     # ears go where this face's cheeks are; hair goes round this face, under the hat and over the clothes
     for i in of('ears'):
         if face and i['name'].startswith('human') and i['of'] != face['of']: old = X(i); dx = f['W'] - (F.face['W'] if i['of'] != F.info['run'] else F.face['W']); set_(i, {n: v + np.stack([np.sign(v[:, 0].mean()) * dx * np.ones(len(v)), 0 * v[:, 0], 0 * v[:, 0]], 1) for n, v in old.items()}, old)
@@ -220,6 +227,7 @@ def main():
     base = main_colour([F.ob['body']]); hair_ = [o for i in of('hair') for o in i['ob'].values()]; skin = rgb(L['skin']) if L.get('skin') else main_colour([face['ob'][f['part']]]) if face else base; reskin([F.ob[n] for n in F.info['parts']], base, skin)
     print('SKIN of the frame', np.round(base, 2), 'of the face', np.round(skin, 2))
     if L.get('skin') and face: reskin([o for n, o in face['ob'].items() if o.get('mat') == 'face'], main_colour([face['ob'][f['part']]]), skin)
+    if face and L.get('face'): note += VS.paint(face['ob'], f, vis, skin)
     for i in of('ears'):
         if i['name'].startswith('human'): reskin(list(i['ob'].values()), main_colour(list(i['ob'].values())), skin)
     tint = L.get('tint', {}); ref_hair = tone(hair_) if hair_ else None
@@ -229,7 +237,9 @@ def main():
         for n, o in i['ob'].items():
             if n in tint: m = o.data.materials[0].copy(); o.data.materials[0] = m; dye([o], tint[n], tone([o]))
     s = main_colour(hair_) if hair_ else skin; im = picture(scalp).image; im.pixels.foreach_set(np.tile([*s, 1.], (64, 1)).astype(np.float32).ravel()); im.pack()
-    # as build.py leaves a model
+    # as build.py leaves a model, and each part with the item it came from (an exported node carries it in its extras)
+    from_ = {o.name_full: it for it, i in IT.items() for o in i['ob'].values()}; from_[scalp.name_full] = next((it for it, i in IT.items() if i['slot'] == 'hair'), 'frame')
+    for _, o, *_ in todo: o['item'] = from_.get(o.name_full, 'frame')
     info = dict(parts={}, joints={}, texels=F.info.get('texels', {}), tris=0, look=L, soft={}, hands={}, held={}, expr=face.get('expr') if face else None); used = {}; col = bpy.context.scene.collection
     for n, o, slot, p, r in todo:
         m = n if n not in used else (f'{n[:-2]}_{r}{n[-2:]}' if n[-2:] in ('.L', '.R') else f'{n}_{r}'); used[m] = o; o.name = m; o.data.name = m; col.objects.link(o); o.vertex_groups.clear()
