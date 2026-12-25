@@ -36,6 +36,20 @@ def short(s, V, sx):
     """A sleeve that ends about the elbow has no bag to swing: it goes with its upper arm, stiff, and is laid by nobody."""
     sd = 'left' if sx == '.L' else 'right'; a, w = np.array(s.bones[sd + 'UpperArm'][0]), np.array(s.bones[sd + 'LowerArm'][1]); return bool(np.percentile((V - a) @ (w - a) / ((w - a) @ (w - a)), 97) < .62)
 
+def sewn(s):
+    """A short sleeve hangs whole on her blouse: all round the armhole it goes with the cloth it is sewn to, underneath too, and only then with the arm. Eased at the top alone (armholes), its lower half swung out with an arm laid back and stood before her armpit as a flap."""
+    from scipy.spatial import cKDTree
+    tops = s.tops()
+    for n, d_ in s.sleeve.items():
+        X = s.V(n)
+        if d_['sheet'] or not tops or not short(s, X, d_['side']): continue
+        t = min(tops, key=lambda q: np.sort(cKDTree(s.V(q)).query(X)[0])[:20].mean()); d, j = cKDTree(s.V(t)).query(X); at = d < .007
+        if at.sum() < 8: continue
+        far = cKDTree(X[at]).query(X)[0]; f = np.clip(1 - far / max(.6 * float(far.max()), 1e-4), 0, 1); f = f * f * (3 - 2 * f); names, W = s.weights[n]; tn, TW = s.weights[t]; al = list(dict.fromkeys(list(names) + list(tn))); A = np.zeros((len(X), len(al))); B = np.zeros_like(A)
+        A[:, [al.index(b) for b in names]] = W / np.maximum(W.sum(1, keepdims=True), 1e-9); k = cKDTree(s.V(t)).query(X, k=4); g = 1 / (k[0] + .003) ** 2; g /= g.sum(1, keepdims=True); B[:, [al.index(b) for b in tn]] = np.einsum('vk,vkb->vb', g, (TW / np.maximum(TW.sum(1, keepdims=True), 1e-9))[k[1]])
+        s.weights[n] = (al, s.smooth(n, A * (1 - f)[:, None] + B * f[:, None], 4, keep=at))
+def side_of(sx): return 'left' if sx == '.L' else 'right'
+
 def links(X, k=LINKS):
     from scipy.spatial import cKDTree
     d, j = cKDTree(X).query(X, k=min(k + 1, len(X))); i = np.repeat(np.arange(len(X)), j.shape[1] - 1); j = j[:, 1:].ravel(); d = d[:, 1:].ravel(); E = np.unique(np.sort(np.stack([i, j], 1), 1), axis=0); E = E[E[:, 0] != E[:, 1]]; return E, np.linalg.norm(X[E[:, 0]] - X[E[:, 1]], axis=1)
@@ -214,11 +228,42 @@ def lay(arm, ws, clip):
     say = f"NOTE {clip}: {', '.join(M['parts'])} laid over shoulders and arms: {first * 1000:.0f} mm deep as carried, {np.percentile(deep, 50) * 1000:.1f} (worst frame {deep.max() * 1000:.0f}) as laid, off the wish of the cloth by {np.linalg.norm(Z - Y, axis=2).mean() * 1000:.1f}; quickest change {pace * 1000:.1f} mm a frame (carried {base * 1000:.1f}), threads up to {np.percentile(st, 99.5):.2f}"
     print(say, flush=True); return say
 
-def put(arm, ws, clip, lod=False):
+def bags(arm, ws, clip, least=.75):
+    """A long sleeve's bag under an arm that hangs. Hung from one steep line, real cloth falls together to a cord behind her hand; nobody draws it so: a kimono's sleeve stays a broad flat bag. Where the fallen one is pinched (narrower than `least` of its cut) it is carried
+    broad instead: its breadth along the forearm, or from the wrist backward where that hangs steep, plumb, a little behind the arm in time, then laid on her clothes like the rest here; an arm that lifts has its falling cloth back."""
+    import bpy
+    info = json.load(open(ws + '/out/rig.json')); H = info.get('sheets') or {}; say = []
+    if not H: return []
+    Ms, R = poses(arm, clip); n = len(Ms); B = arm.data.bones; names = [b.name for b in B]; bi = {b: i for i, b in enumerate(names)}; S = Ms @ np.linalg.inv(R)[None]; loop = bool(json.load(open(f'{ws}/out/anim/{clip}.json'))[clip].get('loop')); i = np.arange(n); pv, nx = ((i - 1) % n, (i + 1) % n) if loop else (np.maximum(i - 1, 0), np.minimum(i + 1, n - 1)); out_b, out_L = [], []
+    def slow(X, k):
+        for _ in range(k): X = .25 * X[pv] + .5 * X + .25 * X[nx]
+        return X
+    for part, sh in H.items():
+        o = bpy.data.objects[part]; m = sh['cloth']; V = np.array([v.co for v in o.data.vertices])[:m]; W = table(o, bi)[:m]; X = skinned(V, W, S); sd = sh['side']; g = 1 if sd == 'left' else -1; e, w = R[bi[sd + 'LowerArm']][:3, 3], np.array(B[sd + 'LowerArm'].tail_local); lr = sh['arm'][1]
+        t = np.clip((V - e) @ (w - e) / ((w - e) @ (w - e)), 0, 1); z = (e + t[:, None] * (w - e))[:, 2] - V[:, 2]; deep = z.max()
+        if deep < .55 * np.linalg.norm(w - R[bi[sd + 'UpperArm']][:3, 3]): continue                                            # no bag to speak of
+        band = (z > .35 * deep) & (z < .75 * deep); wide = lambda Q: np.linalg.svd(Q - Q.mean(0), compute_uv=False)[1]; pinch = float(np.median([wide(X[band, f]) for f in range(0, n, 4)]) / wide(V[band]))
+        if pinch > least: continue
+        E_, W_ = Ms[:, bi[sd + 'LowerArm'], :3, 3], np.einsum('fij,j->fi', S[:, bi[sd + 'LowerArm'], :3], np.r_[w, 1]); d = nrm(W_ - E_); steep = np.clip((-d[:, 2] - .45) / .3, 0, 1); steep = slow(steep * steep * (3 - 2 * steep), 6); low = np.clip((.35 - d[:, 2]) / .35, 0, 1); low = slow(low * low * (3 - 2 * low), 6)
+        fwd = np.einsum('fij,j->fi', S[:, bi['upperChest'], :3, :3], np.array([0, -1., 0])); h = d * (1, 1, 0) + .8 * steep[:, None] * nrm(fwd * (1, 1, 0)); h = slow(nrm(h), 8); h = nrm(h * (1, 1, 0)); side = np.stack([-h[:, 1], h[:, 0], 0 * steep], 1)
+        h0 = nrm((w - e) * (1, 1, 0)); s0 = np.array([-h0[1], h0[0], 0]); A = e + .8 * (w - e); Af = slow(E_ + .8 * (W_ - E_), 3); u, v, y = (V - A) @ h0, (V - A) @ s0, V[:, 2] - A[2]; c = np.median(v[band]); F = np.stack([u, .35 * (v - c) + c * .35, y], 1)
+        T = Af[None] + F[:, 0][:, None, None] * h[None] + F[:, 1][:, None, None] * side[None]; T[..., 2] += F[:, 2][:, None]
+        q = np.clip((z - 1.2 * lr) / (.3 * deep), 0, 1); q = q * q * (3 - 2 * q); X0 = X + (q[:, None] * low[None])[..., None] * (T - X)
+        Q = np.array(sh['quads']); D = np.vstack([Q[:, [0, 1]], Q[:, [1, 2]], Q[:, [2, 3]], Q[:, [3, 0]], Q[:, [0, 2]], Q[:, [1, 3]]]); D = np.unique(np.sort(D, 1), axis=0); D = D[D[:, 0] != D[:, 1]]; flat = V.copy(); flat += q[:, None] * (.65 * (c - v) - .65 * c)[:, None] * s0; l = np.linalg.norm(flat[D[:, 0]] - flat[D[:, 1]], axis=1)
+        seg = lambda b: (R[bi[b]][:3, 3], np.array(B[b].tail_local)); U = Under([x for x in bpy.data.objects if info['classes'].get(x.name) in ('skirt', 'band', 'skin')], info, bi, S, V, [seg(b) for b in ('hips', 'spine', 'chest', 'upperChest', 'leftUpperLeg', 'rightUpperLeg') if b in bi], near=9.)
+        for L in U.L: L['off'][:] = np.where(q > .3, GAP, -FAR)
+        Y = solve(V, D, l, X0, np.where(q < .02, .9, .06), U, loop); K_ = sorted({k for k in np.flatnonzero(W.max(0) > 0) if names[k] in sh['bones']}); G, Z = fit(V, W[:, K_] / np.maximum(W[:, K_].sum(1, keepdims=True), 1e-9), Y); par = [bi[B[names[k]].parent.name] for k in K_]
+        out_b += [names[k] for k in K_]; out_L.append(np.linalg.inv(np.linalg.inv(R[par]) @ R[K_])[None] @ np.linalg.inv(Ms[:, par]) @ (G @ R[K_][None])); after = float(np.median([wide(Z[band, f]) for f in range(0, n, 4)]) / wide(V[band])); say.append(f'NOTE {clip}: the bag of {part} fell together to {pinch:.2f} of its breadth: carried broad, {after:.2f}'); print(say[-1], flush=True)
+    f = f'{ws}/out/anim/{clip}.bags.npz'
+    if out_b: np.savez(f, bones=out_b, L=np.concatenate(out_L, 1))
+    elif os.path.exists(f): os.remove(f)
+    return say
+
+def put(arm, ws, clip, lod=False, what='mantle'):
     """The keys of its bones into the clip (or its simple version: the bones are keyed against their parents, and the body is the same)."""
     import bpy
     from mathutils import Matrix
-    f = f'{ws}/out/anim/{clip}.mantle.npz'
+    f = f'{ws}/out/anim/{clip}.{what}.npz'
     if not os.path.exists(f): return
     D = np.load(f); keep = arm.animation_data.action; arm.animation_data.action = bpy.data.actions[clip + ('_lod' if lod else '')]
     for k, b in enumerate(str(x) for x in D['bones']):
@@ -232,4 +277,6 @@ if __name__ == '__main__':
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from mq import deps
     A = sys.argv[sys.argv.index('--') + 1:]; ws, clip = os.path.abspath(A[0]), A[1]; arm = bpy.data.objects['rig']
-    if lay(arm, ws, clip): put(arm, ws, clip); bpy.context.preferences.filepaths.save_version = 0; bpy.ops.wm.save_as_mainfile(filepath=f'{ws}/out/anim/{clip}.blend', copy=True)
+    said = bags(arm, ws, clip); put(arm, ws, clip, what='bags') if said else None      # first what hangs from the arms, then what lies on them
+    if lay(arm, ws, clip): put(arm, ws, clip); said = True
+    if said: bpy.context.preferences.filepaths.save_version = 0; bpy.ops.wm.save_as_mainfile(filepath=f'{ws}/out/anim/{clip}.blend', copy=True)
