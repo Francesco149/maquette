@@ -1,0 +1,198 @@
+"""Cloth that lies over the shoulders and is sewn to no sleeve: a short cape, a sailor collar, a wide collar worn off the shoulders. Trunk and arm carry it together.
+  blender -b --disable-autoexec out/anim/CLIP.blend -P mq/mantle.py -- WORKSPACE CLIP          laid for the whole clip, after the wide sleeves -> CLIP.blend, out/anim/CLIP.mantle.npz
+
+Carried by the trunk alone it lets every arm through; a blend of trunk and arm is better and still cuts through a bent shoulder. So, as with sleeves (steady.py) and hair (lies.py), the whole clip at once:
+ 1. every point starts where trunk and arm would carry it between them (`share`: whose skin lies under it, eased along the cloth);
+ 2. all frames together: threads to their length, off her skin, her other clothes and her sleeves as they are in that frame (each by itself: what lay on it at rest lies on it always), and every push is felt in the frames beside, so nothing jumps;
+ 3. bones spread over the cloth learn it (each point hangs on four), what they miss is asked for again.
+Which pieces: found by where they lie (`found`); RIG = dict(mantle=['part', ...]) names them, mantle=[] is none. Last of all layers, because it lies on all of them: no sleeve and no arm keeps clear of it, it gives way to them."""
+import json, os, sys
+import numpy as np
+K = 22; GAP = .0035; LINKS = 9; SWEEPS = 90; FAR = .05; MOST = .008          # bones for a whole cape (fewer for a small one); how far off what is under it; threads a point; sweeps over the clip; how deep a point may sit and still be brought out; the furthest in one sweep
+def nrm(v): return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
+
+# ---------------------------------------------------------------- the rig
+def reach(X, a, e):
+    """How far along the upper arm (0 shoulder joint, 1 elbow), and how far from its line."""
+    a, e = np.array(a), np.array(e); d = e - a; t = (X - a) @ d / (d @ d); return t, np.linalg.norm(X - a - np.clip(t, 0, 1)[:, None] * d, axis=1)
+
+def found(s):
+    """Cloth on the trunk of which something lies out over both or one of the upper arms: past the joint, above or round the arm, near it. A bodice ends at the armhole, a jacket's body too."""
+    said = s.conf.get('mantle')
+    if said is not None: return [n for n in said if n in s.ob]
+    out = []; b = s.bones
+    for n, k in s.kind.items():
+        if k != 'cloth': continue
+        X = s.V(n); lo, hi = X[:, 2].min(), X[:, 2].max(); z = s.J['shoulder.L'].z; h = z - s.J['hip.L'].z
+        if X[:, 0].min() > -.02 or X[:, 0].max() < .02 or lo < z - .75 * h or hi < z - .3 * h: continue              # a jacket or a dress goes down to the waist: its armhole is a seam
+        over = pit = 0
+        for sd, g in (('left', 1), ('right', -1)):
+            a, e = (np.array(v) for v in b[sd + 'UpperArm'][:2]); L = np.linalg.norm(e - a); t, d = reach(X, a, e); over = max(over, float(((t > .12) & (d < .55 * L)).mean())); q = (X - a) / L
+            pit += int(((abs(q[:, 1]) < .18) & (q[:, 2] < -.12) & (q[:, 2] > -1) & (q[:, 0] * g > -.75) & (q[:, 0] * g < .12)).sum())      # what passes through the armpit has armholes: a bodice, and it stays with the trunk
+        if over > .035 and pit <= .01 * len(X): out.append(n)
+    return out
+
+def short(s, V, sx):
+    """A sleeve that ends about the elbow has no bag to swing: it goes with its upper arm, stiff, and is laid by nobody."""
+    sd = 'left' if sx == '.L' else 'right'; a, w = np.array(s.bones[sd + 'UpperArm'][0]), np.array(s.bones[sd + 'LowerArm'][1]); return bool(np.percentile((V - a) @ (w - a) / ((w - a) @ (w - a)), 97) < .62)
+
+def links(X, k=LINKS):
+    from scipy.spatial import cKDTree
+    d, j = cKDTree(X).query(X, k=min(k + 1, len(X))); i = np.repeat(np.arange(len(X)), j.shape[1] - 1); j = j[:, 1:].ravel(); d = d[:, 1:].ravel(); E = np.unique(np.sort(np.stack([i, j], 1), 1), axis=0); E = E[E[:, 0] != E[:, 1]]; return E, np.linalg.norm(X[E[:, 0]] - X[E[:, 1]], axis=1)
+
+def welded(X, F):
+    """One point for all that lie on one spot, and the threads: along the faces, and to the nearest of the other pieces and the other side."""
+    u, i = np.unique(np.round(X / 2e-5).astype(np.int64), axis=0, return_index=True)[:2]; w = np.unique(np.round(X / 2e-5).astype(np.int64), axis=0, return_inverse=True)[1].ravel(); P = X[i]; E, _ = links(P, 6); T = w[F]; E = np.vstack([E, T[:, :2], T[:, 1:], T[:, [2, 0]]]); E = np.sort(E, 1); E = np.unique(E[E[:, 0] != E[:, 1]], axis=0)
+    return P, w, E, np.linalg.norm(P[E[:, 0]] - P[E[:, 1]], axis=1)
+
+def graph(P, E, l):
+    from scipy import sparse
+    return sparse.coo_matrix((np.r_[l, l] + 1e-6, (np.r_[E[:, 0], E[:, 1]], np.r_[E[:, 1], E[:, 0]])), shape=(len(P),) * 2).tocsr()
+
+def chains(s):
+    """Before the armature is built: which pieces, and their bones, as far from each other as they can be."""
+    from mathutils import Vector
+    from scipy.sparse.csgraph import dijkstra
+    s.mantle = {}; N = found(s)
+    if not N: return
+    X = np.vstack([s.V(n) for n in N]); off = np.cumsum([0] + [len(s.V(n)) for n in N]); F = np.vstack([s.tri(n) + o for n, o in zip(N, off)]); P, w, E, l = welded(X, F); G = graph(P, E, l); size = np.linalg.norm(np.ptp(P, axis=0)); area = np.linalg.norm(np.cross(X[F[:, 1]] - X[F[:, 0]], X[F[:, 2]] - X[F[:, 0]]), axis=1).sum() / 2
+    k = int(s.conf.get('cloth', {}).get('mantle', max(12, min(K, len(P) // 8)))); at = [int(P[:, 0].argmax()), int(P[:, 0].argmin())]; D = [np.nan_to_num(dijkstra(G, directed=False, indices=i), posinf=9) for i in at]
+    while len(at) < k: j = int(np.min(D, 0).argmax()); at.append(j); D.append(np.nan_to_num(dijkstra(G, directed=False, indices=j), posinf=9))
+    a = share(s, P, E); names = []
+    for q, i in enumerate(at):
+        sd = 'left' if P[i, 0] > 0 else 'right'; nm = f'mantle{q + 1:02d}'; names.append(nm); s.add(nm, Vector(P[i]), Vector(P[i]) + Vector((0, 0, .025)), sd + 'UpperArm' if a[i] > .5 else 'upperChest', Vector((0, -1, 0)))
+    s.chains['mantle'] = names; s.mantle = dict(parts=N, bones=names, D=np.stack(D, 1)[w], share=[float(x) for x in a[w]])
+
+def share(s, P, E):
+    """How much of each point the arm carries: by whose line it lies nearer to, eased along the cloth until no thread changes hands at once."""
+    m = np.zeros(len(P))
+    for sd, g in (('left', 1), ('right', -1)):
+        a, e = (np.array(x) for x in s.bones[sd + 'UpperArm'][:2]); L = np.linalg.norm(e - a); t, d = reach(P, a, e); on = P[:, 0] * g > 0; x = np.clip((t + .12) / .5, 0, 1); y = np.clip((.75 * L - d) / (.4 * L), 0, 1); m[on] = (x * x * (3 - 2 * x) * y * y * (3 - 2 * y))[on]
+    deg = np.bincount(E.ravel(), minlength=len(P)) + 1e-9
+    for _ in range(12): m = .5 * m + .5 * (np.bincount(E[:, 0], m[E[:, 1]], len(P)) + np.bincount(E[:, 1], m[E[:, 0]], len(P))) / deg
+    return .92 * m
+
+def weigh(s):
+    from mq import sleeve
+    M = getattr(s, 'mantle', None)
+    if not M: return
+    W = sleeve.weights(M.pop('D')); o = 0
+    for n in M['parts']: k = len(s.V(n)); s.weights[n] = (list(M['bones']), W[o:o + k]); o += k
+
+def parts(info): return set((info.get('mantle') or {}).get('parts', ()))
+
+# ---------------------------------------------------------------- the clip
+def table(o, bi):
+    """Points x bones, dense: whatever moves this mesh."""
+    gi = {g.index: g.name for g in o.vertex_groups}; W = np.zeros((len(o.data.vertices), len(bi)))
+    for v in o.data.vertices:
+        for g in v.groups:
+            if gi[g.group] in bi: W[v.index, bi[gi[g.group]]] = g.weight
+    return W / np.maximum(W.sum(1, keepdims=True), 1e-9)
+def skinned(V, W, S):
+    """Points x frames x 3: rest V under the skinning matrices S (frames x bones x 4 x 4)."""
+    k = np.flatnonzero(W.max(0) > 0); return np.einsum('vk,fkij,vj->vfi', W[:, k], S[:, k, :3], np.c_[V, np.ones(len(V))], optimize=True)
+def rigid(P, Q, w):
+    """The rigid move of each frame that takes P (points x 3) to Q (points x frames x 3)."""
+    w = w / w.sum(); a = w @ P; b = np.einsum('v,vfi->fi', w, Q); H = np.einsum('v,vi,vfj->fij', w, P - a, Q - b[None]); U, _, V = np.linalg.svd(H); d = np.sign(np.linalg.det(np.einsum('fji,fkj->fik', V, U))); C = np.tile(np.eye(3), (len(b), 1, 1)); C[:, 2, 2] = d
+    R = np.einsum('fji,fjk,flk->fil', V, C, U); T = np.tile(np.eye(4), (len(b), 1, 1)); T[:, :3, :3] = R; T[:, :3, 3] = b - np.einsum('fij,j->fi', R, a); return T
+
+def spread(V, F, step=.007):
+    """Points spread over a surface -> the face's corners and the shares of each."""
+    T, G = [], []
+    for f in F:
+        a, b, c = V[f]; k = int(np.clip(np.ceil(max(np.linalg.norm(a - b), np.linalg.norm(b - c), np.linalg.norm(a - c)) / step), 1, 12))
+        for i in range(k):
+            for j in range(k - i): x, y = (i + 1 / 3) / k, (j + 1 / 3) / k; T.append(f); G.append((1 - x - y, x, y))
+    return np.array(T), np.array(G)
+
+class Under:
+    """What lies under it: skin and each garment for itself, only what comes near, as it is in every frame. side: how far off each point sat at rest."""
+    def __init__(s, objs, info, bi, S, P, near=.12):
+        from scipy.spatial import cKDTree
+        mine = parts(info); cls = info['classes']; kinds = info.get('kinds') or {}; s.L = []; kd = cKDTree(P)
+        for o in objs:
+            c = cls.get(o.name, '')
+            if o.type != 'MESH' or o.name in mine or c not in ('skin', 'cloth', 'sleeve', 'band', 'skirt') or o.name.startswith('hand') or kinds.get(o.name, '').split(':')[0] in ('on', 'over', 'span', 'tail') or o.get('face_mode') == 'swap': continue
+            V = np.array([v.co for v in o.data.vertices]); Q = o.data.polygons[int(o.get('lined', 0)):]; F = np.array([(p.vertices[0], p.vertices[i], p.vertices[i + 1]) for p in Q for i in range(1, len(p.vertices) - 1)], int).reshape(-1, 3)
+            F = F[(kd.query(V)[0] < near)[F].any(1)]
+            if len(F) < 8: continue
+            u, G = np.unique(F, return_inverse=True); T, g = spread(V[u], G.reshape(-1, 3)); X = skinned(V[u], table(o, bi)[u], S); s.L.append(dict(T=T, g=g, V=V[u], X=X, sleeve=c == 'sleeve'))
+        for L in s.L: c, m, r = s.near(L, L['V'], P); d = ((P - c) * m).sum(1); L['off'] = np.where(r < FAR, np.clip(d, -FAR if not L['sleeve'] else -.004, GAP), GAP)
+    @staticmethod
+    def near(L, V, P, k=4):
+        """The nearest of the points spread over a surface: where, which way is out there (evened over the nearest few: no edges to jump at), how far."""
+        from scipy.spatial import cKDTree
+        a, b, c = (V[L['T'][:, i]] for i in range(3)); Q = (L['g'][:, :, None] * np.stack([a, b, c], 1)).sum(1); N = nrm(np.cross(b - a, c - a)); r, j = cKDTree(Q, balanced_tree=False).query(P, k=k); w = 1 / (r + .002) ** 2; m = nrm((w[..., None] * N[j]).sum(1)); w /= w.sum(1, keepdims=True); return (w[..., None] * Q[j]).sum(1), m, r[:, 0]
+    def look(s, P):
+        """The planes each point must stay before, in every frame."""
+        s.at = []
+        for L in s.L: r = [s.near(L, L['X'][:, f], P[:, f]) for f in range(P.shape[1])]; s.at.append((np.stack([x[0] for x in r], 1), np.stack([x[1] for x in r], 1), np.stack([x[2] for x in r], 1) < FAR))
+    def push(s, P, most, look=True):
+        """How far each point must go (points x frames x 3), and the deepest that is left."""
+        if look: s.look(P)
+        D = np.zeros_like(P); deep = np.zeros(P.shape[1])
+        for L, (c, m, on) in zip(s.L, s.at):
+            g = np.where(on, L['off'][:, None] - ((P - c) * m).sum(2), 0); g = np.where(g > FAR, 0, np.maximum(g, 0)); deep = np.maximum(deep, g.max(0)); D += np.maximum(0, np.minimum(g, most) - (D * m).sum(2))[..., None] * m
+        return D, deep
+
+def solve(P, E, l, X0, hold, U, loop, sweeps=SWEEPS, log=None):
+    """The cloth of all frames together. X0: where trunk and arm carry it; hold: how firmly (points)."""
+    n = X0.shape[1]; i = np.arange(n); pv, nx = ((i - 1) % n, (i + 1) % n) if loop else (np.maximum(i - 1, 0), np.minimum(i + 1, n - 1)); X = X0.copy(); from scipy import sparse
+    m = len(E); A = sparse.coo_matrix((np.r_[np.ones(m), -np.ones(m)], (E.T.ravel(), np.tile(np.arange(m), 2))), shape=(len(P), m)).tocsr(); deg = np.bincount(E.ravel(), minlength=len(P))[:, None, None]; even = lambda D: .25 * D[:, pv] + .5 * D + .25 * D[:, nx]; H = hold[:, None, None]
+    for k in range(sweeps):
+        for _ in range(3): d = X[E[:, 0]] - X[E[:, 1]]; r = np.linalg.norm(d, axis=2, keepdims=True) + 1e-9; e = r - l[:, None, None]; X -= (A @ (d * (np.where(e > 0, e, .6 * e) / r) * .5).reshape(m, -1)).reshape(X.shape) / deg * 1.6
+        O = X - X0; X = X0 + even(O) * (1 - H)
+        if k % 3 == 0 or k > sweeps - 8: D, deep = U.push(X, MOST, k % 15 == 0 or k in (sweeps - 7, sweeps - 3)); X += .5 * D + .5 * even(D)
+        if log is not None and k % 30 == 0: log.append(float(deep.max()))
+    return X
+
+def fit(P, W, Y, T=None, its=10):
+    """Bones (frames x bones x 4 x 4, skinning matrices) that carry the points P to Y with the weights W."""
+    K_ = W.shape[1]; h = np.c_[P, np.ones(len(P))]; T = np.stack([rigid(P, Y, W[:, k] + 1e-6) for k in range(K_)], 1) if T is None else T.copy(); C = [np.einsum('v,fij,vj->vfi', W[:, k], T[:, k, :3], h) for k in range(K_)]; Z = sum(C)
+    for _ in range(its):
+        for k in range(K_):
+            w = W[:, k]; m = w > .02; q = (Y[m] - (Z[m] - C[k][m])) / w[m, None, None]; near = np.einsum('fij,vj->vfi', T[:, k, :3], h[m]); T[:, k] = rigid(P[m], .85 * q + .15 * near, w[m] ** 2 + 1e-5); c = np.einsum('v,fij,vj->vfi', w, T[:, k, :3], h); Z += c - C[k]; C[k] = c
+    return T, Z
+
+def lay(arm, ws, clip):
+    import bpy
+    info = json.load(open(ws + '/out/rig.json')); M = info.get('mantle')
+    if not M: return None
+    sc = bpy.context.scene; act = bpy.data.actions[clip]; arm.animation_data.action = act; n = int(round(act.frame_range[1])); B = arm.data.bones; names = [b.name for b in B]; bi = {b: i for i, b in enumerate(names)}; R = np.array([np.array(b.matrix_local) for b in B]); inv = np.linalg.inv(R); Ms = np.zeros((n, len(names), 4, 4))
+    for f in range(n): sc.frame_set(f + 1); Ms[f] = [np.array(b.matrix) for b in arm.pose.bones]
+    S = Ms @ inv[None]; loop = bool(json.load(open(f'{ws}/out/anim/{clip}.json'))[clip].get('loop')); O = [bpy.data.objects[p] for p in M['parts']]; V = [np.array([v.co for v in o.data.vertices]) for o in O]; off = np.cumsum([0] + [len(v) for v in V]); X = np.vstack(V)
+    F = np.array([(p.vertices[0] + k, p.vertices[i] + k, p.vertices[i + 1] + k) for o, k in zip(O, off) for p in o.data.polygons for i in range(1, len(p.vertices) - 1)]); P, w, E, l = welded(X, F); one = np.zeros(len(P), int); one[w] = np.arange(len(w)); mb = [bi[b] for b in M['bones']]; W = np.vstack([table(o, {b: i for i, b in enumerate(M['bones'])}) for o in O])[one]; a = np.array(M['share'])[one]
+    def carried():
+        sk = bpy.data.objects['body']; from scipy.spatial import cKDTree
+        Q = np.array([v.co for v in sk.data.vertices]); T = table(sk, bi); arms = np.array([any(x in b for x in ('Arm', 'Hand', 'Elbow', 'Forearm') + ('Thumb', 'Index', 'Middle', 'Ring', 'Little')) for b in names]); T = T * ~arms; ok = np.flatnonzero(T.sum(1) > .5); T = T[ok] / T[ok].sum(1, keepdims=True); d, j = cKDTree(Q[ok]).query(P, k=12); g = 1 / (d + .01) ** 2; tr = np.einsum('vk,vkb->vb', g / g.sum(1, keepdims=True), T[j])
+        deg = np.bincount(E.ravel(), minlength=len(P))[:, None] + 1e-9
+        for _ in range(12): N = np.zeros_like(tr); np.add.at(N, E[:, 0], tr[E[:, 1]]); np.add.at(N, E[:, 1], tr[E[:, 0]]); tr = .5 * tr + .5 * N / deg
+        tr = tr * (1 - a)[:, None]; side = P[:, 0] > 0; tr[side, bi['leftUpperArm']] += a[side]; tr[~side, bi['rightUpperArm']] += a[~side]; return skinned(P, tr, S)
+    X0 = carried(); U = Under(bpy.data.objects, info, bi, S, P); first = float(U.push(X0, MOST)[1].max()); log = []; Y = solve(P, E, l, X0, .02 + .3 * (1 - np.clip(a / .15, 0, 1)), U, loop, log=log); T, Z = fit(P, W, Y)
+    want = Y.copy(); i = np.arange(n); pv, nx = ((i - 1) % n, (i + 1) % n) if loop else (np.maximum(i - 1, 0), np.minimum(i + 1, n - 1))
+    for _ in range(4): D, deep = U.push(Z, MOST); want = want + .5 * D + .25 * D[:, pv] + .25 * D[:, nx]; T, Z = fit(P, W, want, T, 4)
+    deep = U.push(Z, MOST)[1]; pace = np.linalg.norm(Z[:, nx] - 2 * Z + Z[:, pv], axis=2)[:, 1:-1].max(); base = np.linalg.norm(X0[:, nx] - 2 * X0 + X0[:, pv], axis=2)[:, 1:-1].max(); st = np.linalg.norm(Z[E[:, 0]] - Z[E[:, 1]], axis=2) / np.maximum(l, .004)[:, None]
+    par = [bi[B[b].parent.name] for b in M['bones']]; G = T @ R[mb][None]; rest = np.linalg.inv(R[par]) @ R[mb]; Lc = np.linalg.inv(rest)[None] @ np.linalg.inv(Ms[:, par]) @ G; np.savez(f'{ws}/out/anim/{clip}.mantle.npz', bones=M['bones'], L=Lc)
+    say = f"NOTE {clip}: {', '.join(M['parts'])} laid over shoulders and arms: {first * 1000:.0f} mm deep as carried, {np.percentile(deep, 50) * 1000:.1f} (worst frame {deep.max() * 1000:.0f}) as laid, off the wish of the cloth by {np.linalg.norm(Z - Y, axis=2).mean() * 1000:.1f}; quickest change {pace * 1000:.1f} mm a frame (carried {base * 1000:.1f}), threads up to {np.percentile(st, 99.5):.2f}"
+    print(say, flush=True); return say
+
+def put(arm, ws, clip, lod=False):
+    """The keys of its bones into the clip (or its simple version: the bones are keyed against their parents, and the body is the same)."""
+    import bpy
+    from mathutils import Matrix
+    f = f'{ws}/out/anim/{clip}.mantle.npz'
+    if not os.path.exists(f): return
+    D = np.load(f); keep = arm.animation_data.action; arm.animation_data.action = bpy.data.actions[clip + ('_lod' if lod else '')]
+    for k, b in enumerate(str(x) for x in D['bones']):
+        p = arm.pose.bones[b]; p.rotation_mode = 'QUATERNION'; was = None
+        for i, m in enumerate(D['L'][:, k]):
+            l, q, _ = Matrix(m.tolist()).decompose(); q = -q if was and q.dot(was) < 0 else q; was = q; p.rotation_quaternion = q; p.location = l; p.keyframe_insert('rotation_quaternion', frame=i + 1); p.keyframe_insert('location', frame=i + 1)
+    arm.animation_data.action = keep
+
+if __name__ == '__main__':
+    import bpy
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from mq import deps
+    A = sys.argv[sys.argv.index('--') + 1:]; ws, clip = os.path.abspath(A[0]), A[1]; arm = bpy.data.objects['rig']
+    if lay(arm, ws, clip): put(arm, ws, clip); bpy.context.preferences.filepaths.save_version = 0; bpy.ops.wm.save_as_mainfile(filepath=f'{ws}/out/anim/{clip}.blend', copy=True)

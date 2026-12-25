@@ -16,7 +16,7 @@ import bpy, sys, os, json, math, pickle
 import numpy as np
 from mathutils import Vector, Quaternion, Matrix
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
-from mq import motion, sleeve, soft, steady, library, hands, prop, fall, armfacts, lies
+from mq import motion, sleeve, soft, steady, library, hands, prop, fall, armfacts, lies, mantle
 from mq.motion import set_world, rest_dir, reset, rot
 
 arm = bpy.data.objects['rig']; P = arm.pose.bones; B = arm.data.bones; RIGI = None
@@ -146,7 +146,7 @@ def build_colliders():
     for o in bpy.data.objects:
         if o.type != 'MESH' or o.get('face_mode') == 'swap': continue
         c = cls.get(o.name, 'cloth')
-        if c in ('sleeve', 'held') or (c == 'hair'): continue
+        if c in ('sleeve', 'held') or (c == 'hair') or o.name in mantle.parts(info): continue
         bb = [v[0] for v in o.bound_box]
         if c == 'cloth' and not (min(bb) < -.02 and max(bb) > .02): continue   # a ribbon's tail or a flower at the side gives way to an arm
         gi = {g.index: g.name for g in o.vertex_groups}; own = {}
@@ -316,11 +316,15 @@ def need_arm(sd, out, fwd, twist, bend, pad, put, tips=False):
         if best is None or hi * (1.15 if do < .5 else 1) < best[0]: best = (hi, do * hi, df * hi)
     return (best[1], best[2]) if best else (0., 0.)
 
+def loose(c, sd, t):
+    """No target holds this hand, and it hangs below her elbow."""
+    return not (sd in c.ik and chan(c, f'hand{sd}.w', t) > .02) and wpos(SIDES[sd][0] + 'Hand').z < wpos(SIDES[sd][0] + 'LowerArm').z
+
 def solve_arm(c, sd, out, fwd, twist, bend, pad, t, ask):
     nm, s = SIDES[sd]
     def put(o, f): set_limb('arm', sd, delta('upperChest') @ dir_of(o, f, s), bend, twist)
     k = ('arm', sd); d = curve(c, k, t); do, df = (0., 0.) if d is None else (float(d[0]), float(d[1]))
-    if ask: NEED.setdefault(k, {})[int(round(t))] = need_arm(sd, out + do, fwd + df, twist, bend, pad, put)
+    if ask: NEED.setdefault(k, {})[int(round(t))] = need_arm(sd, out + do, fwd + df, twist, bend, pad, put, tips=loose(c, sd, t))      # a hand that hangs is felt to its fingertips: they curl into her skirt
     put(out + do, fwd + df); return math.hypot(do, df)
 
 def press(sd, k, pad=0.): return max(.0095, BODY.get('press', {}).get(sd, (0., 0.))[k] + pad + .008)
@@ -888,6 +892,7 @@ def merge(ws):
     for n in out:
         L = f'{ws}/out/anim/{n}'
         if os.path.exists(L + '.lod') and os.path.exists(L + '.gates.json') and RIGI.get('sheets'): fall.put(arm, ws, n, ','.join(f'{p}:{t}' for p, t in json.load(open(L + '.takes.json'))['now'].items()), pickle.load(open(L + '.lod', 'rb')))      # the simple version has the same body: the same sleeves
+        mantle.put(arm, ws, n, lod=True)
     arm.animation_data.action = left; reset(arm)
     for o in bpy.data.objects:
         if o.type == 'MESH' and o.data.shape_keys and 'fit' not in o.data.shape_keys.key_blocks: o.data.shape_keys.animation_data_create()
