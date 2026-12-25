@@ -123,15 +123,6 @@ def seat(V, F, tree, deep=.003, reach=.03):
     c, N, s = K.closest(tree, V[rim], reach); s = np.nan_to_num(s); d = -N * np.clip(s + deep, 0, reach)[:, None]; q, j = cKDTree(V[rim]).query(V, k=min(6, len(rim))); w = 1 / (q + 1e-4) ** 2; w /= w.sum(1)[:, None]; near = K.smooth(1 - q[:, 0] / (.42 * (hi - lo)))
     return V + (d[j] * w[..., None]).sum(1) * near[:, None], float(np.linalg.norm(d, axis=1).max())
 
-def fat(V, W, J):
-    """How thick each bone's stretch of a lock is all round, when it is a braid: 0 for a strand or a sheet of hair, which gives way as one is used to (lies.Settle.aside)."""
-    out = []
-    for i in range(len(J) - 1):
-        q = V[W.argmax(1) == i + 1] if len(V) else V; a = np.array(J[i + 1] - J[i])
-        if len(q) < 12 or not np.linalg.norm(a): out.append(0.); continue
-        a = a / np.linalg.norm(a); o = q - q.mean(0); o = o - np.outer(o @ a, a); u, v = np.sqrt(np.maximum(np.linalg.eigvalsh(o.T @ o / len(o))[1:], 0)); out.append(float(1.3 * u) if u > .45 * v and u > .009 else 0.)
-    return out if min(out[:-1], default=0.) > 0 else [0.] * len(out)
-
 class Outside:
     """How far each point of a cord is off the outermost thing under it, seen from outside, in every frame of a clip (lies.Settle). The nearest surface alone does not know which side is right: once a lock has swung through the near loop of a bow, the inside of that loop sends it further in."""
     R, NEAR = .10, .035

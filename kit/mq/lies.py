@@ -94,7 +94,7 @@ class Locks:
             J = [B[bs[0]].head_local.copy()] + [B[b].tail_local.copy() for b in bs]; lie = []; V, W = skin.get(c, (np.zeros((0, 3)), np.zeros((0, 1 + len(bs)))))
             for i, b in enumerate(bs):
                 X = V[W.argmax(1) == i + 1] if len(V) else V; u = (X - np.array(J[i])) @ np.array(J[i + 1] - J[i]) / B[b].length ** 2; X = X[u > .55]; g = trunk.S0.off(X[spread(X, 24)])[0] if len(X) else (); lie.append(near(max(0., min(g))) if len(X) else 0.)
-            s.at[c] = dict(cord=trunk.hair.get(c, {}).get('cord', False), fat=over.fat(V, W, J), J=J, lie=lie, spot=[trunk.spot(p) for p in J], V=V, W=W)
+            s.at[c] = dict(cord=trunk.hair.get(c, {}).get('cord', False), J=J, lie=lie, spot=[trunk.spot(p) for p in J], V=V, W=W)
     def path(s, c):
         """The way this lock lies on her now, from its root down and on past its tip, and how much each bone keeps to it."""
         a = s.at[c]; P, hold = [], [1.]
@@ -123,15 +123,15 @@ class Settle:
     SPAN = 2.5; SWEEPS = 18; GAIN = 1.4; LEAK = .94; POINTS = 48; DEEP = -.012; BACK = .9      # frames a push is spread over; how often all is looked at; how much of what is missing is given each time, and kept of what was given (what no turn can mend must not pile up); points a chain; modelled further in than this a point is rooted in her
     def __init__(s, trunk, Ms, arms, loop, pad, dressed):
         """Ms: her trunk's bones in every frame (Trunk.M); arms: frames x capsules x 7; dressed: how much thicker a sleeve makes them."""
-        s.n = len(arms); s.arms = np.array(arms, float); s.pad, s.dressed = pad, dressed; s.S0 = trunk.S0 if trunk else None; s.t = trunk; s.Ms = Ms; s.fore = float(trunk.arm.data.bones['neck'].head_local.y) if trunk else 0.; s.S = [trunk.skin(M) for M in Ms] if trunk else []; r = int(3 * s.SPAN) + 1; g = np.exp(-.5 * (np.arange(-r, r + 1) / s.SPAN) ** 2); i = np.arange(s.n)[:, None] + np.arange(-r, r + 1); i = i % s.n if loop else np.clip(i, 0, s.n - 1); s.even = np.zeros((s.n, s.n))
+        s.n = len(arms); s.arms = np.array(arms, float); s.pad, s.dressed = pad, dressed; s.S0 = trunk.S0 if trunk else None; s.t = trunk; s.Ms = Ms; s.S = [trunk.skin(M) for M in Ms] if trunk else []; r = int(3 * s.SPAN) + 1; g = np.exp(-.5 * (np.arange(-r, r + 1) / s.SPAN) ** 2); i = np.arange(s.n)[:, None] + np.arange(-r, r + 1); i = i % s.n if loop else np.clip(i, 0, s.n - 1); s.even = np.zeros((s.n, s.n))
         for f in range(s.n): np.add.at(s.even[f], i[f], g / g.sum())
-    def aside(s, p, q, lay, fat=0., front=False):
-        """How far the arms push the end q of a bone from p: halfway along and at its end, backward rather than forward. What lies on her lies under the sleeve: only the arm itself moves it. fat: a braid is as thick as it is; one that hangs before her goes in front of a forearm, not into her."""
+    def aside(s, p, q, lay):
+        """How far the arms push the end q of a bone from p: halfway along and at its end, backward rather than forward. What lies on her lies under the sleeve: only the arm itself moves it."""
         out = np.zeros((s.n, 3))
         for k in range(s.arms.shape[1]):
-            a, b, r = s.arms[:, k, :3], s.arms[:, k, 3:6], s.arms[:, k, 6] + max(fat, s.dressed * (1 - lay)) + s.pad; ab = b - a
+            a, b, r = s.arms[:, k, :3], s.arms[:, k, 3:6], s.arms[:, k, 6] + s.dressed * (1 - lay) + s.pad; ab = b - a
             for t, gain in ((.5, 1.6), (1., 1.)):
-                x = p + (q - p) * t + out * t; w = np.clip(dot(x - a, ab) / np.maximum(dot(ab, ab), 1e-9), 0, 1); d = x - a - w[:, None] * ab; l = np.linalg.norm(d, axis=1); d[:, 1] = np.minimum(d[:, 1] - .3 * r, 0.) if front else np.maximum(d[:, 1] + .3 * r, 0.); out += nrm(d) * (np.maximum(0, r - l) * gain)[:, None]
+                x = p + (q - p) * t + out * t; w = np.clip(dot(x - a, ab) / np.maximum(dot(ab, ab), 1e-9), 0, 1); d = x - a - w[:, None] * ab; l = np.linalg.norm(d, axis=1); d[:, 1] = np.maximum(d[:, 1] + .3 * r, 0.); out += nrm(d) * (np.maximum(0, r - l) * gain)[:, None]
         return out
     @staticmethod
     def carry(V, W, J, R, H, Y):
@@ -145,16 +145,15 @@ class Settle:
         cord = over.Outside(s.t, s.Ms, V, s.t.F + s.t.Ft) if at['cord'] and s.S and len(V) else None; tail = over.tails(s.t, s.Ms, V) if s.S and len(V) and not cord else None
         if s.S and len(V): g0 = cord.rest() if cord else s.S0.off(V)[0]; i = np.flatnonzero((g0 > s.DEEP) & (g0 < .09) & (W[:, 0] < .97)); i = i[spread(V[i], s.POINTS * (2 if cord else 1))] if len(i) else i; V, W, keep = V[i], W[i], np.minimum(CLEAR, g0[i]); [q.only(i) for q in (cord, tail) if q]      # what was modelled a little inside may stay so
         else: V = V[:0]
-        even = s.even @ s.even if max(at['fat']) > 0 else s.even      # a braid is heavy: it gives way more slowly than a strand
-        before = max(at['fat']) > 0 and J[-1][1] < s.fore - .02; lever = np.zeros((len(V), k)); heard = [None] * n; look = np.ones(n, bool)      # how far each point goes along with the end of each bone: all the way out on that bone, and less with every bone after it, which strives back to where it lay
+        lever = np.zeros((len(V), k)); heard = [None] * n; look = np.ones(n, bool)      # how far each point goes along with the end of each bone: all the way out on that bone, and less with every bone after it, which strives back to where it lay
         for i in range(k):
             a = 0.
             for j in range(i, k): b = 1. if j == i else a * (1 - hold[j]); lever[:, i] += W[:, j + 1] * (a + (b - a) * np.clip((V - J[j]) @ R[j] / L[j], 0, 1.2)); a = b
         for z in range(s.SWEEPS + 1):
-            v = np.einsum('fg,gkj->fkj', even, U); v = v / (1 + np.linalg.norm(v, axis=2, keepdims=True) ** 4) ** .25
+            v = np.einsum('fg,gkj->fkj', s.even, U); v = v / (1 + np.linalg.norm(v, axis=2, keepdims=True) ** 4) ** .25
             for i in range(k): d[:, i] = nrm(D[:, i] * (1 - hold[i]) + nrm(X[:, i + 1] - Y[:, i]) * hold[i] + v[:, i]); Y[:, i + 1] = Y[:, i] + d[:, i] * L[i]      # lifted over a shoulder, a lock comes back to where it lies
             if z == s.SWEEPS: return Y
-            push = np.stack([s.aside(Y[:, i], Y[:, i + 1], at['lie'][i], at['fat'][i], before) for i in range(k)], 1); E = np.zeros((n, k, 3)); P = s.carry(V, W, J, R, H, Y) if len(V) else None; fresh = z in (0, 2, 5, 10, 17); look |= fresh
+            push = np.stack([s.aside(Y[:, i], Y[:, i + 1], at['lie'][i]) for i in range(k)], 1); E = np.zeros((n, k, 3)); P = s.carry(V, W, J, R, H, Y) if len(V) else None; fresh = z in (0, 2, 5, 10, 17); look |= fresh
             for f in np.flatnonzero(look) if len(V) else ():
                 if cord: g, N = cord.off(f, P[f])
                 elif fresh: g, N = s.S[f].off(P[f]); i = np.flatnonzero(g < .03); heard[f] = i, s.S[f].heard(P[f, i], .015) if len(i) else i      # between looks at all of it only what is near counts
