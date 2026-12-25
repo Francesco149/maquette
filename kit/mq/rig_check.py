@@ -116,7 +116,7 @@ class Check:
             if s.cls.get(n) in ('skin', 'head') or n in s.sheets or not len(s.T[n]): continue
             L = [s.limb(b) for b in s.W[n]]; t = s.T[n]; P = {}
             for a, b in {tuple(sorted((L[i], L[j]))) for f in t for i, j in ((f[0], f[1]), (f[1], f[2]), (f[0], f[2]))}:
-                if a != b and far(a, b) > (4 if s.kinds.get(n) == 'suit' else 3) and not ('Leg' in a and 'Leg' in b): P[(a, b)] = far(a, b)      # the two legs of trousers meet in the middle
+                if a != b and far(a, b) > {'suit': 4, 'tight': 5, 'skirt': 5}.get(s.kinds.get(n), 3) and not ('Leg' in a and 'Leg' in b): P[(a, b)] = far(a, b)      # the two legs of trousers meet in the middle
             if P: (a, b), k = max(P.items(), key=lambda x: x[1]); m = sum(x == a or x == b for x in L); arm = a if 'Arm' in a or 'Hand' in a or 'Leg' in a else b; s.add('pulled', n, 'at rest', k, f'one side goes with {a}, the other with {b}', s.cure_pulled(n, arm, a if arm == b else b))
 
     def roots(s):

@@ -196,6 +196,12 @@ def main():
         now = [K.xyz(o) for o in CL]; cut_ = np.cumsum([0] + [len(x) for x in X0]); new, far = K.layers(X0, now, [[tuple(q.vertices) for q in o.data.polygons] for o in CL], lay_, bare0, bare(), [K.smooth(lay[a:b] / .002) for a, b in zip(cut_, cut_[1:])], {k for k, (i, n) in enumerate((i, n) for i in of(*SOFT_OUT) for n in i['ob']) if any(n in g for g in i['stiff'])})
         for o, a, b in zip(CL, now, new): dd = b - a; C.through(o, lambda Q: Q + dd)
         if far > .001: note.append(f'layers kept apart by up to {far * 1000:.0f} mm')
+        q = np.vstack(X0); own_ = np.concatenate([np.full(len(o.data.vertices), k) for k, (i, o) in enumerate((i, o) for i in of(*SOFT_OUT) for o in i['ob'].values())]); it_ = np.concatenate([np.full(sum(len(o.data.vertices) for o in i['ob'].values()), k) for k, i in enumerate(of(*SOFT_OUT))]); pr = K.cKDTree(q).query_pairs(3e-4, output_type='ndarray'); pr = pr[(own_[pr[:, 0]] != own_[pr[:, 1]]) & (it_[pr[:, 0]] == it_[pr[:, 1]])]
+        if len(pr):                                                      # what was sewn together (a sleeve in its armhole) still is
+            from scipy.sparse import coo_matrix; from scipy.sparse.csgraph import connected_components
+            Z = np.vstack([K.xyz(o) for o in CL]); lab = connected_components(coo_matrix((np.ones(len(pr)), (pr[:, 0], pr[:, 1])), shape=(len(q),) * 2), directed=False)[1]; n_ = np.bincount(lab); dd = np.stack([np.bincount(lab, Z[:, k]) / n_ for k in range(3)], 1)[lab] - Z; k = 0
+            for o in CL: m = len(o.data.vertices); e = dd[k:k + m]; k += m; np.abs(e).max() > 1e-6 and C.through(o, lambda Q: Q + e)
+            note.append(f'{len(pr)} sewn points together again, up to {np.linalg.norm(dd, axis=1).max() * 1000:.1f} mm') if np.abs(dd).max() > 1e-3 else None
         note.append(f'build: cloth off her by up to {w * 1000:.0f} mm')
     if CL:
         P = np.vstack([K.xyz(F.ob[n]) for n in F.info['parts']]); N = np.zeros_like(P)      # and what is covered stays under the innermost cloth: a wide face of cloth cuts the round of a shoulder

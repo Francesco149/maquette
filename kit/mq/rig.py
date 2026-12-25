@@ -11,6 +11,7 @@ What each part is, sort.py says from its shape and place (`RIG = dict(classes={'
   head   face, eyes, mouth, ears, hair that stays on the skull: all on the head
   cloth  copies the weights of the skin under it, then smoothed over its own edges so it never tears; worn on the trunk no arm moves it
   suit   trousers, shorts, overalls: the same with every limb it goes round, and the skin under it goes with it
+  tight  a skirt or dress that clings: with the thighs under it, half and half between them
   tail   a tail, a hanging ear: a chain of its own from where it is rooted
   on     stiff: on one bone, or with the spot of the part it sits on · over: bends with the part it lies on · span: held at both ends
   sleeve cloth on one arm: a tight one copies that arm; a wide one is cloth with bones of its own (sleeve.py)
@@ -70,7 +71,7 @@ class Rig:
         s.sorted = sort.sort({n: (s.V(n), s.tri(n), o.get('mat', '')) for n, o in s.ob.items()}, s.info, s.conf.get('classes')); s.kind = dict(s.sorted.kind)
         for n, k in list(s.kind.items()):
             w, _, x = k.partition(':'); end = s.end_of(n)
-            s.cls[n] = {'suit': 'cloth', 'on': 'cloth', 'span': 'cloth', 'tail': 'hair', 'over': 'hair' if s.kind.get(end, '').startswith('tail') else 'cloth'}.get(w, w)
+            s.cls[n] = {'suit': 'cloth', 'tight': 'cloth', 'on': 'cloth', 'span': 'cloth', 'tail': 'hair', 'over': 'hair' if s.kind.get(end, '').startswith('tail') else 'cloth'}.get(w, w)
             if end in s.kind and s.kind[end] == 'head' and w in ('on', 'over'): s.cls[n] = 'head'; s.kind[n] = 'head'
         for n in s.conf.get('classes', {}):
             if n not in s.ob: s.faults.append(f'RIG classes: no part {n}')
@@ -224,6 +225,20 @@ class Rig:
             one = bpy.data.materials.get(mt.name + '_sleeve') or mt.copy(); one.name = mt.name + '_sleeve'; one.use_backface_culling = tube; nw.materials.append(one)
         nw.shade_smooth(); o.data = nw; o['shell'] = m; return X[:m], Q, hole, tube
 
+    def armhole(s, X, F, hole, on=.006, deep=.05):
+        """A sleeve whose open end is tucked in under the armhole (a hoodie, a jacket) is sewn where it meets the robe's edge, and all it has further in goes along: held by its own end only, the edge hung free and she stood in a hole up to the armpit with her arms up. One that ends on the edge (a kimono's) stays as it is."""
+        from scipy.spatial import cKDTree
+        P = [np.zeros((0, 3))]
+        for t in s.tops():
+            V = s.V(t); P += [V[a] + (V[b] - V[a]) * u for L in SL.loops_of([list(p.vertices) for p in s.ob[t].data.polygons]) for a, b in [(np.array(L), np.array(L[1:] + L[:1]))] for u in (0., .25, .5, .75)]
+        P = np.vstack(P)
+        if not len(P) or not len(hole): return hole
+        d = cKDTree(P).query(X)[0]
+        if np.median(d[hole]) < .004: return hole
+        a = dijkstra(SL.graph(X, F)[2], directed=False, indices=hole).min(0); m = np.flatnonzero((d < on) & (a < deep))
+        if (d[m] < .0015).sum() < 8: return hole                             # (only near it: a sleeve beside a robe, sewn at its own end)
+        return sorted(set(hole) | {int(i) for i in np.flatnonzero(a <= a[m][cKDTree(X[m]).query(X)[1]] + 1e-6)})
+
     def sleeve_chains(s):
         """A wide sleeve is cloth with bones of its own, spread over it (sleeve.py); a tight one follows its arm."""
         s.sleeve = {}; s.sheets = {}; s.sheet_w = {}; s.sheet_D = {}
@@ -231,7 +246,7 @@ class Rig:
             if c != 'sleeve': continue
             V = s.V(n); sx = '.L' if V[:, 0].mean() > 0 else '.R'; sd = side(sx); a0, el, wr = s.bones[sd + 'UpperArm'][0], s.bones[sd + 'LowerArm'][0], s.bones[sd + 'LowerArm'][1]; wide = bool(s.ob[n].get('shell', 0)) or SL.wide(V, a0, el, wr, s.R['elbow' + sx]); s.sleeve[n] = dict(side=sx, chain=None, sheet=wide)
             if not wide: continue
-            X, F, hole, tube = s.sew(n, a0); at, D = SL.bones(X, F, hole, int(s.conf.get('cloth', {}).get('bones', SL.K_BONES))); nm = f'sleeve_{sd}' + ('' if not any(v['side'] == sd for v in s.sheets.values()) else 'b'); y, z = SL.frame(X, F, at); names = [f'{nm}{k + 1:02d}' for k in range(len(at))]
+            X, F, hole, tube = s.sew(n, a0); hole = s.armhole(X, F, hole); at, D = SL.bones(X, F, hole, int(s.conf.get('cloth', {}).get('bones', SL.K_BONES))); nm = f'sleeve_{sd}' + ('' if not any(v['side'] == sd for v in s.sheets.values()) else 'b'); y, z = SL.frame(X, F, at); names = [f'{nm}{k + 1:02d}' for k in range(len(at))]
             for k, i in enumerate(at): p = Vector(X[i]); near = lambda q, r: (p - q - (r - q) * max(0., min(1., (p - q).dot(r - q) / (r - q).length_squared))).length; s.add(names[k], p, p + Vector(y[k]) * .025, sd + ('UpperArm' if near(a0, el) < near(el, wr) else 'LowerArm'), Vector(z[k]))
             edge = [i for L in SL.loops_of(F) if not set(L) & set(hole) for i in L] or list(range(len(X))); s.chains[nm] = names; s.sheet_w[n] = SL.weights(D); s.sheet_D[n] = D; s.sheets[n] = dict(side=sd, name=nm, tube=tube, tuck=SL.TUCK, bones=names, cloth=len(X), quads=F, pins=list(hole), corner=int(min(edge, key=lambda i: X[i][2])), cuff=int(max(edge, key=lambda i: X[i][2])), watch=[int(i) for i in sorted(edge)[::max(1, len(edge) // 12)]] + [int(i) for i in at[::3]],
                 arm=s.arm_round(sx))
@@ -436,14 +451,20 @@ class Rig:
             if c == 'sleeve':
                 sd = side(s.sleeve[n]['side']); arm = [bi[b] for b in bones if b.startswith(sd) and ('Arm' in b or 'Shoulder' in b or 'Hand' in b or any(f in b for f in FING))]
                 only = np.isin(dom, arm) | np.isin(dom, [bi['upperChest'], bi['chest']]) & (np.abs(sk['V'][:, 0]) > s.J['shoulder.L'].x * .6)
-            if w == 'cloth' and s.on_trunk(X):                              # worn on the trunk: no arm moves it, only the collarbone at the armhole
+            top_ = w == 'cloth' and s.on_trunk(X) or w in ('skirt', 'tight') and s.dress(X)
+            if top_:                                                        # worn on the trunk: no arm moves it, only the collarbone at the armhole
                 only = np.isin(dom, [bi[b] for b in HUM if b in bi and b != 'head'] + [bi[b] for b in ('leftShoulder', 'rightShoulder') if b in bi])
-            if c == 'skirt': only = np.isin(dom, [bi[b] for b in ('hips', 'spine', 'chest') if b in bi])   # the legs move it through its chains only
+            if w == 'tight': only = np.isin(dom, [bi[b] for b in bi if b in HUM and b != 'head' or b.endswith(('Shoulder', 'UpperLeg', 'LowerLeg'))])
+            if c == 'skirt' and not top_: only = np.isin(dom, [bi[b] for b in ('hips', 'spine', 'chest') if b in bi])   # the legs move it through its chains only
             W, dist = s.transfer(X, only, s.outward(n) if w == 'suit' else None)
-            if w == 'cloth' and s.on_trunk(X):
+            if top_:
                 for sd in ('left', 'right'):
                     for b in [b for b in bones if b.startswith(sd) and ('Arm' in b or 'Hand' in b)]: W[:, bi[sd + 'Shoulder']] += W[:, bi[b]]; W[:, bi[b]] = 0
             tight = dist < .004                  # tight cloth (socks, sleeves at the wrist) keeps the skin's weights exactly
+            if w == 'tight':                                                # one wall in front of two legs: what is between them belongs to both, or a step tears it down the middle
+                r_ = np.clip(X[:, 0] / (1.8 * s.J['hip.L'].x) + .5, 0, 1); r_ = r_ * r_ * (3 - 2 * r_)
+                for b in ('UpperLeg', 'LowerLeg'): both = W[:, bi['left' + b]] + W[:, bi['right' + b]]; W[:, bi['left' + b]] = both * r_; W[:, bi['right' + b]] = both * (1 - r_)
+                tight = np.zeros(len(X), bool)
             W = s.smooth(n, W, 16 if w == 'suit' else 8 if w != 'cloth' else 4, keep=tight if c != 'skirt' else None); names = list(bones)
             if w == 'cloth':                                                # worn on a skirt: copy the skirt where it is nearer than the skin
                 for sn in getattr(s, 'skirt', {}):
@@ -502,12 +523,21 @@ class Rig:
     def on_trunk(s, X):
         return X[:, 0].min() < -.02 and X[:, 0].max() > .02 and s.J['hip.L'].z < X[:, 2].max() < s.J['neck.L' if 'neck.L' in s.J else 'neck'].z + .06 and X[:, 2].max() > s.J['shoulder.L'].z - .08
 
+    def tops(s):
+        """What sleeves are sewn to and her breast lies in: cloth worn on the trunk, and a dress in one piece, whose word is `skirt` because it goes round both legs."""
+        return [n for n, k in s.kind.items() if k == 'cloth' and s.on_trunk(s.V(n)) or k in ('skirt', 'tight') and s.dress(s.V(n))]
+
+    def dress(s, X):
+        """Does a skirt go on up to her breast and arms, and lie on her there? By her own height from hip to shoulder: a chibi's hakama ends a hand under them; a blanket over her shoulders is no dress."""
+        z = s.J['shoulder.L'].z; h = z - s.J['hip.L'].z; up = X[X[:, 2] > z - .5 * h]
+        return s.on_trunk(X) and X[:, 2].max() > z - .33 * h and len(up) > 3 and float(np.median(s.skin['kd'].query(up)[0] if getattr(s, 'skin', None) else sort.KD(s.V('body')).query(up)[0])) < .035
+
     def armholes(s, own=.33, cap=.9, amount=.87):
         """A sleeve is sewn to its robe: both edges ride the collarbone together, the sleeve easing to the arm's own weights within `cap`
         or where it ends (a short sleeve must leave with the arm, and the skin under it follows the sleeve), the robe to the trunk's within `own` (arm lengths; swept on eight poses)."""
         La = sum((s.bones[b][1] - s.bones[b][0]).length for b in ('leftUpperArm', 'leftLowerArm')); own, cap = own * min(La, 2.9 * s.J['shoulder.L'].x), min(cap * La, 1.6 * s.J['shoulder.L'].x)      # long arms do not make a wider seam: at full size it would reach her breastbone, and a tight sleeve's elbow would hang on her collarbone
         from scipy.spatial import cKDTree
-        trunk = [n for n, c in s.cls.items() if s.kind[n] == 'cloth' and s.on_trunk(s.V(n))]
+        trunk = s.tops()
         for n, c in list(s.cls.items()):
             if c != 'sleeve' or not trunk: continue
             X = s.V(n); sd = side(s.sleeve[n]['side']); b = sd + 'Shoulder'; B_ = np.vstack([s.V(t) for t in trunk]); d, _ = cKDTree(B_).query(X); seam = X[d < .007]
@@ -524,7 +554,7 @@ class Rig:
         from scipy.spatial import cKDTree
         for n, sh in s.sheets.items():
             X = s.V(n)[sh['pins']]; kd = cKDTree(X); c, ax = X.mean(0), np.array(s.bones[sh['side'] + 'UpperArm'][1] - s.bones[sh['side'] + 'UpperArm'][0])
-            for t in [t for t, k in s.cls.items() if s.kind[t] == 'cloth' and s.on_trunk(s.V(t))]:
+            for t in s.tops():
                 V = s.V(t); d = kd.query(V)[0]
                 if (d < .0015).sum() < 4: continue
                 bm = bmesh.new(); bm.from_mesh(s.ob[t].data); bm.verts.ensure_lookup_table(); past = lambda v: d[v.index] > .0015 and d[v.index] < .035 and (V[v.index] - c) @ ax > 0
@@ -537,7 +567,7 @@ class Rig:
     def sewn_on(s):
         """A wide sleeve's armhole is sewn to the robe: the same weights as the robe's edge it lies on (or the upper arm's, where there is no robe)."""
         from scipy.spatial import cKDTree
-        robe = [(n, cKDTree(s.V(n))) for n, c in s.cls.items() if s.kind[n] == 'cloth' and s.on_trunk(s.V(n))]
+        robe = [(n, cKDTree(s.V(n))) for n in s.tops()]
         for n, sh in s.sheets.items():
             X = s.V(n); names, W = s.weights[n]; names = list(names); W = W.copy(); m = sh['cloth']
             for i in sh['pins']:
@@ -753,7 +783,7 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
     def turned_in(s, r=.06, deep=.0025):
         """Round an armhole the inside of a lined robe moves point for point with the outside over it and lies a little deeper: the front of the armpit is the sharpest fold there is, and in it a layer a millimetre behind comes out as a sliver of lining."""
         from scipy.spatial import cKDTree
-        seams = [s.V(n)[s.sheets[n]['pins']] if n in s.sheets else s.V(n) for n, c in s.cls.items() if c == 'sleeve']; trunk = [n for n, c in s.cls.items() if s.kind[n] == 'cloth' and s.on_trunk(s.V(n))]
+        seams = [s.V(n)[s.sheets[n]['pins']] if n in s.sheets else s.V(n) for n, c in s.cls.items() if c == 'sleeve']; trunk = s.tops()
         if not seams or not trunk: return
         robe = cKDTree(np.vstack([s.V(n) for n in trunk])); seams = np.vstack([q[robe.query(q)[0] < .007] for q in seams])
         if len(seams) < 4: return
@@ -780,14 +810,14 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
         for i, x in enumerate(X):
             b = bl[dom[i]]
             leg = 'Leg' in b
-            if 'Foot' in b or 'Toes' in b or leg and not any(s.kind[n] in ('suit', 'band') for n, _ in G): continue
+            if 'Foot' in b or 'Toes' in b or leg and not any(s.kind[n] in ('suit', 'band', 'tight') for n, _ in G): continue
             p, q = np.array(s.bones[b][0]), np.array(s.bones[b][1]); d = q - p; t = np.clip((x - p) @ d / (d @ d), 0, 1); u = x - p - t * d; ln = np.linalg.norm(u)
             if ln < 1e-5: continue
             u = Vector(u / ln); best = None; pit = 'UpperArm' in b and (t < .22 or ln > s.R['elbow.L'] * 1.35); top = pit and u.z > -.35      # on top and in front of the shoulder it may be the sleeve's, in the armpit it is the trunk's
             if pit: b = 'chest'                           # the armpit and the side below it belong to the trunk
             for n, T in G:
                 if s.kind[n] == 'skirt' and (b not in HUM or x[2] < s.skirt[n]['top'] + .02): continue      # a skirt worn up to her chest is a dress there
-                if leg and s.kind[n] not in ('suit', 'band') or 'Arm' in b and s.kind[n] in ('band', 'on:neck', 'on:upperChest'): continue
+                if leg and s.kind[n] not in ('suit', 'band', 'tight') or 'Arm' in b and s.kind[n] in ('band', 'on:neck', 'on:upperChest'): continue
                 if s.kind[n] != 'suit' and not leg and not (top and s.cls[n] == 'sleeve' and n not in s.sheets) and (s.cls[n] == 'sleeve') == (b in HUM or 'Shoulder' in b) and any(s.cls[m] == 'sleeve' for m, _ in G): continue      # the trunk follows the jacket, the arm its sleeve
                 h = T.ray_cast(Vector(x) + u * 1e-4, u, reach)
                 if h[0] is not None and s.kind[n] == 'suit' and h[1].dot(u) < 0: continue      # its other tube, from outside
@@ -835,7 +865,7 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
         if in_.any():                                                      # inside a suit nobody sees her: she steps back toward her bones, or a low armpit drags her out through the waist; whole again where the suit ends
             from scipy.spatial import cKDTree
             A = cKDTree(X[~in_]).query(X)[0] if (~in_).any() else np.full(len(X), 1.); g = np.clip((A - .012) / fade, 0, 1) * in_; P_, Q_ = s.segs(bl); p, q = P_[dom], Q_[dom]; t = np.clip(((X - p) * (q - p)).sum(1) / ((q - p) ** 2).sum(1), 0, 1); C = p + t[:, None] * (q - p); Z = C + (X - C) * (1 - .32 * g)[:, None]; near = np.linalg.norm(Z - C, axis=1) < np.linalg.norm(Y - C, axis=1); Y[near] = Z[near]
-        tight = [n for n, c in s.cls.items() if c == 'sleeve' and n not in getattr(s, 'sheets', {})]; T = [BVHTree.FromPolygons([tuple(v) for v in s.V(n)], [tuple(p.vertices) for p in s.ob[n].data.polygons]) for n, c in s.cls.items() if s.kind[n] == 'cloth' and s.on_trunk(s.V(n))] if tight or s.soft else []; bust = np.max([np.zeros(len(X))] + [soft.reach(X, d) for m, d in s.info.get('soft', {}).items() if soft.name(m) in s.soft and m.startswith('bust')], 0) > .1
+        tight = [n for n, c in s.cls.items() if c == 'sleeve' and n not in getattr(s, 'sheets', {})]; T = [BVHTree.FromPolygons([tuple(v) for v in s.V(n)], [tuple(p.vertices) for p in s.ob[n].data.polygons]) for n in s.tops()] if tight or s.soft else []; bust = np.max([np.zeros(len(X))] + [soft.reach(X, d) for m, d in s.info.get('soft', {}).items() if soft.name(m) in s.soft and m.startswith('bust')], 0) > .1
         if T:                                                              # round the seam of a tight sleeve two garments pull at one skin: under both, away from their edges, it steps back a little; and so does a breast that moves in its cloth
             T += [BVHTree.FromPolygons([tuple(v) for v in s.V(n)], [tuple(p.vertices) for p in s.ob[n].data.polygons]) for n in tight]; N = np.array([v.normal for v in o.data.vertices]); near = np.min([np.linalg.norm(X - np.array(s.J['shoulder' + sx]), axis=1) for sx in ('.L', '.R')], 0) < .8 * s.J['shoulder.L'].x * bool(tight); in_ = np.zeros(len(X))
             for i in np.flatnonzero(near | bust): in_[i] = any(t.ray_cast(Vector(X[i]) + Vector(N[i]) * 1e-4, Vector(N[i]), .03)[0] is not None for t in T)

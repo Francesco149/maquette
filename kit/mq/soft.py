@@ -53,12 +53,12 @@ def weigh(rig):
     """rig.py: its share of the weights, by place alone, the same for skin and for whatever lies over it. A skirt's columns, a head and a hand give nothing;
     nor does a sash, or anything within its height: it holds what it is tied over."""
     from scipy.spatial import cKDTree
-    held = getattr(rig, 'band', None); skin = rig.V('body'); kd = cKDTree(skin); [d.update(rests=round(float(np.clip((held['hi'] + .03 - rig.bones[b][1].z + .7 * d['r']) / .03, 0, 1)), 2)) for b, d in rig.soft.items() if held and d['kind'] == 'bust' and rig.bones[b][1].z > held['hi']]; worn = {b: [] for b in rig.soft}; on_ = []
+    held = getattr(rig, 'band', None); tops = set(rig.tops()); skin = rig.V('body'); kd = cKDTree(skin); [d.update(rests=round(float(np.clip((held['hi'] + .03 - rig.bones[b][1].z + .7 * d['r']) / .03, 0, 1)), 2)) for b, d in rig.soft.items() if held and d['kind'] == 'bust' and rig.bones[b][1].z > held['hi']]; worn = {b: [] for b in rig.soft}; on_ = []
     for n, (names, W) in sorted(rig.weights.items(), key=lambda q: rig.cls[q[0]] == 'skin'):
         if rig.cls[n] in ('head', 'hair', 'shoe', 'band') or n.startswith('hand'): continue
         X = rig.V(n); near = None
         if rig.cls[n] == 'skin' and on_: q, i = cKDTree(np.vstack(on_)).query(X, 3); k = 1 / (q + .001); near = i, k / k.sum(1)[:, None], np.clip((.016 - q[:, 0]) / .007, 0, 1)      # and skin under cloth with that cloth, last
-        if rig.cls[n] == 'cloth': on_.append(X)
+        if rig.cls[n] == 'cloth' or n in tops: on_.append(X)
         if rig.cls[n] != 'skin':                                         # cloth goes with the very skin it lies over: measured where that is, or one would come through the other
             q, i = kd.query(X, 4); k = 1 / (q + .001); on = np.clip((.045 - q[:, 0]) / .02, 0, 1)[:, None]; X = X * (1 - on) + (skin[i] * k[..., None]).sum(1) / k.sum(1)[:, None] * on
         W0 = W / (W.sum(1, keepdims=True) + 1e-12); names = list(names); W = W0.copy(); used = np.zeros(len(X)); add = []
@@ -68,7 +68,7 @@ def weigh(rig):
             if held and d['kind'] == 'bust': f = f * ss((X[:, 2] - held['hi'] + .004) / .05)
             if b.startswith('left'): f = f * ss(X[:, 0] / .012 + .5)                      # the middle belongs to both sides, half each
             if b.startswith('right'): f = f * ss(-X[:, 0] / .012 + .5)
-            if rig.cls[n] == 'cloth': worn[b].append(f)
+            if rig.cls[n] == 'cloth' or n in tops: worn[b].append(f)
             if near: f = f * (1 - near[2]) + (np.concatenate(worn[b])[near[0]] * near[1]).sum(1) * near[2]
             if not cols: continue
             take = W0[:, cols] * (f * (1 - used))[:, None]; used = np.minimum(1, used + f * (1 - used))

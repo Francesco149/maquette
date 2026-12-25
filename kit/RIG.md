@@ -20,8 +20,9 @@ RIG = dict(classes={'tail_ribbon': 'on:tail', 'poncho': 'cloth'}, smooth={'ponch
 | Word | For | How it moves |
 |---|---|---|
 | `suit` | trousers, shorts, leggings, overalls, a shirt with its arms in one piece | each point with the limb it goes round; the skin under it goes along |
+| `tight` | a skirt or dress that clings (knit dress, pencil skirt) | with the thighs under it, half and half between them; no columns, no swing |
 | `cloth` | shirt, vest, robe, cape, sock | with the skin under it; on the trunk no arm moves it |
-| `skirt` | one wall round both legs | eight columns that clear the legs and swing |
+| `skirt` | one wall round both legs, loose | eight columns that clear the legs and swing |
 | `sleeve` | cloth on one arm | tight: with the arm; wide: real cloth |
 | `band` | belt, sash | stiff on her waist, holds what is tucked into it |
 | `tail`, `tail:spine` | tail, long ear, the free end of a big bow or a scarf | a chain that swings, from where it is rooted; after the colon the bone, if the guess is wrong |

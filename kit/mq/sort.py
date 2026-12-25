@@ -2,6 +2,7 @@
   parts {name: (points, triangles, material)}, info build.json, said RIG['classes'] ({part: word}, always believed).
 The words (RIG.md tells the maker): skin head hair shoe band skirt sleeve cloth, and
   suit      trousers, shorts, leggings, overalls, a shirt with its arms in one piece: tubes round limbs, each point goes with the limb it is on
+  tight     a skirt or a dress that clings: one wall round both legs, and it goes with the thighs under it
   tail      a tail, a long ear, the ends of a big bow or a scarf: a chain of its own from where it is rooted (tail:BONE says the bone)
   span      a hose, a strap: held at both ends, the middle gives
   on:BONE   stiff, on that bone (a cuff, a choker, a helmet) · on:PART stiff, with the spot of that part it sits on (a buckle, a pouch, a nail; `on` alone finds the part)
@@ -14,7 +15,7 @@ except ImportError: pass
 from scipy.spatial import cKDTree
 def KD(X): return cKDTree(X, balanced_tree=False)                        # the balanced kind runs into the ground (segmentation fault) on some flat boxes with SciPy for Python 3.14
 SMALL = .1
-KINDS = ('skin', 'head', 'hair', 'shoe', 'band', 'skirt', 'sleeve', 'cloth', 'suit', 'tail', 'span', 'on', 'over')
+KINDS = ('skin', 'head', 'hair', 'shoe', 'band', 'skirt', 'sleeve', 'cloth', 'suit', 'tight', 'tail', 'span', 'on', 'over')
 LIMBS = (('UpperArm', 'shoulder', 'elbow'), ('LowerArm', 'elbow', 'wrist'), ('UpperLeg', 'hip', 'knee'), ('LowerLeg', 'knee', 'ankle'))
 HEADMATS = {'face', 'eye', 'mouth', 'eyecell', 'mouthcell'}
 
@@ -62,7 +63,7 @@ class Sort:
         return best and best[1]
 
     def legs(s, n):
-        """'skirt': one wall round both legs · 'suit': a tube round each · None: it does not reach below the hips. Looked at level by level under the crotch, where trousers have nothing between the legs and a skirt goes across, in front or behind (a slit opens one of them)."""
+        """'skirt': one wall round both legs · 'tight': the same, lying on the outside of both thighs · 'suit': a tube round each · None: it does not reach below the hips. Looked at level by level under the crotch, where trousers have nothing between the legs and a skirt goes across, in front or behind (a slit opens one of them)."""
         X = s.D[n]; lo, hi = s.lo[n], s.hi[n]; th = s.hz - s.kz
         if lo[0] > s.mx - s.hx * .8 or hi[0] < s.mx + s.hx * .8 or lo[2] > s.hz - .12 * th: return None
         low = X[X[:, 2] < min(s.hz - .12 * th, lo[2] + .5 * (s.hz - lo[2]))]; c = np.array((s.mx, s.J['hip.L'][1])); a = np.arctan2(low[:, 0] - c[0], -(low[:, 1] - c[1])); d = s.near(low, ('body',)); close = float(np.mean(d < .3 * s.R['knee.L'] + .002))
@@ -73,6 +74,8 @@ class Sort:
             m = np.abs(S[:, 0] - s.mx) < .3 * s.hx; y0 = float(S[:, 1].min() + S[:, 1].max()) / 2; out = np.abs(S[:, 1] - y0) > .78 * np.ptp(S[:, 1]) / 2; across.append((bool((m & out & (S[:, 1] < y0)).any()), bool((m & out & (S[:, 1] > y0)).any()), z < s.crotch - .004))
         under = [x for x in across if x[2]]; wall = np.mean([x[0] or x[1] for x in under]) if under else None
         if wall is not None and wall < .5: return 'suit'
+        out = np.abs(low[:, 0] - s.mx) > s.hx
+        if (wall is not None or close <= .8) and out.sum() > 10 and np.mean(d[out] < .3 * s.R['knee.L'] + .002) > .7 and sectors(a) >= 10: return 'tight'      # (a loose one has under half of its sides that near; one too short to be looked at under the crotch bridges the middle, which shorts do not)
         if close > .8: return 'suit'                                  # as tight as her skin: it goes where the skin goes
         if sectors(a) >= 10 and np.ptp(low[:, 0]) > s.hx * 2.2: return 'skirt'
         return None
@@ -123,7 +126,7 @@ class Sort:
         loose = [n for n in todo if n not in s.kind]
         for n in list(loose):
             if s.shoe(n): s.put(n, 'shoe', 'no higher than the ankle')
-            elif (k := s.legs(n)): s.put(n, k, 'one wall round both legs' if k == 'skirt' else 'a tube round each leg, or as tight as skin')
+            elif (k := s.legs(n)): s.put(n, k, 'one wall round both legs' if k == 'skirt' else 'one wall round both legs, and it clings' if k == 'tight' else 'a tube round each leg, or as tight as skin')
             elif s.armed(n) and 'sleeve' not in n: s.put(n, 'suit', 'round the trunk and an arm in one piece')
             elif s.is_sleeve(n): s.put(n, 'sleeve', 'cloth on one arm')
             elif s.is_band(n): s.put(n, 'band', 'a low ring round the waist')

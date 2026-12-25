@@ -158,7 +158,7 @@ def items(run, cuts, lib, only):
         info['stiff'] = [g for p in cuts.get('STIFF', []) if (g := [n for n in names if K.match(n, p)])]; crop(obs); info['tris'] = sum(len(p.vertices) - 2 for o in obs for p in o.data.polygons); info['parts'] = {}
         for n, o in zip(names, obs): info['parts'][n] = {k: S.info['parts'][n].get(k) for k in ('mat', 'kind', 'sym')}; o.name = n
         if slot == 'face': info['face'] = {k: v for k, v in S.face.items()}; q = S.face; g = hf(A([[q['W'], q['ny'], q['chin']], [0, q['ny'], q['chin'] + q['H']]])); info['face'] = dict(part=q['part'], W=float(g[0, 0]), chin=float(g[0, 2]), H=float(g[1, 2] - g[0, 2]), ny=float(g[0, 1])) if not self_ else dict(q); info['expr'] = S.info.get('expr')
-        info['kinds'] = {n: w for n, w in S.rig.get('kinds', S.cls).items() if n in names and w in ('head', 'hair', 'shoe', 'band', 'skirt', 'sleeve', 'cloth', 'suit', 'tail', 'span') or n in names and w.split(':')[0] in ('on', 'over', 'tail')}; keep(obs, f"{lib}/{cuts['KIND']}/{it}", info)
+        info['kinds'] = {n: w for n, w in S.rig.get('kinds', S.cls).items() if n in names and w in ('head', 'hair', 'shoe', 'band', 'skirt', 'sleeve', 'cloth', 'suit', 'tight', 'tail', 'span') or n in names and w.split(':')[0] in ('on', 'over', 'tail')}; keep(obs, f"{lib}/{cuts['KIND']}/{it}", info)
         print(f"ITEM {it}: {len(names)} parts, {info['tris']} triangles" + (f", {info['inside'][0]} of {info['inside'][1]} points inside her, the worst {info['inside'][2]} mm; hides {sum(map(len, info['covers'].values()))} of her ({covers.n} before its edge)" if 'inside' in info else '') + (f", lifts her {info['lift'] * 1000:.0f} mm" if info.get('lift') else ''))
 
 def take(ws, kind, it, lib):
@@ -169,6 +169,7 @@ def take(ws, kind, it, lib):
         V, Q, k = [], [], 0
         for o in ob.values(): y = K.xyz(o); V.append(y); Q += [[i + k for i in p.vertices] for p in o.data.polygons]; k += len(y)
         c = {}; [c.setdefault(n, []).append(i) for (n, i), x in zip(F.skin.own, covers(F.skin, np.vstack(V), Q)) if x]; out['covers'] = c
+    from mq.rig import Rig; from types import SimpleNamespace as NS; said = Rig.model_conf(NS(ws=ws)).get('classes', {}); out['kinds'] = {n: w for n, w in said.items() if n in ob}      # RIG = dict(classes={...}) in its model.py: what a piece is to the rig, where the rig would take it for something else
     crop(list(ob.values())); keep(list(ob.values()), f'{lib}/{kind}/{it}', out); print(f"ITEM {it}: {len(ob)} parts, {info['tris']} triangles; parameters: {', '.join(out['params']) or 'none'}")
 
 if __name__ == '__main__':
