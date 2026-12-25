@@ -38,7 +38,7 @@ def hold(G, X0, X, F, skin0, skin, straps=(), gap=.001, most=.012):
         for t0, t1 in [(skin0, skin)] + [(K.tree(X0[i], F[i]), K.tree(X[i], F[i])) for i in by]:
             d0 = np.nan_to_num(K.closest(t0, a, .03)[2], nan=.03)
             for _ in range(4):
-                _, N, d = K.closest(t1, Y, .03); need = np.where(np.isnan(d) | (d0 < 2e-4), 0, np.minimum(d0 * .8, gap) - d)      # out of the cloth, no further: a plate lies between two others; k = int(need.argmax())
+                _, N, d = K.closest(t1, Y, .03); need = np.where(np.isnan(d) | (d0 < 2e-4), 0, np.minimum(d0 * .8, gap) - d); k = int(need.argmax())      # out of the cloth, no further: a plate lies between two others
                 if need[k] < 1e-4 or np.linalg.norm(Y + N[k] * need[k] - Y0, axis=1).max() > most: break
                 Y = Y + N[k] * need[k]
         go = (Y - Y0)[0]; k = 0
