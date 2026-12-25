@@ -37,6 +37,7 @@ good cloth, repaired and baked one frame at a time, flickered.
 3. **The whole clip at once** (`kit/mq/steady.py`). What falls is not yet clean: a thread too long, a wall through a wall, an arm too near. Put right frame by frame, each frame finds its own answer, and a sleeve takes another shape for a
    frame or two. So time is one more thread: every point is tied to itself a frame earlier and later, as seen from the arm that carries it, and all frames are solved together. The bones are fitted the same way, each tied to itself in the
    frames beside, and so are the columns of a skirt, which open a frame early for a foot that comes through.
+   Hair is laid the same way (`Settle` in `kit/mq/lies.py`): it swings through the clip as if nothing were in its way, then all frames together are laid on her and round her arms, and only the push is spread over time, never the swing.
 4. **The bones learn it.** Before there is any clip the rig rehearses: the arms swing, reach, fold, and every point learns which four of 24 bones carry it best, its direction as well as its place.
 5. **Takes.** Cloth is chance. A sleeve with a fault is laid again, that sleeve alone (`kit/mq/fall.py`, `takes.py`), in slightly thicker or thinner air, up to five times, and the best take is kept. No fall of cloth mends an arm that jumps: a clip whose motion has a fault gets no cloth at all until it is mended.
 6. **One-sided cloth.** In a tight fold a lining can come out through its cloth by a millimetre. The sleeve's material does not draw backs, so one sees what belongs there.

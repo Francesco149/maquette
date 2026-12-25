@@ -69,5 +69,5 @@ blender -b --disable-autoexec -P mq/cut.py -- take WORKSPACE chibi hair/twin_tai
 ## Known limits
 
 - Hair that was made under a hat has no crown of its own; without the hat a bare scalp shows, and `wear.py` says so. Model a `hair_top/...` for it once.
-- Long hair over a full chest can dip into the cloth for a moment in a walk.
+- An arm that comes out from behind her back passes once through a long tail of hair lying there.
 - Arms straight up are the hardest test for stiff clothes such as armour.
