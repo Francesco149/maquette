@@ -205,8 +205,8 @@ class Rig:
             X = V[n][V[n][:, 2] > V[n][:, 2].max() - .02]; d = [min(np.sort(sort.KD(V[m]).query(X)[0])[:3].mean() for m in g) for g in G]; i = int(np.argmin(d)); tied = [j for j in range(len(G)) if j != i and max(d[i], d[j]) < .006]; G[i] += [n]; [G[i].extend(G[j]) for j in tied]; G = [g for j, g in enumerate(G) if j not in tied]
         for g in sorted(G):
             X = np.vstack([low[n] for n in g]); c = X.mean(0); phi = math.degrees(math.atan2(c[0], c[1])); nm = 'hair_c' if abs(phi) < 18 else 'hair_b' if abs(phi) < 55 else 'hair_s' if abs(phi) < 120 else 'hair_f'; sd = '' if nm == 'hair_c' else '.L' if phi > 0 else '.R'
-            nm = next(q for q in (nm + str(i or '') + sd for i in (0, *range(2, 99))) if q not in s.hair); lo = X[:, 2].min(); tied = [low[n] for n in g if n not in own]; J, end = over.narrow(X, root, tied) or (list(np.linspace(root, lo, int(np.clip(math.ceil((root - lo) / BONE), 2, 5)) + 1)), False); pts = [Vector((*middle(X, z, max(.015, (root - lo) / (2.7 * len(J) - 2.7)))[:2], z)) for z in J]
-            pts[0] = Vector((pts[0].x * .8, pts[0].y * .8, root)); s.chain(nm, pts, 'head'); s.hair[nm] = dict(parts=g, root=root, zmin=lo, z=[float(z) for z in J], tied=end)
+            nm = next(q for q in (nm + str(i or '') + sd for i in (0, *range(2, 99))) if q not in s.hair); lo = X[:, 2].min(); tied = [low[n] for n in g if n not in own]; cord = over.narrow(X, root, tied, np.vstack([np.zeros((0, 3))] + [low[n] for q in G if q is not g for n in q])); J, end = cord or (list(np.linspace(root, lo, int(np.clip(math.ceil((root - lo) / BONE), 2, 5)) + 1)), False); pts = [Vector((*middle(X, z, max(.015, (root - lo) / (2.7 * len(J) - 2.7)))[:2], z)) for z in J]
+            pts[0] = Vector((pts[0].x * .8, pts[0].y * .8, root)); s.chain(nm, pts, 'head'); s.hair[nm] = dict(parts=g, root=root, zmin=lo, z=[float(z) for z in J], tied=end, limp=bool(cord) and not end, cord=bool(cord))
 
     def arm_axis_dist(s, X, sx):
         sd = side(sx); d = np.full(len(X), 9.)
@@ -985,7 +985,7 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
             shapes, holds = got or hands.solve(s.arm.data.bones, hm[0], H_); keep((shapes, holds)) if got is None else None
         held = prop.rig(s.arm, HI, hm[0], shapes, holds) if shapes else {}; s.cls.update({n: 'held' for h in held.values() for n in h['parts']})      # last: what she holds changes nothing about her
         info = dict(kinds=s.kind, why=s.sorted.why, notes=s.sorted.notes, tails={n: dict(parent=t['parent'], off=t['off']) for n, t in s.tails.items()}, shapes=shapes, holds=holds, held=held, bones=len(s.bones), humanoid=sorted(hum), helpers=[h[0] for h in s.helper_spec], chains=s.chains, classes=s.cls, faults=s.faults,
-                    hands=getattr(s, 'hand_info', {}), skirt=getattr(s, 'skirt', {}), hair={g: dict(parts=h['parts']) for g, h in getattr(s, 'hair', {}).items()}, sheets=getattr(s, 'sheets', {}), soft=s.soft, cloth={k: v for k, v in s.conf.get('cloth', {}).items() if k != 'bones'})
+                    hands=getattr(s, 'hand_info', {}), skirt=getattr(s, 'skirt', {}), hair={g: dict(parts=h['parts'], limp=h['limp'], cord=h['cord']) for g, h in getattr(s, 'hair', {}).items()}, sheets=getattr(s, 'sheets', {}), soft=s.soft, cloth={k: v for k, v in s.conf.get('cloth', {}).items() if k != 'bones'})
         json.dump(info, open(s.ws + '/out/rig.json', 'w'), indent=1)
         bpy.ops.wm.save_as_mainfile(filepath=s.ws + '/out/rig.blend')
         for o in bpy.data.objects:

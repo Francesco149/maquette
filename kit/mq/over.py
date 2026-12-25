@@ -9,6 +9,7 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 from mq import fit as K
 from mq.hang import Lock, NODES, pieces, unit, turned
 WIDE, LONG, GAP, REACH = .055, 4., .004, .17                              # a cord is no further from its middle than this, and so many times as long; how far it keeps off; what stands out further than this beyond it is not under it
@@ -95,9 +96,10 @@ def drape(V, Q, tail, tree, mid, only, thick=.055, wide=.075, rounds=4):
         have = np.minimum(want, 1.1 * thick); V = V0 + u * (have * K.smooth(only))[:, None]
     return V, float(have.max())
 
-def narrow(X, root, ends=()):
-    """X: the points of the locks on one chain, below `root`. ends: the points of each thing tied into them further down. -> the heights of the chain's joints from the root down, and whether the last bone is that end; or None when it is no cord: more and shorter bones than a curtain of hair wants, for it goes over a bow's edge; and from a ribbon near its end on, one."""
+def narrow(X, root, ends=(), beside=None):
+    """X: the points of the locks on one chain, below `root`. ends: the points of each thing tied into them further down; beside: those of all other hair there. -> the heights of the chain's joints from the root down, and whether the last bone is that end; or None when it is no cord: more and shorter bones than a curtain of hair wants, for it goes over a bow's edge; and from a ribbon near its end on, one."""
     lo = X[:, 2].min(); L = root - lo; mids = []
+    if beside is not None and len(beside) and np.mean(cKDTree(beside).query(X)[0] < .02) > .15: return None      # one of a curtain
     for a in np.linspace(root, lo, 13)[:-1]:
         q = X[(X[:, 2] <= a) & (X[:, 2] >= a - L / 12)]
         if len(q) > 3: mids.append(np.linalg.norm(np.ptp(np.percentile(q[:, :2], (8, 92), axis=0), axis=0)))
@@ -129,3 +131,21 @@ def fat(V, W, J):
         if len(q) < 12 or not np.linalg.norm(a): out.append(0.); continue
         a = a / np.linalg.norm(a); o = q - q.mean(0); o = o - np.outer(o @ a, a); u, v = np.sqrt(np.maximum(np.linalg.eigvalsh(o.T @ o / len(o))[1:], 0)); out.append(float(1.3 * u) if u > .45 * v and u > .009 else 0.)
     return out if min(out[:-1], default=0.) > 0 else [0.] * len(out)
+
+class Outside:
+    """How far each point of a cord is off the outermost thing under it, seen from outside, in every frame of a clip (lies.Settle). The nearest surface alone does not know which side is right: once a lock has swung through the near loop of a bow, the inside of that loop sends it further in."""
+    R, NEAR = .10, .035
+    def __init__(s, trunk, Ms, V):
+        s.t, s.V, s.Ms = trunk, V, Ms; mid = trunk.arm.data.bones['head'].head_local; s.u = unit(np.c_[(V[:, :2] - [mid.x, mid.y]) * [.4, 1.], np.zeros(len(V))]); b = next(trunk.names.index(b) for b in ('hips', 'spine', 'chest', 'upperChest') if b in trunk.names); s.turn = [M[b][:3, :3] for M in Ms]; s.trees = {}
+    def only(s, i): s.V, s.u = s.V[i], s.u[i]
+    def tree(s, f):
+        if f not in s.trees: s.trees[f] = BVHTree.FromPolygons(np.einsum('nb,bij,nj->ni', s.t.W, s.Ms[f][:, :3], s.t.V0).tolist(), s.t.F)
+        return s.trees[f]
+    def cast(s, tree, P, U):
+        g = np.full(len(P), 9.)
+        for j, (p, u) in enumerate(zip(P, U)):
+            e = Vector(u); hit = tree.ray_cast(Vector(p) + e * s.R, -e, s.R + s.NEAR)
+            if hit[0] is not None: g[j] = hit[3] - s.R
+        return g
+    def rest(s): return np.minimum(s.cast(s.t.T0, s.V, s.u), .05)      # what hangs in the open now may come to lie on something
+    def off(s, f, P): U = s.u @ s.turn[f].T; return s.cast(s.tree(f), P, U), U
