@@ -8,7 +8,7 @@ A garment that lies close (KEEP) has nothing to give, and gets no bones."""
 import math, os
 import numpy as np
 from mq.soft import ss, SUF
-KEEP = .010; DEEPEST = .07; HOME = .90; ANG = (-58., 0., 58.); ROW = .072; BULGE = .28; SKINNED = .0025; FLESH = .5      # cloth this near her does not count as bulky, nor what is this far off; how much of its room cloth gives at most; where round a flank the bones sit (degrees, front below 0); a row's height; what comes out before and behind of what goes in beside; cloth between arm and cloth; under an upper arm flesh gives too, unseen in her clothes (in the arm's own radius)
+KEEP = .010; DEEPEST = .07; HOME = .90; ANG = (-58., 0., 58.); ROW = .072; BULGE = .28; SKINNED = .0025; FLESH = .5; LAYER = .006      # cloth this near her does not count as bulky, nor what is this far off; how much of its room cloth gives at most; where round a flank the bones sit (degrees, front below 0); a row's height; what comes out before and behind of what goes in beside; cloth between arm and cloth; under an upper arm flesh gives too, unseen in her clothes (in the arm's own radius); what stays between two layers pressed home
 def off(P, a, q): t = np.clip((P - a) @ (q - a) / ((q - a) @ (q - a)), 0, 1); return np.linalg.norm(P - a - t[:, None] * (q - a), axis=1), t
 def parents(info): return {k: d['parent'] for k, d in (info.get('soft') or {}).items()} | (info.get('yield') or {})
 
@@ -44,7 +44,7 @@ def _cloud(rig):
             S, E = (np.array(p) for p in rig.bones['leftUpperArm'][:2]); W = np.array(rig.bones['leftLowerArm'][1]); L = np.linalg.norm(E - S) + np.linalg.norm(W - E); H = np.array(rig.bones['leftHand'][1]); top, low = S[2] - .035, S[2] - L - 1.6 * np.linalg.norm(H - W)
             from scipy.spatial import cKDTree
             a, sd, m, r = _where(rig, X); g = _room(rig, X); rho = np.median(r[(np.abs(a) < 60) & (X[:, 2] < top) & (X[:, 2] > low)]) if len(X) else .1; U = np.stack([np.radians(a) * rho, X[:, 2], sd * 9.], 1); kd = cKDTree(U); G = np.array([g[k].max() for k in kd.query_ball_point(U, .022)])
-            P = ss((top - X[:, 2]) / .045) * ss((X[:, 2] - low) / .03) * ss((100 - np.abs(a)) / 38); s = P * np.clip(g / np.maximum(G, 1e-6), 0, 1) * ss((G - KEEP * .7) / KEEP); q = s > .35
+            P = ss((top - X[:, 2]) / .045) * ss((X[:, 2] - low) / .03) * ss((90 - np.abs(a)) / 36); s = P * np.clip(g / np.maximum(G, 1e-6), 0, 1) * ss((G - KEEP * .7) / KEEP); pn = np.concatenate([np.full(len(rig.V(n)), j) for j, n in enumerate(N)]); below = np.array([any(pn[j] != pn[i] and .003 < g[j] < g[i] - .003 for j in k) for i, k in enumerate(kd.query_ball_point(U, .014))]); s = s * np.where(below, np.clip(1 - LAYER / np.maximum(g, 1e-6), .3, 1), 1); q = s > .35
             if q.sum() > 12 and max(G[q].max(), 0) > KEEP * 1.5: rig._yield = dict(N=N, at=np.cumsum([0] + [len(rig.V(n)) for n in N]), X=X, a=a, sd=sd, m=m, r=r, g=g, G=G, s=s, U=U, rho=rho, lo=X[q, 2].min(), hi=X[q, 2].max())
     return rig._yield
 
