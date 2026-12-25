@@ -107,8 +107,9 @@ def hands_out(NS, c, info, least=.004):
         for L, (p, m, on) in zip(U.L, U.at): h = on * (L['off'][:, None] - ((X - p) * m).sum(2)); i = h.argmax(0); f = np.arange(len(i)); q = m[i, f] * np.clip(h[i, f], 0, .05)[:, None]; D = np.where((np.linalg.norm(q, axis=1) > np.linalg.norm(D, axis=1))[:, None], q, D)
         d = np.linalg.norm(D, axis=1); D = D[:n]
         if np.percentile(d, 90) < least: continue
-        ik = sd in c.ik; ref = bi[c.ik[sd]] if ik else 0; k = ('hand' if ik else 'arm', sd)
-        x = np.einsum('fji,fj->fi', S[:n, ref, :3, :3], D) if ik else np.stack([np.degrees(np.linalg.norm(D, axis=1) / NS.BODY['arm']), 0 * d[:n]], 1); NS.CURVE[k] = NS.slow(c, NS.CURVE.get(k, 0.) + x); again = True
+        take = getattr(c, 'take', None); ik = sd in c.ik and not take; ref = bi[c.ik[sd]] if ik else 0; k = ('turn' if take else 'hand' if ik else 'arm', sd)
+        if take: d_ = Ms[:n, bi[nm + 'Hand'], :3, 3] - Ms[:n, bi[nm + 'UpperArm'], :3, 3]; x = np.einsum('fji,fj->fi', S[:n, bi['upperChest'], :3, :3], np.degrees(np.cross(d_, D) / (d_ ** 2).sum(1, keepdims=True)))      # a clip of the library: its arm is turned as a whole, as library.py asks for it
+        else: x = np.einsum('fji,fj->fi', S[:n, ref, :3, :3], D) if ik else np.stack([np.degrees(np.linalg.norm(D, axis=1) / NS.BODY['arm']), 0 * d[:n]], 1); NS.CURVE[k] = NS.slow(c, NS.CURVE.get(k, 0.) + x); again = True
         print(f'NOTE {c.name}: the {nm} hand sat up to {d.max() * 1000:.0f} mm in her clothes as they hang: brought out, and baked again')
     return again
 def table(o, bi):
