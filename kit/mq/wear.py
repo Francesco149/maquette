@@ -64,8 +64,8 @@ def under_hat(X, hat, skull, gap=.004, inner=False, ease=0.):
             if h[0] is not None and h[3] < .6 * r: continue            # a lock far below, not the hair over this place
         else: h = hat.ray_cast(c, d / r, r + .03)
         if h[0] is not None: k[i] = min(1., (h[3] - gap) / r); n += k[i] < 1
-    if ease and n:                                                          # what looks out under the rim comes out from under it by a slope (and so between a hat's own layers, padding and dome): pressed only as far as the hat goes, the hair stood out again below it like a sawn-off wall
-        U = (X - skull.c) / np.maximum(np.linalg.norm(X - skull.c, axis=1), 1e-6)[:, None]; at = np.flatnonzero(k < .995); t, j = K.cKDTree(U[at]).query(U, k=min(160, len(at)), distance_upper_bound=ease); v = np.where(np.isfinite(t), 1 - (1 - np.r_[k[at], 1.][j]) * (1 - K.smooth(np.clip((t - .1) / (ease - .1), 0, 1))), 1.)
+    if ease and (k < .995).any():                                                          # what looks out under the rim comes out from under it by a slope (and so between a hat's own layers, padding and dome): pressed only as far as the hat goes, the hair stood out again below it like a sawn-off wall
+        U = (X - skull.c) / np.maximum(np.linalg.norm(X - skull.c, axis=1), 1e-6)[:, None]; at = np.flatnonzero(k < .995); t, j = K.cKDTree(U[at]).query(U, k=range(1, min(160, len(at)) + 1), distance_upper_bound=ease); v = np.where(np.isfinite(t), 1 - (1 - np.r_[k[at], 1.][j]) * (1 - K.smooth(np.clip((t - .1) / (ease - .1), 0, 1))), 1.)
         v.sort(axis=1); k = np.minimum(k, v[:, :8].mean(1))
     return skull.c + (X - skull.c) * k[:, None], n
 
