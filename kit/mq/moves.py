@@ -360,7 +360,7 @@ def _marks():
         lo = W[:i + 1].max(); shelf = max(float(Z[i]) - .035, next((float(Z[n]) for n in range(i, -1, -1) if W[n] > W[i] + .25 * (lo - W[i])), float(Z[i]))); BODY['marks'] = dict(waist=float(Z[i]), shelf=shelf, bust=float(Y[k]), half=float(W[i]), front=float(F[0]), full=float(F[j]))
     return BODY['marks']
 
-def _solve(h, T, m, p, u, S, start, soft=1., near=None):
+def _solve(h, T, m, p, u, S, start, soft=1., near=None, easy=True):
     """The arm's seven angles that bring the wrist to T, the hand pointing along m, its palm looking along p, the upper arm as near to u as that allows, forearm and elbow out of her: least squares on her own bones."""
     C = h.C; V, Qn = C.Vector, C.Quaternion; s, nm, B = h.g, h.nm, C.B; up, lo, ha = nm + 'UpperArm', nm + 'LowerArm', nm + 'Hand'; Qp = C.delta('upperChest'); d0, l0 = C.rest_dir(C.arm, up), C.rest_dir(C.arm, lo); h0 = C.REST['ehinge' + h.s]
     a, b = C.REST['alen' + h.s]; M = B[ha].matrix_local.to_3x3(); xh, zh = M.col[0].normalized(), M.col[2].normalized(); H = C.hands.hand_of(B); m0, p0 = V((s * H.m[0], H.m[1], H.m[2])), V((s * H.pal[0], H.pal[1], H.pal[2])); R = math.radians; ru, rl = C.cap_of(up), C.cap_of(lo)
@@ -372,7 +372,7 @@ def _solve(h, T, m, p, u, S, start, soft=1., near=None):
         for i, l0_, h0_ in lim: q = x[3] if i == 2 else x[i]; r.append((max(0., q - h0_) - max(0., l0_ - q)) / 3.)
         r.append(x[2] / 200.)
         for q, rr in ((S.lerp(E, .8), ru), (E, ru), (E.lerp(W, .4), rl), (E.lerp(W, .75), rl)): r.append(max(0., h.deep(q) + rr * .8) / .004)
-        for q, rr in ((S.lerp(E, .7), ru), (E, ru), (E.lerp(W, .33), rl), (E.lerp(W, .66), rl)): r.append(max(0., C.hull_pen(q, pressed=True)[0] + rr - .009) / .003)      # what clip.py would push away
+        for q, rr in ((S.lerp(E, .7), ru), (E, ru), (E.lerp(W, .33), rl), (E.lerp(W, .66), rl)): r.append(max(0., C.hull_pen(q, pressed=True)[0] + rr - (.009 if easy else .003)) / .003)      # what clip.py would push away
         return np.array(r)
     best = None
     for x0 in start if near is None else (near, *start):
@@ -392,29 +392,29 @@ def _solve(h, T, m, p, u, S, start, soft=1., near=None):
     return best[1]
 
 START = ((35, -5, 0, 70, 0, 0, 0), (40, 25, 30, 90, -20, 0, 0), (45, -20, -20, 80, 10, 10, 0))
-def lay(c, f, s, T, m, p, u, ref='hips', w=1., push=None, gap=-.001, rounds=5, curl=24, spread=4, up=0., reach=0., fingers=None, soft=1., her=None, tries=None, out=False):
+def lay(c, f, s, T, m, p, u, ref='hips', w=1., push=None, gap=-.001, rounds=5, curl=24, spread=4, up=0., reach=0., fingers=None, soft=1., her=None, tries=None, out=False, easy=None):
     """A hand laid where it belongs, at frame f, on the body as it is keyed there: T the wrist (world), m where the fingers point, p where the palm looks, u where the upper arm points (all as her `ref` bone sees them, x outward on side s). push: the direction in which it is then moved until the
     skin of the hand is `gap` off her clothes. out: only ever moved away from her. tries: other (T, m, p) in turn, until the arm reaches one without going through her (a full chest and short arms). Keyed as the arm's own angles, and by hand_ik with weight w, so that it stays there while she sways. fingers: curls by name on top of curl. -> the wrist"""
     C = _k(); V = C.Vector; g = 1 if s == 'L' else -1; arm(c, f, s, 40, 0, curl=curl, spread=spread, up=up, reach=reach); c.key(f, {f'arm{s}.out': 40, f'hand{s}.w': 0} | {f'{n}{s}.curl': v for n, v in (fingers or {}).items()}); ref = c.ik.get(s, ref); c.hand_ik(s, ref) if w else 0; keep = c.drag; c.drag = {}      # what is solved here is the pose of this frame, before anything trails
     C.pose_frame(c, f, ik=False); h = her.see('hips' if out else ref); uw = h.v(u).normalized(); dirn = h.v(push).normalized() if push else None; nm = h.nm
-    S = C.wpos(nm + 'UpperArm'); pts = lambda: max(max(h.deep(q), C.hull_pen(q, pressed=True)[0]) + r for q, r in C.arm_points(s)[1:5]); best = None; far = .965 * BODY['arm']; done = c.__dict__.setdefault('laid', {}); near = max((q for q in done if q[0] == s and q[1] < f), key=lambda q: q[1], default=None); near = None if near is None else np.array(done[near][0]); memo = c.__dict__.setdefault('found', {}); kk = (s, tries and tries[0]); sl = 0; L = [(T, m, p)] if not tries else tries[1][max(0, memo.get(kk, 0) - 1):]
+    easy = not tries if easy is None else easy; S = C.wpos(nm + 'UpperArm'); pts = lambda: max(max(h.deep(q), C.hull_pen(q, pressed=True)[0]) + r for q, r in C.arm_points(s)[1:5]); best = None; far = .965 * BODY['arm']; done = c.__dict__.setdefault('laid', {}); near = max((q for q in done if q[0] == s and q[1] < f), key=lambda q: q[1], default=None); near = None if near is None else np.array(done[near][0]); memo = c.__dict__.setdefault('found', {}); kk = (s, tries and tries[0]); sl = 0; L = [(T, m, p)] if not tries else tries[1][max(0, memo.get(kk, 0) - 1):]
     for T, m, p in L:
         T = V(T); mw = h.v(m).normalized(); pw = h.v(p); pw = (pw - mw * pw.dot(mw)).normalized(); x = None
         for i in range(rounds if push else 1):
-            T = S + (T - S) * min(1., far / (T - S).length); x = _solve(h, T, mw, pw, uw, S, START if x is None else (x,), soft, near if x is None else None); _put(C, s, x)
+            T = S + (T - S) * min(1., far / (T - S).length); x = _solve(h, T, mw, pw, uw, S, START if x is None else (x,), soft, near if x is None else None, easy); _put(C, s, x)
             if not push: break
             e = max(h.deep(C.arm.matrix_world @ C.P[b].matrix @ q) for b, q in C.hand_skin(s)) + gap
             if w: e = max(e, C.hull_pen(T, pressed=True)[0] + C.cap_of(nm + 'Hand') + .0045)      # as near as clip.py lets a wrist come
             if abs(e) < .0012 or out and e < 0: break
             T = T + dirn * max(-.03, min(.03, e))
-        _put(C, s, x); off = (C.wpos(nm + 'Hand') - T).length; bad = off + 2 * max(0., pts() - .011)
+        _put(C, s, x); off = (C.wpos(nm + 'Hand') - T).length; bad = off + 2 * max(0., pts() - (.011 if easy else .006))
         if best is None or bad < best[0] - .002: best = (bad, x, C.wpos(nm + 'Hand').copy(), sl)
         if bad < .005: break
         sl += 1
     _, x, T, sl = best; memo[kk] = max(0, memo.get(kk, 0) - 1) + sl; t = h.see(ref).said(T)
     c.key(f, {f'arm{s}.out': x[0], f'arm{s}.fwd': x[1], f'arm{s}.twist': x[2], f'elbow{s}': x[3], f'forearm{s}.twist': x[4], f'hand{s}.bend': x[5], f'hand{s}.side': x[6], f'hand{s}.w': w, f'hand{s}.x': g * t[0], f'hand{s}.y': t[1], f'hand{s}.z': t[2]})
-    if w and best[0] > .014 and ('said', kk) not in memo: memo['said', kk] = 1; print(f'NOTE {c.name}: the {nm} hand does not come where it should ({tries[0] if tries else "place"}, {best[0] * 1000:.0f} thousandths): her build or sleeve leaves no room; another kind suits her better')
-    _put(C, s, x); done[s, float(f)] = ([float(q) for q in x], *_hand_at(C, s), curl); c.__dict__.setdefault('rests', {})[s, float(f)] = (ref, t, *_hand_at(C, s, ref)[1:], dict(curl=curl, spread=spread, up=up, reach=reach, fingers=fingers, soft=soft, w=w))
+    if w and not out and (best[0] > .014 or pts() > .013) and s not in memo: memo[s] = 1; print(f'NOTE {c.name}: no room for the {nm} arm as it should lie ({max(best[0], pts()) * 1000:.0f} thousandths, frame {f:.0f}): look whether it is pushed off; another kind may suit her better')
+    _put(C, s, x); done[s, float(f)] = ([float(q) for q in x], *_hand_at(C, s), curl); c.__dict__.setdefault('rests', {})[s, float(f)] = (ref, t, *_hand_at(C, s, ref)[1:], dict(curl=curl, spread=spread, up=up, reach=reach, fingers=fingers, soft=soft, w=w, easy=easy))
     if w: _clear(C, c, f, s, x)
     c.drag = keep; return T
 
@@ -438,19 +438,24 @@ def travel(c, a, b, s, swing=.22):
 def _clear(C, c, f, s, x):
     """The keyed arm under a laid hand, held clear of her: clip.py would push it out by itself, and turn the hand with it. Only the side its elbow lies on counts (hand_to), so it may point elsewhere, and straighter, as near as there is room."""
     nm, g = C.SIDES[s]; _put(C, s, x); S, E, W = C.wpos(nm + 'UpperArm'), C.wpos(nm + 'LowerArm'), C.wpos(nm + 'LowerArm', 'tail'); a, b = C.REST['alen' + s]; Q = C.delta('upperChest'); d0, h0, l0 = C.rest_dir(C.arm, nm + 'UpperArm'), C.REST['ehinge' + s], C.rest_dir(C.arm, nm + 'LowerArm'); V = C.Vector
-    if C.arm_pen(s, .0045) <= 0: return
+    c.__dict__.setdefault('clear', {})
+    if C.arm_pen(s, .009) <= 0 and s not in c.clear: return
     ax = (W - S).normalized(); po = (E - S) - ax * (E - S).dot(ax); po.normalize(); L = []
-    for D in ((.85, -.10, -.5), (.62, -.62, -.48), (.70, .52, -.48), (.95, -.25, -.15), (.45, -.88, -.15)):
+    for D in ((.85, -.10, -.5), (.62, -.62, -.48), (.70, .52, -.48), (.95, -.25, -.15), (.45, -.88, -.15), (1., -.05, -.05), (.85, -.50, -.05)):
         D = (Q @ V((g * D[0], D[1], D[2]))).normalized()
         for t in (.2, .4, .6, .8, 1.):
-            for k in (1., .65, .35): L.append((math.degrees(ax.angle(D)) * t + 40 * (1 - k), t, k, D))
-    for _, t, k, D in sorted(L, key=lambda q: q[0]):
+            for k in (1., .65, .35, .15): L.append((math.degrees(ax.angle(D)) * t + 40 * (1 - k), t, k, D, len(L)))
+    was = c.clear.get(s); best = None                                       # the same way out as a moment ago, if it still serves: between two ways she would be in the middle
+    for _, t, k, D, i_ in sorted(L, key=lambda q: (q[4] != was, q[0])):
         u = ax.lerp(D, t).normalized(); q = ax.rotation_difference(u) @ po; e = max(12., x[3] * k); r = math.radians(e); dist = math.sqrt(a * a + b * b + 2 * a * b * math.cos(r)); y = a * b * math.sin(r) / dist; d = (u * math.sqrt(max(0., a * a - y * y)) + q * y) / a; l = (u * dist - d * a) / b; d, l = Q.inverted() @ d, Q.inverted() @ l; n = 1.
-        if d.z > -.03: continue
+        if d.z > -.012: continue
         for _ in range(12): n = math.sqrt(1 + min(1., abs(n * d.x)) ** 2 * min(1., abs(n * d.y)) ** 2)
         o, w = math.degrees(math.asin(max(-1., min(1., g * n * d.x)))), math.degrees(math.asin(max(-1., min(1., -n * d.y)))); dr = C.dir_of(o, w, g); now = (d0.rotation_difference(dr) @ C.Quaternion(h0, r)) @ l0; i, j = now - dr * now.dot(dr), l - dr * l.dot(dr); tw = math.degrees(math.atan2(i.cross(j).dot(dr), i.dot(j)))
         y_ = (o, w, tw, e, *x[4:]); _put(C, s, y_)
-        if C.arm_pen(s, .0045) <= 0: c.key(f, {f'arm{s}.out': o, f'arm{s}.fwd': w, f'arm{s}.twist': tw, f'elbow{s}': e}); return
+        pen = C.arm_pen(s, .009)
+        if best is None or pen < best[0]: best = (pen, o, w, tw, e, i_)
+        if pen <= 0: break
+    if best: _, o, w, tw, e, c.clear[s] = best; c.key(f, {f'arm{s}.out': o, f'arm{s}.fwd': w, f'arm{s}.twist': tw, f'elbow{s}': e})
 
 def _put(C, s, x):
     """One arm exactly at the angles x, the rest of her as she is posed, nothing pushed."""
