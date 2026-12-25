@@ -5,7 +5,7 @@ look.json: {"frame": "chibi", "wear": ["face/kaede", "ears/human", "hair/calico_
             "shape": {"legs": 1.1, "bust": 0.5}, "tint": {"hair": "#c86a7a", "bottom/hakama": "#7a2f4d"}, "skin": "#f3c9a8", "without": ["bow_*"],
             "cage": {"hair/calico_bob": {"crown": {"wide": 1.08}, "top": {"up": -10}}}}
   params: numbers of a part turned for her: {"dress/knit": {"length": 1}}; that version is built from the part's model.py (its param() lines say what there is) and lies in the library as SLOT/NAME@length=1.
-  face: her face, a preset or sliders, eye colour and painted marks, visage.py: {"preset": "gentle", "iris": "#5a86d8", "marks": ["freckles"]}. build: her figure, a preset or its controls (height, weight, bust, muscle ...), figure.py: {"preset": "curvy", "height": 1.05}. cage: a piece bent to fit her by a few named handles, cage.py. shape: dress.SLIDERS, 1 as the frame is (bust, belly, seat: 0). tint: a slot, an item or a part. skin: another skin; else the face's own, and the body takes it."""
+  face: her face, a preset or sliders, eye colour and painted marks, visage.py: {"preset": "gentle", "iris": "#5a86d8", "marks": ["freckles"]}. build: her figure, a preset or its controls (height, weight, bust, muscle ...), figure.py: {"preset": "curvy", "height": 1.05}. cage: a piece bent to fit her by a few named handles, cage.py. shape: dress.SLIDERS, 1 as the frame is (bust, belly, seat: 0). tint: a slot, an item or a part ("hair_ribbon*"; null: it keeps its own colours). skin: another skin; else the face's own, and the body takes it."""
 import bpy, sys, os, json
 import numpy as np
 from mathutils import Vector
@@ -80,7 +80,7 @@ def main():
             if bad: print(f"WEAR params of {it}: {'; '.join(bad)}"); sys.exit(1)
         if not os.path.exists(p + '/item.json'): print(f'WEAR no item {os.path.relpath(p, lib)}'); sys.exit(1)
         i = json.load(open(p + '/item.json')); i['ob'] = {n: o for n, o in C.load(p + '/item.blend').items() if not K.match(n, L.get('without', []))}; IT[it] = i
-        if q and any(k in L.get('tint', {}) for k in (it, i['slot'])): was = C.load(f"{lib}/{L['frame']}/{it}/item.blend"); i['tone'] = tone([o for n, o in was.items() if n not in L['tint']]); [bpy.data.objects.remove(o) for o in was.values()]      # dyed as the part itself would be: a longer skirt is no other colour
+        if q and any(k in L.get('tint', {}) for k in (it, i['slot'])): was = C.load(f"{lib}/{L['frame']}/{it}/item.blend"); i['tone'] = tone([o for n, o in was.items() if not any(k == n or '*' in k and K.match(n, [k]) for k in L['tint'])]); [bpy.data.objects.remove(o) for o in was.values()]      # dyed as the part itself would be: a longer skirt is no other colour
     if not any(i['slot'] in ('hat', 'hair_top') for i in IT.values()):      # hair that was made under a hat brings the crown it needs without one
         for i in [i for i in IT.values() if i.get('crown')]:
             p = f"{lib}/{L['frame']}/{i['crown']}"
@@ -241,10 +241,11 @@ def main():
         if i['name'].startswith('human'): reskin(list(i['ob'].values()), main_colour(list(i['ob'].values())), skin)
     tint = L.get('tint', {}); ref_hair = tone(hair_) if hair_ else None
     for it, i in IT.items():
-        t = tint.get(it) or tint.get(i['slot']) or (tint.get('hair') if i['slot'] == 'hair_top' else None); g = [o for n, o in i['ob'].items() if n not in tint]
+        t = tint.get(it) or tint.get(i['slot']) or (tint.get('hair') if i['slot'] == 'hair_top' else None); own_ = {n: tint[k] for n in i['ob'] for k in tint if k == n or '*' in k and K.match(n, [k])}; g = [o for n, o in i['ob'].items() if n not in own_]
+        for n in own_: i['ob'][n].data.materials[0] = i['ob'][n].data.materials[0].copy()      # its own picture, before the rest of the item is dyed
         if t and g: dye(g, t, ref_hair if i['slot'] in ('hair', 'hair_top') and hair_ else i.get('tone') or tone(g))
         for n, o in i['ob'].items():
-            if n in tint: m = o.data.materials[0].copy(); o.data.materials[0] = m; dye([o], tint[n], tone([o]))
+            if own_.get(n): dye([o], own_[n], tone([o]))
     s = main_colour(hair_) if hair_ else skin; im = picture(scalp).image; im.pixels.foreach_set(np.tile([*s, 1.], (64, 1)).astype(np.float32).ravel()); im.pack()
     # as build.py leaves a model, and each part with the item it came from (an exported node carries it in its extras)
     from_ = {o.name_full: it for it, i in IT.items() for o in i['ob'].values()}; from_[scalp.name_full] = next((it for it, i in IT.items() if i['slot'] == 'hair'), 'frame')
