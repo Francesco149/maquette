@@ -693,7 +693,8 @@ def run():
             worst.append((len(pts), f, pts))
             c = Vector(D[f - 1]['root']); c = Vector((c.x, c.y, .5))
         if tips and tips[0]:                                               # cloth moves smoothly: no point of a sleeve changes its pace in one frame by far more than it usually does or the arm just did, the loop's seam included
-            X = np.array(tips + (tips[:2] if J['loop'] else [])) * 1000; ac = np.linalg.norm(np.diff(X, 2, axis=0), axis=3); hand = ac[..., -1:]; hand = np.max([np.roll(hand, j, 0) for j in (-1, 0, 1, 2)], 0); ac = ac[..., :-1]; ty = np.median(ac, 0) + 1.
+            m_ = max(len(q) for q in tips[0]); X = np.array([[q[:-1] + [q[0]] * (m_ - len(q)) + q[-1:] for q in t] for t in tips + (tips[:2] if J['loop'] else [])]) * 1000;      # two sleeves need not have as many points
+            ac = np.linalg.norm(np.diff(X, 2, axis=0), axis=3); hand = ac[..., -1:]; hand = np.max([np.roll(hand, j, 0) for j in (-1, 0, 1, 2)], 0); ac = ac[..., :-1]; ty = np.median(ac, 0) + 1.
             for q_, p_ in enumerate(SL):
                 over = np.where((ac[:, q_] > 22) & (ac[:, q_] > 2.2 * hand[:, q_]) & (ac[:, q_] > 5 * ty[q_]), ac[:, q_], 0); i, k = np.unravel_index(int(over.argmax()), over.shape)
                 if over[i, k] > 0: faults.append(('pops', f'{name}: {p_} jerks between frames {i + 1} and {(i + 2) % n + 1} ({over[i, k]:.0f} mm a frame faster; usually {ty[q_, k]:.0f})', [i + 1]))
@@ -727,9 +728,9 @@ def run():
         no = ('sleeve', 'lining', 'through', 'hang') if DRAFT and SHEETS else ()
         gates[name] = {k: sum(1 for f in faults if f[0] == k) == 0 for k in ('seen', 'covered', 'sleeve', 'lining', 'through', 'hang', 'hair', 'arm', 'inside', 'feet', 'floor', 'pops', 'flicker', 'stretch') + (('held',) if J.get('held') else ()) + (('hit',) if hits else ()) if k not in no}
         report += [f'## {name} ({J["frames"]} frames{", loop" if J["loop"] else ""}{": a DRAFT, no sleeve was laid or judged" if no else ": a draft" if DRAFT else ""})', ''] + [f'- FAIL {k}: {m}' for k, m, _ in faults] + [f'- note: {m}' for m in notes] + ['']
-        worst.sort(key=lambda w: -w[0]); shots_w = []
+        worst.sort(key=lambda w: -w[0]); shots_w = []; w_ = set(); worst = [w for w in worst if not (w[1] in w_ or w_.add(w[1]))]      # a frame once: two locks at fault in the same one ended the check, and the clip was never filmed
         for k, (cnt, f, pts) in enumerate(worst[:3]):
-            if cnt == 0 or DRAFT or LIGHT: break
+            if cnt == 0 or DRAFT or LIGHT or TO: break                      # (a take of one sleeve is only scored)
             sc.frame_set(f); bpy.context.view_layer.update(); c = Vector(np.mean(pts, 0)); mk = marker_set(pts)
             for v in ([35, 8], [-35, 8], [90, 0]):
                 pth = f'{OUT}/anim/w_{name}_{f:04d}_{v[0]}.png'; render(pth, v, 520, c, .32); shots_w.append(pth)
