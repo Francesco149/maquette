@@ -245,7 +245,9 @@ def main():
     for m in list(bpy.data.materials):
         if m.users == 0: bpy.data.materials.remove(m)
     bpy.ops.wm.save_as_mainfile(filepath=ws + '/out/model.blend'); bpy.ops.object.select_all(action='SELECT'); bpy.ops.export_scene.gltf(filepath=ws + '/out/model.glb', export_format='GLB', export_yup=True, export_extras=True, export_morph=True, export_morph_normal=False)
-    m = O.measure(O.points([o for _, o, slot, *_ in todo if slot in ('hair', 'hair_top') or o is (face and face['ob'][f['part']])], .003), info['face'], L['frame']) if hair_ and not hats else None
+    if hair_ and not hats:                                               # her head's shape: what lies near the skull, tails and buns left out
+        P = O.points([o for _, o, slot, *_ in todo if slot in ('hair', 'hair_top') or o is (face and face['ob'][f['part']])], .003); P = P[np.linalg.norm(K.Skull(dict(info['face'], W=F.face['W'] * sh['head']), L['frame'], wide(F.face['W'])).unit(P), axis=1) < 1.32]; m = O.measure(P, info['face'], L['frame'])
+    else: m = None
     if m: print('HEAD ' + ' '.join(f'{k} {v:.2f}' for k, v in m.items() if k != 'says') + ': ' + m['says'])
     print(f"WORN {len(IT)} items, {len(todo)} parts, {info['tris']} triangles, {len(bpy.data.materials)} materials" + ('; ' + '; '.join(note) if note else '') + (f'; stands {lift * 1000:.0f} mm higher' if lift else ''))
 if __name__ == '__main__': main()

@@ -39,9 +39,10 @@ def fill(M):
 def measure(P, f, kind=None):
     """kind: tails beside the head are left out, and `says` names what is wrong with its shape."""
     if kind: P = P[(abs(P[:, 0]) < 1.55 * f['W']) & (P[:, 2] > f['chin'])]
-    z = P[:, 2] - f['chin']; T = float(np.percentile(z, 99.98)); t = np.linspace(.02, .98, 49); w = [(lambda q: float(np.ptp(np.percentile(q, [.2, 99.8]))) if len(q) > 5 else 0.)(P[abs(z / T - k) < .012][:, 0]) for k in t]; d = [(lambda q: float(np.ptp(np.percentile(q, [.2, 99.8]))) if len(q) > 5 else 0.)(P[abs(z / T - k) < .012][:, 1]) for k in t]
+    z = P[:, 2] - f['chin']; T = float(np.percentile(z, 99.98)); hs = np.linspace(.5, 1, 60) * T; ws = [np.ptp(P[abs(z - h) < .01 * T][:, 0]) if (abs(z - h) < .01 * T).sum() > 5 else 0. for h in hs]; T = float(max(h for h, w in zip(hs, ws) if w >= .2 * max(ws)))      # a curl or an antenna on top is not her head
+    t = np.linspace(.02, .98, 49); w = [(lambda q: float(np.ptp(np.percentile(q, [.2, 99.8]))) if len(q) > 5 else 0.)(P[abs(z / T - k) < .012][:, 0]) for k in t]; d = [(lambda q: float(np.ptp(np.percentile(q, [.2, 99.8]))) if len(q) > 5 else 0.)(P[abs(z / T - k) < .012][:, 1]) for k in t]
     up = t >= .3; m = float(max(A(w)[up])); at = lambda k: float(np.interp(k, t, w)) / m; o = dict(high=T / f['H'], wide=m / T, deep=float(max(A(d)[up])) / T, up=float(t[up][int(np.argmax(A(w)[up]))]), w70=at(.7), w85=at(.85), w95=at(.95))
-    if kind: o['says'] = ', '.join(s for s, x in (('an egg: too high for its width', o['high'] > dict(chibi=4., full=3.05)[kind] or o['wide'] < .8), ('pointed at the top', o['w85'] < .62), ('flat on top', o['w95'] > .8)) if x) or 'round'
+    if kind: o['says'] = ', '.join(s for s, x in (('an egg: too high for its width', o['high'] > dict(chibi=4., full=3.05)[kind] or o['wide'] < .8), ('pointed at the top', o['w85'] < .62), ('flat on top', o['w95'] > .95)) if x) or 'round'
     return o
 def main():
     a = sys.argv[sys.argv.index('--') + 1:]; out, runs = a[0], a[1:]; n = int(2 * R * S); IM = np.ones((n, 2 * n, 3), np.float32)
