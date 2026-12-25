@@ -432,7 +432,7 @@ def travel(c, a, b, s, swing=.22):
     C = _k(); D = c.laid; V = C.Vector; A, B = (D[s, float(q)] for q in (a, b)); d = (V(B[1]) - V(A[1])).length; n = 2 if b - a < 9 else 3
     if d < .02 and V(A[2]).angle(V(B[2])) < .35: return
     for i in range(1, n + 1):
-        t = i / (n + 1); e = t * t * (3 - 2 * t); mix = lambda j: tuple(p + (q - p) * e for p, q in zip(A[j], B[j])); f = a + (b - a) * t; h = _Her(c, f, s, 'hips'); T = V(mix(1)); o = V((.9, -.35 if min(A[1][1], B[1][1]) < .03 else .1, 0)); T += o * (swing * d * math.sin(math.pi * t))
+        t = i / (n + 1); e = t * t * (3 - 2 * t); mix = lambda j: tuple(p + (q - p) * e for p, q in zip(A[j], B[j])); f = a + (b - a) * t; h = _Her(c, f, s, 'hips'); T = V(mix(1)); o = V((.9 if swing > .1 else .2, -.9 if swing < .1 else -.35 if min(A[1][1], B[1][1]) < .03 else .1, 0)); T += o * (swing * d * math.sin(math.pi * t))
         lay(c, f, s, h.O + h.v(T), mix(2), mix(3), mix(4), ref=c.ik.get(s, 'chest'), push=(.9, -.4 if T.y < .0 else .3, 0), gap=.006, out=True, curl=A[5] + (B[5] - A[5]) * e + 6, her=h)
 
 def _clear(C, c, f, s, x):
@@ -570,9 +570,9 @@ def gesture(name='act', kind='pose', base='loose', side='R', hand=None, frames=N
         for f in (15, 20, 41): go(f, hs, 'hip'); [home(f, q) for q in keep if not st]
         T = [(6, dict(W['face'])), (14, dict(happy=.2, grin=.55)), (42, dict(happy=.2, grin=.5)), (52, dict(W['face']))]; w0, w1 = 19, 33
     if kind == 'salute':
-        for f, d in ((4, dict(dz=-6 * z, dlook=(4, 0, 0))), (13, dict(dback=(-2, 0, 0), dlook=(-2, -4 * z, 0))), (19, dict(dz=-2, dback=(2, 2, 0), dlook=(-3, -8 * z, 3))), (36, dict(dback=(1, 2, 0), dlook=(-2, -8 * z, 4))), (47, dict(dz=-3, dlook=(2, 0, 0)))): B(f, **d)
-        go(13, hand, 'temple'); [home(f, rest_) for f in (13, 36) if not st]
-        go(20, hand, 'flick'); go(36, hand, 'flick')
+        for f, d in ((4, dict(dz=-6 * z, dlook=(4, 0, 0))), (13, dict(dback=(-2, 0, 0), dlook=(-2, -4 * z, 0))), (19, dict(dz=-2, dback=(2, 2, 0), dlook=(-3, -8 * z, 3))), (34, dict(dback=(1, 2, 0), dlook=(-2, -8 * z, 4))), (47, dict(dz=-3, dlook=(2, 0, 0)))): B(f, **d)
+        go(14, hand, 'temple'); [home(f, rest_) for f in (13, 36) if not st]
+        go(21, hand, 'flick'); go(34, hand, 'flick')
         T = [(5, dict(W['face'])), (14, dict(happy=.2, grin=.5)), (38, dict(happy=.2, grin=.5)), (48, dict(W['face']))]; w0, w1 = 18, 31
     if kind == 'invite':
         for f, d in ((5, dict(dz=-4, dlook=(3, 0, 0), dback=(-2, 0, 0))), (17, dict(dz=-6 * z, dhip=(6 * z, 0, 0), dback=(7 * z, 0, 5), dlook=(-9 * z, -7 * z, -2))), (30, dict(dz=-5 * z, dhip=(5 * z, 0, 0), dback=(6 * z, 0, 5), dlook=(-7 * z, -10 * z, -2))), (48, dict(dz=-6 * z, dhip=(6 * z, 0, 0), dback=(7 * z, 0, 5), dlook=(-8 * z, -9 * z, -2))), (61, dict(dz=-3, dlook=(2, 0, 0)))): B(f, **d)
@@ -596,7 +596,7 @@ def gesture(name='act', kind='pose', base='loose', side='R', hand=None, frames=N
     if kind != 'curtsy': c.stand(at, yaw)
     B(LONG[kind])
     for sd in 'LR': go(LONG[kind], sd, None)
-    for a, b, sd in way: travel(c, a, b, sd)
+    for a, b, sd in way: travel(c, a, b, sd, swing=.02 if kind == 'salute' else .22)
     names = {q for _, d in T for q in d} | set(F); face = face or {}
     for f, d in [(0, F), *T, (LONG[kind], F)]: c.key(K(f), {'face.' + q: d.get(q, 0.) for q in names})
     if face: c.key(K(T[1][0]), {'face.' + q: v for q, v in face.items()}).key(K(T[-2][0]), {'face.' + q: v for q, v in face.items()}); [c.key(K(f), {'face.' + q: F.get(q, 0.) for q in face}) for f in (0, LONG[kind])]
