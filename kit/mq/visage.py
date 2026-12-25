@@ -124,7 +124,8 @@ class Bend:
         k = s.v['jaw']; t = (P[:, 1] - s.chin) / s.H; h = np.interp(t, [-.9, -.2, .05, .2, .35, .5, .65, .8, .95], [.5, .85, 1, .93, .76, .52, .27, .08, 0]); lo = np.interp(t, [-.3, 0, .15, .3, .45], [1, 1, .6, .2, 0]); return np.stack([s.mid + (P[:, 0] - s.mid) * (1 + (.11 if k > 0 else .16) * k * h), P[:, 1] + (.02 if k > 0 else .05) * s.H * k * lo], 1)
     def flat(s, P): return s.mouth(s.eye(P))
     def skin(s, Q):
-        P = Q[:, [0, 2]]; R = s.flat(P); y = Q[:, 1] + s.deep(R) - s.deep(P); J = s.jaw(R); return np.stack([J[:, 0], y, J[:, 1]], 1)
+        P = Q[:, [0, 2]]; M = s.eye(P); R = s.mouth(M); y = Q[:, 1] + s.deep(M) - s.deep(P) + (s.deep(R) - s.deep(M)) * fade(s.m[1] - M[:, 1], .08 * s.H, .25 * s.H); J = s.jaw(R);      # well below the mouth its curl only slides the skin: drawn forward too, a notch stood in the outline of the jaw at 50 degrees
+        return np.stack([J[:, 0], y, J[:, 1]], 1)
     def ride(s, Q, R, was, now, T, h):
         """Depth for thin parts that take another way than what lies under them: as far in front of it as they were."""
         a, b = X.front(Q[:, [0, 2]], was, T, h), X.front(R, now, T, h); d = b - a; g = s.deep(R) - s.deep(Q[:, [0, 2]]); return Q[:, 1] + np.where(np.isnan(d), g + (np.nanmean(d - g) if (~np.isnan(d)).any() else 0.), d)
