@@ -80,6 +80,19 @@ def girdle(skin, n=56, step=.012):
     return tree(np.vstack(V), [[i * n + j, i * n + (j + 1) % n, (i + 1) * n + (j + 1) % n, (i + 1) * n + j] for i in range(rows - 1) for j in range(n)])
 def D_dense(V, F): return np.vstack([V[A(f)].T @ w for f in F for w in (np.full(len(f), 1 / len(f)), *np.eye(len(f)))]).reshape(-1, 3)
 
+def body_part(blend, info):
+    """The frame's body as a Part to make cloth on (drape, shell, sleeve): not built itself. u of its texture runs from the front to the back of each limb, the same on both sides, v along the bone."""
+    from mq import geom
+    with bpy.data.libraries.load(blend) as (a, b): names = [n for n in a.objects if n in info['parts']]; b.objects = list(names)
+    obs = list(b.objects); V, F, W = [], [], []
+    for o in obs: k = sum(map(len, V)); X = xyz(o); g = {x.index: x.name for x in o.vertex_groups}; V.append(X); F += [[i + k for i in p.vertices] for p in o.data.polygons]; W += [max(((q.weight, g[q.group]) for q in v.groups), default=(0, 'hips'))[1] for v in o.data.vertices]
+    V = np.vstack(V); uv = np.zeros((len(V), 2)); B = {b: (A(h), A(t)) for b, (h, t) in info['bones'].items()}
+    for b in {*W}:
+        m = A([x == b for x in W]); h, t = B.get(b, B['hips']); d = t - h; l = np.linalg.norm(d); d = d / l; r = V[m] - h; al = r @ d; o_ = r - al[:, None] * d; n = np.linalg.norm(o_, axis=1); f = A([0, -1, 0]) - d * -d[1]; f /= np.linalg.norm(f); uv[m] = np.c_[np.arccos(np.clip(o_ @ f / np.maximum(n, 1e-9), -1, 1)) * np.median(n), (h @ [0, 0, 1]) + al * np.sign(d[2] or 1)]
+    p = geom.Part('body', V, F, uv, 'body', add=False); p.arms = {i for i, x in enumerate(W) if region(x).startswith(('arm', 'hand'))}; p.legs = {i for i, x in enumerate(W) if region(x).startswith(('leg', 'foot'))}; p.sym = 'body'; p.joints = {j: (A(v['at']), v['r']) for j, v in info['joints'].items()}
+    for o in obs: bpy.data.objects.remove(o)
+    return p
+
 def xyz(o): X = np.empty(len(o.data.vertices) * 3, np.float32); o.data.vertices.foreach_get('co', X); return X.reshape(-1, 3).astype(float)
 def tree(V, F): return BVHTree.FromPolygons([tuple(v) for v in V], [tuple(f) for f in F])
 def closest(T, X, reach=1.):

@@ -196,6 +196,8 @@ def main():
         now = [K.xyz(o) for o in CL]; cut_ = np.cumsum([0] + [len(x) for x in X0]); new, far = K.layers(X0, now, [[tuple(q.vertices) for q in o.data.polygons] for o in CL], lay_, bare0, bare(), [K.smooth(lay[a:b] / .002) for a, b in zip(cut_, cut_[1:])], {k for k, (i, n) in enumerate((i, n) for i in of(*SOFT_OUT) for n in i['ob']) if any(n in g for g in i['stiff'])})
         for o, a, b in zip(CL, now, new): dd = b - a; C.through(o, lambda Q: Q + dd)
         if far > .001: note.append(f'layers kept apart by up to {far * 1000:.0f} mm')
+        note.append(f'build: cloth off her by up to {w * 1000:.0f} mm')
+    if CL:
         P = np.vstack([K.xyz(F.ob[n]) for n in F.info['parts']]); N = np.zeros_like(P)      # and what is covered stays under the innermost cloth: a wide face of cloth cuts the round of a shoulder
         for q in F.skin.F: p = P[q]; N[q] += np.cross(p[2] - p[0], p[-1] - p[1])
         N /= np.linalg.norm(N, axis=1)[:, None] + 1e-12; T_ = K.tree(*(lambda js: (np.vstack([j[0] for j in js]), [[a + sum(len(x[0]) for x in js[:i]) for a in q] for i, j in enumerate(js) for q in j[1]]))([join(i) for i in of(*SOFT_OUT)])); need = np.zeros(len(P))
@@ -207,7 +209,7 @@ def main():
             c = len(F.ob[n].data.vertices)
             if n not in toes: C.put(F.ob[n], P[k:k + c])
             k += c
-        note.append(f'build: cloth off her by up to {w * 1000:.0f} mm, {int((need > .0005).sum())} covered points of skin drawn in')
+        if (need > .0005).any(): note.append(f'{int((need > .0005).sum())} points of skin drawn in under cloth, up to {need.max() * 1000:.0f} mm')
     # colours: her skin is the face's, the scalp the hair's
     base = main_colour([F.ob['body']]); hair_ = [o for i in of('hair') for o in i['ob'].values()]; skin = rgb(L['skin']) if L.get('skin') else main_colour([face['ob'][f['part']]]) if face else base; reskin([F.ob[n] for n in F.info['parts']], base, skin)
     print('SKIN of the frame', np.round(base, 2), 'of the face', np.round(skin, 2))

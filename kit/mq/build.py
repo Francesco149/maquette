@@ -68,6 +68,7 @@ def main():
     env['param'] = param
     if os.path.exists(WS + '/frame.json'):                                # a part made for a frame (PART.md): her measures, and the egg all hair sits on
         fr = env['FRAME'] = json.load(open(WS + '/frame.json')); from mq import fit; e_ = fit.Skull(fr['face'], fr['kind']); env['EGG'] = geom.Skull(e_.c, *e_.r, p=e_.p)
+        if os.path.exists(WS + '/frame.blend'): env['BODY'] = fit.body_part(WS + '/frame.blend', fr)      # what drape, shell and sleeve lie on; it is not part of what is built
     try:
         for f in [WS + '/model.py'] + sorted(glob.glob(WS + '/parts/*.py')): exec(compile(open(f).read(), os.path.relpath(f, WS), 'exec'), env)      # model.py, then parts/*.py in order, one namespace
     except Exception:
