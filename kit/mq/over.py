@@ -79,9 +79,9 @@ def lay(V, cords, tree, mid, low):
     for k in cords: V[k.i], w = lift(k.moved(V), tree, np.asarray(mid, float), low); most = max(most, w)
     return V, most
 
-def drape(V, tree, mid, only, thick=.055, wide=.075, rounds=4):
-    """A curtain of hair over a tail that comes up under it: all locks go out together where one of them meets it, a soft hill; pushed off its nearest side one by one, half of them went under it. thick: no more of a tail than this is reached over. -> points, how far the furthest went"""
-    V0 = V; idx = np.where(only > 0)[0]
+def drape(V, Q, tail, tree, mid, only, thick=.055, wide=.075, rounds=4):
+    """A curtain of hair over a tail that comes up under it: all locks go out together where one of them meets it, a soft hill; pushed off its nearest side one by one, half of them went under it. thick: no more of a tail than this is reached over. Q: the hair's faces; tail: the tail's points. Only locks that go on down past a good part of it: hair that ends at a tail's tip lies beside it. -> points, how far the furthest went"""
+    V0 = V; lab = pieces(V, edges(Q)); foot = np.full(lab.max() + 1, 9.); np.minimum.at(foot, lab, V[:, 2]); hi, lo = tail[:, 2].max(), tail[:, 2].min(); only = only * (foot[lab] < hi - .4 * (hi - lo)); idx = np.where(only > 0)[0]
     if not len(idx): return V, 0.
     d = (V0[:, :2] - mid) * [.6, 1.]; u = unit(np.c_[d, np.zeros(len(V))]); kd = cKDTree(V0); have = np.zeros(len(V))
     for _ in range(rounds):
@@ -92,7 +92,7 @@ def drape(V, tree, mid, only, thick=.055, wide=.075, rounds=4):
         if not len(q): break
         want = have.copy()
         for j in q: i = np.array(kd.query_ball_point(V0[j], 1.6 * wide)); r = np.linalg.norm(V0[i] - V0[j], axis=1); want[i] = np.maximum(want[i], (have[j] + need[j]) * K.smooth(1.25 * (1 - r / (1.6 * wide))))
-        have = want; V = V0 + u * (have * K.smooth(only))[:, None]
+        have = np.minimum(want, 1.1 * thick); V = V0 + u * (have * K.smooth(only))[:, None]
     return V, float(have.max())
 
 def narrow(X, root, ends=()):

@@ -173,7 +173,7 @@ def main():
         for k in i['cords']: V[k.i] = V0[k.i]; low[k.i] = 0               # long thin locks: laid at the end, over all she has on
         if low.any() and (len(body) > 1 or True): V, w = K.clear(V, body, .005, reach=.04, wide=.02, only=low); note.append(f'hair off the clothes {w * 1000:.0f} mm') if w > .001 else None
         for j in of('tail') if low.any() else ():
-            V, w = OV.drape(V, K.tree(*join(j)), F.bones['head'][0][:2], low); note.append(f"hair over the {j['name']} tail {w * 1000:.0f} mm") if w > .001 else None
+            V, w = OV.drape(V, join(i)[1], join(j)[0], K.tree(*join(j)), F.bones['head'][0][:2], low); note.append(f"hair over the {j['name']} tail {w * 1000:.0f} mm") if w > .001 else None
         set_(i, split(i, V), old)
     # cloth over cloth: the outer item goes out where the inner one is, the same way for all its parts
     worn = sorted(of(*SOFT_OUT), key=lambda i: i['layer'])
