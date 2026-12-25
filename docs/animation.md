@@ -51,6 +51,11 @@ The bone takes its weights from the trunk or limb that carries it, by place alon
 A breast also **gives way**: an arm (as thick as its sleeve makes it), a hand or a held thing that touches it moves the bone in and aside and spreads it a little (position and scale keys, any engine plays them), up to 45% of how far it stands out; the arm solve knows how far that is and pushes the arm out from there on. Pressed at once, back in a fifth of a second.
 hundredth of her height, a jump by twice that. All of it is baked, as hair is; `mq_springs` on the exported rig holds the numbers for an engine that wants to do it live (`kit/mq/soft.py`).
 
+## Bulky clothes
+
+A boxy coat or a padded suit keeps an arm off if it is taken as solid, and she stands like a doll. `kit/mq/yield_.py` lays a net of up to 30 bones over the flanks wherever cloth stands off her skin. The arm solve may go in down to her skin and a tenth of the cloth's room; once the clip is posed the cloth
+is pressed home there, over all frames together, before the sleeves fall. Each layer gives by the room under it, so layers keep their order. What is carried at her side (a bag) does not give. Weak: an upper arm that lies behind her can still show through the back of a boxy coat by a small patch.
+
 ## Nothing decides by itself what one frame looks like
 
 The same fault came back in three places, and each time it was the method, not the number: something is worked out for one frame alone (cloth put right, a skirt panel aimed, a resting hand pushed out of the body), the next frame finds another
