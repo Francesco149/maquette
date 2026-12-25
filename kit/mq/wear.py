@@ -224,9 +224,10 @@ def main():
             k += c
         if (need > .0005).any(): note.append(f'{int((need > .0005).sum())} points of skin drawn in under cloth, up to {need.max() * 1000:.0f} mm')
     # colours: her skin is the face's, the scalp the hair's
+    if face and L.get('face'): VS.wash(face['ob'], f, vis, main_colour([face['ob'][f['part']]]))
     base = main_colour([F.ob['body']]); hair_ = [o for i in of('hair') for o in i['ob'].values()]; skin = rgb(L['skin']) if L.get('skin') else main_colour([face['ob'][f['part']]]) if face else base; reskin([F.ob[n] for n in F.info['parts']], base, skin)
     print('SKIN of the frame', np.round(base, 2), 'of the face', np.round(skin, 2))
-    if L.get('skin') and face: reskin([o for n, o in face['ob'].items() if o.get('mat') == 'face'], main_colour([face['ob'][f['part']]]), skin)
+    if L.get('skin') and face: VS.recolour(face['ob'], main_colour([face['ob'][f['part']]]), skin); reskin([o for n, o in face['ob'].items() if o.get('mat') == 'face'], main_colour([face['ob'][f['part']]]), skin)
     if face and L.get('face'): note += VS.paint(face['ob'], f, vis, skin)
     for i in of('ears'):
         if i['name'].startswith('human'): reskin(list(i['ob'].values()), main_colour(list(i['ob'].values())), skin)

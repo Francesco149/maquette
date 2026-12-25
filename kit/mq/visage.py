@@ -1,8 +1,9 @@
 """Faces: one modelled face made into many. Named settings (PARAMS), mixtures of them (PRESETS), the colour of the eyes and painted marks, all in look.json; no face is modelled anew, and every expression goes along.
 
 look.json:  "face": "gentle"      or      "face": {"preset": "sharp", "size": 0.4, "iris": "#5a86d8", "marks": [{"mole": "eye.L"}, "freckles"]}      (what is written is added to the preset's value)
-  sliders      -1 to 1, 0 as modelled (table: python3 mq/visage.py)
+  sliders      -1 to 1 (height from -0.6), 0 as modelled (table: python3 mq/visage.py)
   iris         "#rrggbb", or two: [her left, her right]; pupil, highlight and shading stay as painted. iris2: another colour for the lower half, one or two
+  brow         "#rrggbb": the brows in another colour (a shade darker than the hair looks right)
   pupil        "round": a slit becomes a round one
   wash         true: what the face's own character has painted on (blush, mole, fur at the temples) comes off. It makes the largest difference where two looks share a face
   marks        a list, each a word or {word: value, "color": ..., "size": ...}; LEFT and RIGHT are hers (MARKS below)
@@ -12,7 +13,7 @@ How: eye, lids, lashes and skin are bent together by one smooth map of the front
 import math
 PARAMS = dict(                      # least, most, what it does
     tilt=(-1., 1., 'outer corners of the eyes down (gentle) or up (sharp)'), size=(-1., 1., 'the eyes smaller or larger, iris and lashes along'), open=(-1., 1., 'the lids lower (sleepy) or higher (awake)'),
-    gap=(-1., 1., 'the eyes closer together or further apart'), height=(-1., 1., 'the eyes and brows lower or higher in the face (low is younger: for an adult rather up than down)'), iris_size=(-1., 1., 'the iris alone smaller or larger'),
+    gap=(-1., 1., 'the eyes closer together or further apart'), height=(-.6, 1., 'the eyes and brows lower or higher in the face (low reads younger, so it ends early)'), iris_size=(-1., 1., 'the iris alone smaller or larger'),
     brow_tilt=(-1., 1., 'inner ends up (worried, mild) or down (stern)'), brow_up=(-1., 1., 'the brows lower or higher'), brow_thick=(-1., 1., 'the brows thinner or thicker'),
     mouth_width=(-1., 1., 'the mouth narrower or wider'), mouth_up=(-1., 1., 'the mouth lower or higher'), mouth_curl=(-1., 1., 'its corners down or up'), jaw=(-1., 1., 'the lower face pointed or soft'))
 PRESETS = dict(
@@ -23,7 +24,7 @@ PRESETS = dict(
 MARKS = dict(                       # default value, what it is
     mole=('eye.L', 'a beauty spot: eye.L eye.R (under the outer corner), mouth.L mouth.R, cheek.L cheek.R, chin'), freckles=(.7, 'how many and how dark, 0 to 1, over nose and cheeks'), blush=(.6, 'strength 0 to 1'),
     shadow=('#a0527a', 'eye shadow in this colour over the upper lid'), lips=('#c4505e', 'lips in this colour'))
-WORDS = ('preset', 'iris', 'iris2', 'pupil', 'wash', 'marks'); PLACES = ('eye', 'mouth', 'cheek')
+WORDS = ('preset', 'iris', 'iris2', 'brow', 'pupil', 'wash', 'marks'); PLACES = ('eye', 'mouth', 'cheek')
 
 def hexa(c): return isinstance(c, str) and len(c) == 7 and c[0] == '#' and all(x in '0123456789abcdefABCDEF' for x in c[1:])
 def resolve(spec):
@@ -38,6 +39,8 @@ def resolve(spec):
     for k in ('iris', 'iris2'):
         c = spec.get(k); v[k] = None if c is None else [c, c] if isinstance(c, str) else list(c)
         if c is not None and not (len(v[k]) == 2 and all(map(hexa, v[k]))): bad.append(f'{k} {c}: "#rrggbb" or two of them, her left and her right')
+    v['brow'] = spec.get('brow')
+    if v['brow'] is not None and not hexa(v['brow']): bad.append(f"brow {v['brow']}: a colour \"#rrggbb\"")
     v['pupil'] = spec.get('pupil'); v['wash'] = bool(spec.get('wash')); v['marks'] = []
     if v['pupil'] not in (None, 'round'): bad.append(f"pupil {v['pupil']}: only round")
     for m in spec.get('marks', []):
@@ -138,6 +141,7 @@ def through(o, s, wide):
 
 def bend(ob, f, v):
     """The parts of a face item (name -> object) by these values. Returns what to say about it."""
+    for n in [n for n in ob if v['wash'] and n.startswith('blush')]: bpy.data.objects.remove(ob.pop(n))
     if not any(v[k] for k in PARAMS): return []
     s = Bend(ob, f, v); was = {n: K.xyz(o) for n, o in ob.items()}; F0 = s.V; T = s.T; said = []; own = [n for n in ob if n.startswith(('brow', 'iris', 'blush'))]
     wide = {}; mk = ob['mouth_ink'].data.shape_keys
@@ -222,10 +226,18 @@ def irises(ob, v):
         g.p[g.on, :3] = p; g.keep([o] if two else None)
         if shared and not two and j == 0: break
 
-def paint(ob, f, v, skin):
-    """Eyes, wash and marks; after the bending and after her skin has its colour."""
+def recolour(ob, a, b):
+    """Skin of colour a round the mouth becomes b: it lies in the mouth's picture, with tongue and teeth that keep theirs (wear.reskin does the face's)."""
+    if 'mouth_lips' in ob: g = Paper([ob['mouth_lips']]); c = g.p[g.on, :3]; l = c / np.maximum(c.max(1, keepdims=True), 1e-3); w = 1 - ss((np.linalg.norm(l - a / a.max(), axis=1) - .10) / .16); g.p[g.on, :3] = np.clip(c * (1 + (b / np.maximum(a, 1e-3) - 1) * w[:, None]), 0, 1); g.keep()
+
+def wash(ob, f, v, skin):
+    """What was painted on her own character comes off; before the skin gets another colour, since it is told from skin by its colour."""
+    if v['wash']: paint(ob, f, dict(v, iris=None, iris2=None, pupil=None, brow=None, marks=[]), skin, True)
+def paint(ob, f, v, skin, washing=False):
+    """Eyes, brows and marks; after the bending and after her skin has its colour."""
     irises(ob, v)
-    if not (v['wash'] or v['marks']): return []
+    if v['brow']: g = Paper([o for n, o in ob.items() if n.startswith('brow')]); l = g.p[g.on, :3] @ A(LUM); g.p[g.on, :3] = rgb(v['brow']) * np.clip(l / max(np.percentile(l, 75), 1e-3), 0, 1.15)[:, None]; g.keep()      # what is darker in it stays darker
+    if not (washing or v['marks']): return []
     s = Bend(ob, f, {k: 0. for k in PARAMS}); H, U = s.H, s.U; by = {}; said = []
     for n in (f['part'], 'mouth_lips'):
         if n in ob: by.setdefault(ob[n].data.materials[0].name, []).append(ob[n])
@@ -234,16 +246,15 @@ def paint(ob, f, v, skin):
         """fn(x from the middle, z, place, page, texels) on every page, the front of her only."""
         for g in pages: k = g.on.copy(); q = g.at[g.on]; k[g.on] = q[:, 1] < s.deep(q[:, [0, 2]]) + .35 * f['W']; q = g.at[k]; fn(q[:, 0] - s.mid, q[:, 2], g, k)
     cheek = lambda e: (e.c[0] - s.mid + .25 * e.a * e.sd, max(e.c[1] - e.b - .42 * e.a, (e.c[1] - e.b + s.m[1]) / 2))
-    if v['wash']:
-        for n in [n for n in ob if n.startswith('blush')]: bpy.data.objects.remove(ob.pop(n))
-        def wash(x, z, g, k):
+    if washing:
+        def off(x, z, g, k):
             p = g.p[k, :3]; l = lum(p); M = np.zeros(len(x), bool); near = np.min([np.hypot(e.out(np.c_[x + s.mid, z])[0] / (1.25 * e.a), e.out(np.c_[x + s.mid, z])[1] / (e.b + .2 * e.a)) for e in s.eyes], 0)
             spot = (l < lum(skin) - .12) & (z < s.m[1] - .03 * H) & (z > s.chin + .12 * H) & (abs(x + s.mid - s.m[0]) < .6 * U) & g.face; red = (p[:, 0] - p[:, 1] > skin[0] - skin[1] + .035) & (l > .45) & (near > .72) & g.face
             for e in s.eyes: M |= red & (np.hypot(x - e.c[0] + s.mid, z - e.c[1]) < 2.1 * e.a) & (abs(x) > .3 * U) & (z > s.m[1] - .2 * H)
             for e in s.eyes: cx, cz = cheek(e); M |= (g is pages[0]) & (np.hypot((x - cx) / (1.25 * e.a), (z - cz) / (.62 * e.a)) < 1) & (z < e.c[1] - e.b - .16 * e.a) & (np.hypot(x - s.m[0] + s.mid, z - s.m[1]) > .3 * U)
             fur = (p[:, 0] - p[:, 2] < .45 * (skin[0] - skin[2])) & (l > .22) & (near > 1.); furry = fur.mean() > .04; fur &= furry; m = np.zeros_like(g.on); m[k] = fur | spot | red & M; m = grow(m, 5); d = np.zeros_like(m); d[k] = l < .2; m &= ~d; m[k] |= M; m &= g.on; ok = np.zeros_like(m); ok[k] = (abs(p - skin).max(1) < (.05 if furry else .16)) & (near > 1.); ok &= ~grow(~g.on, 3) & ~m      # filled in from clean skin only
             g.p[..., :3] = np.where(m[..., None], fill(g.p[..., :3].astype(float), ok), g.p[..., :3])
-        each(wash)
+        each(off)
     for word, x_, col, size in v['marks']:
         c = rgb(col) if col else None
         if word == 'mole':
