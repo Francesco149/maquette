@@ -51,9 +51,9 @@ def dye(obs, col, ref):
         t = next(n for n in m.node_tree.nodes if n.type == 'TEX_IMAGE'); p = pixels(t.image); k = (p[:, :3] @ lum / r)[:, None]; d = np.clip(k, 0, 1); l = np.clip(k - 1, 0, 1); p[:, :3] = np.clip(c * d + (1 - c * d) * l * .8, 0, 1)
         i = bpy.data.images.new(t.image.name, *t.image.size, alpha=True); i.pixels.foreach_set(p.ravel()); i.pack(); t.image = i
 
-def under_hat(X, hat, skull, gap=.004, inner=False):
+def under_hat(X, hat, skull, gap=.004, inner=False, ease=0.):
     """Hair pressed in where a hat is: seen from the skull's middle, nothing of it may be further out than the hat's inside. inner: a scalp under hair, which has many layers: only what stands out through the outermost goes in."""
-    c = Vector(skull.c); Y = X.copy(); n = 0
+    c = Vector(skull.c); k = np.ones(len(X)); n = 0
     for i, x in enumerate(X):
         d = Vector(x) - c; r = d.length
         if r < 1e-6: continue
@@ -61,8 +61,11 @@ def under_hat(X, hat, skull, gap=.004, inner=False):
             h = hat.ray_cast(c + d / r * .5, -d / r, .5); h = (h[0], 0, 0, .5 - h[3]) if h[0] is not None else (None,)
             if h[0] is not None and h[3] < .6 * r: continue            # a lock far below, not the hair over this place
         else: h = hat.ray_cast(c, d / r, r + .03)
-        if h[0] is not None and r > h[3] - gap: Y[i] = skull.c + A(d / r) * (h[3] - gap); n += 1
-    return Y, n
+        if h[0] is not None: k[i] = min(1., (h[3] - gap) / r); n += k[i] < 1
+    if ease and n:                                                          # what looks out under the rim comes out from under it by a slope (and so between a hat's own layers, padding and dome): pressed only as far as the hat goes, the hair stood out again below it like a sawn-off wall
+        U = (X - skull.c) / np.maximum(np.linalg.norm(X - skull.c, axis=1), 1e-6)[:, None]; at = np.flatnonzero(k < .995); t, j = K.cKDTree(U[at]).query(U, k=min(160, len(at)), distance_upper_bound=ease); v = np.where(np.isfinite(t), 1 - (1 - np.r_[k[at], 1.][j]) * (1 - K.smooth(np.clip((t - .1) / (ease - .1), 0, 1))), 1.)
+        v.sort(axis=1); k = np.minimum(k, v[:, :8].mean(1))
+    return skull.c + (X - skull.c) * k[:, None], n
 
 def main():
     a = sys.argv[sys.argv.index('--') + 1:]; ws, lib = map(os.path.abspath, a[:2]); L = json.load(open(ws + '/look.json')); os.makedirs(ws + '/out', exist_ok=True); bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -154,7 +157,8 @@ def main():
         if face and face['of'] != i['of']:
             T = K.tree(K.xyz(face['ob'][f['part']]), [tuple(p.vertices) for p in face['ob'][f['part']].data.polygons]); front = (V[:, 1] < f['ny'] + 1.0 * f['W']).astype(float); V, w = K.clear(V, [T], .003 * f['W'] / .046, reach=.35 * f['W'], wide=.12 * f['W'], only=front); note.append(f'hair off the face {w * 1000:.0f} mm')
         for h in of('hat'):
-            HV, HQ = join(h); V, n = under_hat(V, K.tree(HV, HQ), F.skull); note.append(f"{n} points of hair under {h['name']}")
+            HV, HQ = join(h); V, n = under_hat(V, K.tree(HV, HQ), F.skull, ease=.7); note.append(f"{n} points of hair under {h['name']}")
+            if face: V, _ = K.clear(V, [K.tree(K.xyz(face['ob'][f['part']]), [tuple(p.vertices) for p in face['ob'][f['part']].data.polygons])], .003 * f['W'] / .046, reach=.2 * f['W'], wide=.12 * f['W'], only=(V[:, 1] < f['ny'] + 1.0 * f['W']).astype(float))
         body = [K.tree(F.skin.V, F.skin.F)] + [K.tree(*join(j)) for j in of('top', 'dress') if j['of'] != i['of']]; low = (V[:, 2] < F.bones['head'][0][2] + .01).astype(float)
         if low.any() and (len(body) > 1 or True): V, w = K.clear(V, body, .005, reach=.04, wide=.02, only=low); note.append(f'hair off the clothes {w * 1000:.0f} mm') if w > .001 else None
         set_(i, split(i, V), old)
