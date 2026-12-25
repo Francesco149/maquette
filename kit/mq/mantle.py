@@ -8,7 +8,7 @@ Carried by the trunk alone it lets every arm through; a blend of trunk and arm i
 Which pieces: found by where they lie (`found`); RIG = dict(mantle=['part', ...]) names them, mantle=[] is none. Last of all layers, because it lies on all of them: no sleeve and no arm keeps clear of it, it gives way to them."""
 import json, os, sys
 import numpy as np
-K = 22; GAP = .0035; LINKS = 9; SWEEPS = 90; FAR = .05; MOST = .008          # bones for a whole cape (fewer for a small one); how far off what is under it; threads a point; sweeps over the clip; how deep a point may sit and still be brought out; the furthest in one sweep
+K = 30; GAP = .0055; LINKS = 9; SWEEPS = 120; FAR = .05; MOST = .008; FALL = .0012; LEAN = .25          # bones for a whole cape (fewer for a small one); how far off what is under it; threads a point; sweeps over the clip; how deep a point may sit and still be brought out; the furthest in one sweep; how much a sweep lets hang what lies out over the arm
 def nrm(v): return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
 
 # ---------------------------------------------------------------- the rig
@@ -92,9 +92,9 @@ def table(o, bi):
 def skinned(V, W, S):
     """Points x frames x 3: rest V under the skinning matrices S (frames x bones x 4 x 4)."""
     k = np.flatnonzero(W.max(0) > 0); return np.einsum('vk,fkij,vj->vfi', W[:, k], S[:, k, :3], np.c_[V, np.ones(len(V))], optimize=True)
-def rigid(P, Q, w):
-    """The rigid move of each frame that takes P (points x 3) to Q (points x frames x 3)."""
-    w = w / w.sum(); a = w @ P; b = np.einsum('v,vfi->fi', w, Q); H = np.einsum('v,vi,vfj->fij', w, P - a, Q - b[None]); U, _, V = np.linalg.svd(H); d = np.sign(np.linalg.det(np.einsum('fji,fkj->fik', V, U))); C = np.tile(np.eye(3), (len(b), 1, 1)); C[:, 2, 2] = d
+def rigid(P, Q, w, about=None):
+    """The rigid move of each frame that takes P (points x 3) to Q (points x frames x 3). about: a turn (frames x 3 x 3) it leans to: a few points in a row do not say how they are turned, and would tell each frame another tale."""
+    w = w / w.sum(); a = w @ P; b = np.einsum('v,vfi->fi', w, Q); H = np.einsum('v,vi,vfj->fij', w, P - a, Q - b[None]); H = H if about is None else H + LEAN * np.trace((P - a).T @ ((P - a) * w[:, None])) * about.transpose(0, 2, 1); U, _, V = np.linalg.svd(H); d = np.sign(np.linalg.det(np.einsum('fji,fkj->fik', V, U))); C = np.tile(np.eye(3), (len(b), 1, 1)); C[:, 2, 2] = d
     R = np.einsum('fji,fjk,flk->fil', V, C, U); T = np.tile(np.eye(4), (len(b), 1, 1)); T[:, :3, :3] = R; T[:, :3, 3] = b - np.einsum('fij,j->fi', R, a); return T
 
 def spread(V, F, step=.007):
@@ -108,7 +108,7 @@ def spread(V, F, step=.007):
 
 class Under:
     """What lies under it: skin and each garment for itself, only what comes near, as it is in every frame. side: how far off each point sat at rest."""
-    def __init__(s, objs, info, bi, S, P, near=.12):
+    def __init__(s, objs, info, bi, S, P, lines, near=.12):
         from scipy.spatial import cKDTree
         mine = parts(info); cls = info['classes']; kinds = info.get('kinds') or {}; s.L = []; kd = cKDTree(P)
         for o in objs:
@@ -116,43 +116,45 @@ class Under:
             if o.type != 'MESH' or o.name in mine or c not in ('skin', 'cloth', 'sleeve', 'band', 'skirt') or o.name.startswith('hand') or kinds.get(o.name, '').split(':')[0] in ('on', 'over', 'span', 'tail') or o.get('face_mode') == 'swap': continue
             V = np.array([v.co for v in o.data.vertices]); Q = o.data.polygons[int(o.get('lined', 0)):]; F = np.array([(p.vertices[0], p.vertices[i], p.vertices[i + 1]) for p in Q for i in range(1, len(p.vertices) - 1)], int).reshape(-1, 3)
             F = F[(kd.query(V)[0] < near)[F].any(1)]
+            m = V[F].mean(1); k = np.stack([((m - a - np.clip((m - a) @ (e - a) / ((e - a) @ (e - a)), 0, 1)[:, None] * (e - a)) ** 2).sum(1) for a, e in lines], 1).argmin(1); a, e = (np.array([x[i] for x in lines])[k] for i in (0, 1)); d = e - a; q = m - a - np.clip(((m - a) * d).sum(1) / (d * d).sum(1), 0, 1)[:, None] * d; F = F[(nrm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])) * nrm(q)).sum(1) > .35]      # the outside only: a lining, a hem turned in or the rim of an armhole would push the wrong way
             if len(F) < 8: continue
-            u, G = np.unique(F, return_inverse=True); T, g = spread(V[u], G.reshape(-1, 3)); X = skinned(V[u], table(o, bi)[u], S); s.L.append(dict(T=T, g=g, V=V[u], X=X, sleeve=c == 'sleeve'))
-        for L in s.L: c, m, r = s.near(L, L['V'], P); d = ((P - c) * m).sum(1); L['off'] = np.where(r < FAR, np.clip(d, -FAR if not L['sleeve'] else -.004, GAP), GAP)
+            u, G = np.unique(F, return_inverse=True); T, g = spread(V[u], G.reshape(-1, 3)); tb = table(o, bi)[u]; X = skinned(V[u], tb, S); G = G.reshape(-1, 3); m = np.zeros((len(u), 3)); fn = nrm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])); [np.add.at(m, G[:, i], fn) for i in range(3)]; m = nrm(m)
+            s.L.append(dict(name=o.name, T=T, g=g, V=V[u], N=m, X=X, NX=skinned(V[u] + .01 * m, tb, S) - X, sleeve=c == 'sleeve'))      # which way is out goes with the cloth as it was sewn: in a fold a face's own normal turns over
+        for L in s.L: c, m, r = s.near(L, L['V'], L['N'], P); d = ((P - c) * m).sum(1); L['off'] = np.where(r < FAR, np.clip(d, -FAR if not L['sleeve'] else -.004, GAP), GAP)
     @staticmethod
-    def near(L, V, P, k=4):
+    def near(L, V, M, P, k=8):
         """The nearest of the points spread over a surface: where, which way is out there (evened over the nearest few: no edges to jump at), how far."""
         from scipy.spatial import cKDTree
-        a, b, c = (V[L['T'][:, i]] for i in range(3)); Q = (L['g'][:, :, None] * np.stack([a, b, c], 1)).sum(1); N = nrm(np.cross(b - a, c - a)); r, j = cKDTree(Q, balanced_tree=False).query(P, k=k); w = 1 / (r + .002) ** 2; m = nrm((w[..., None] * N[j]).sum(1)); w /= w.sum(1, keepdims=True); return (w[..., None] * Q[j]).sum(1), m, r[:, 0]
+        Q, N = ((L['g'][:, :, None] * v[L['T']]).sum(1) for v in (V, M)); N = nrm(N); r, j = cKDTree(Q, balanced_tree=False).query(P, k=k); w = 1 / (r + .002) ** 2; m = nrm((w[..., None] * N[j]).sum(1)); w /= w.sum(1, keepdims=True); return (w[..., None] * Q[j]).sum(1), m, r[:, 0]
     def look(s, P):
         """The planes each point must stay before, in every frame."""
         s.at = []
-        for L in s.L: r = [s.near(L, L['X'][:, f], P[:, f]) for f in range(P.shape[1])]; s.at.append((np.stack([x[0] for x in r], 1), np.stack([x[1] for x in r], 1), np.stack([x[2] for x in r], 1) < FAR))
+        for L in s.L: r = [s.near(L, L['X'][:, f], L['NX'][:, f], P[:, f]) for f in range(P.shape[1])]; c, m, q = (np.stack([x[i] for x in r], 1) for i in range(3)); d = np.abs(((P - c) * m).sum(2)); s.at.append((c, m, np.where(q < FAR, np.clip((d / np.maximum(q, 1e-6) - .45) / .3, q < .004, 1), 0)))      # beyond a sleeve's open end one is not inside it: the nearest of it lies aside, not under
     def push(s, P, most, look=True):
         """How far each point must go (points x frames x 3), and the deepest that is left."""
         if look: s.look(P)
         D = np.zeros_like(P); deep = np.zeros(P.shape[1])
         for L, (c, m, on) in zip(s.L, s.at):
-            g = np.where(on, L['off'][:, None] - ((P - c) * m).sum(2), 0); g = np.where(g > FAR, 0, np.maximum(g, 0)); deep = np.maximum(deep, g.max(0)); D += np.maximum(0, np.minimum(g, most) - (D * m).sum(2))[..., None] * m
+            g = on * (L['off'][:, None] - ((P - c) * m).sum(2)); g = np.where(g > FAR, 0, np.maximum(g, 0)); deep = np.maximum(deep, g.max(0)); D += np.maximum(0, np.minimum(g, most) - (D * m).sum(2))[..., None] * m
         return D, deep
 
-def solve(P, E, l, X0, hold, U, loop, sweeps=SWEEPS, log=None):
+def solve(P, E, l, X0, hold, U, loop, sweeps=SWEEPS, log=None, fall=0.):
     """The cloth of all frames together. X0: where trunk and arm carry it; hold: how firmly (points)."""
     n = X0.shape[1]; i = np.arange(n); pv, nx = ((i - 1) % n, (i + 1) % n) if loop else (np.maximum(i - 1, 0), np.minimum(i + 1, n - 1)); X = X0.copy(); from scipy import sparse
     m = len(E); A = sparse.coo_matrix((np.r_[np.ones(m), -np.ones(m)], (E.T.ravel(), np.tile(np.arange(m), 2))), shape=(len(P), m)).tocsr(); deg = np.bincount(E.ravel(), minlength=len(P))[:, None, None]; even = lambda D: .25 * D[:, pv] + .5 * D + .25 * D[:, nx]; H = hold[:, None, None]
     for k in range(sweeps):
         for _ in range(3): d = X[E[:, 0]] - X[E[:, 1]]; r = np.linalg.norm(d, axis=2, keepdims=True) + 1e-9; e = r - l[:, None, None]; X -= (A @ (d * (np.where(e > 0, e, .6 * e) / r) * .5).reshape(m, -1)).reshape(X.shape) / deg * 1.6
-        O = X - X0; X = X0 + even(O) * (1 - H)
-        if k % 3 == 0 or k > sweeps - 8: D, deep = U.push(X, MOST, k % 15 == 0 or k in (sweeps - 7, sweeps - 3)); X += .5 * D + .5 * even(D)
+        X[..., 2] -= fall * min(1, max(0, 1.6 - 2 * k / sweeps)); O = X - X0; X = X0 + even(O) * (1 - H)
+        if k % 2 == 0 or k > sweeps - 8: D, deep = U.push(X, MOST, k % 12 == 0 or k in (sweeps - 7, sweeps - 3)); D = even(even(D)); X += even(even(D)) * 1.1 if k < sweeps - 8 else D
         if log is not None and k % 30 == 0: log.append(float(deep.max()))
     return X
 
 def fit(P, W, Y, T=None, its=10):
     """Bones (frames x bones x 4 x 4, skinning matrices) that carry the points P to Y with the weights W."""
-    K_ = W.shape[1]; h = np.c_[P, np.ones(len(P))]; T = np.stack([rigid(P, Y, W[:, k] + 1e-6) for k in range(K_)], 1) if T is None else T.copy(); C = [np.einsum('v,fij,vj->vfi', W[:, k], T[:, k, :3], h) for k in range(K_)]; Z = sum(C)
+    K_ = W.shape[1]; h = np.c_[P, np.ones(len(P))]; A = np.stack([rigid(P, Y, np.sqrt(W[:, k]) + .02) for k in range(K_)], 1)[..., :3, :3]; T = np.stack([rigid(P, Y, W[:, k] + 1e-6, A[:, k]) for k in range(K_)], 1) if T is None else T.copy(); C = [np.einsum('v,fij,vj->vfi', W[:, k], T[:, k, :3], h) for k in range(K_)]; Z = sum(C)
     for _ in range(its):
         for k in range(K_):
-            w = W[:, k]; m = w > .02; q = (Y[m] - (Z[m] - C[k][m])) / w[m, None, None]; near = np.einsum('fij,vj->vfi', T[:, k, :3], h[m]); T[:, k] = rigid(P[m], .85 * q + .15 * near, w[m] ** 2 + 1e-5); c = np.einsum('v,fij,vj->vfi', w, T[:, k, :3], h); Z += c - C[k]; C[k] = c
+            w = W[:, k]; m = w > .02; q = (Y[m] - (Z[m] - C[k][m])) / w[m, None, None]; near = np.einsum('fij,vj->vfi', T[:, k, :3], h[m]); T[:, k] = rigid(P[m], .85 * q + .15 * near, w[m] ** 2 + 1e-5, A[:, k]); c = np.einsum('v,fij,vj->vfi', w, T[:, k, :3], h); Z += c - C[k]; C[k] = c
     return T, Z
 
 def lay(arm, ws, clip):
@@ -169,9 +171,9 @@ def lay(arm, ws, clip):
         deg = np.bincount(E.ravel(), minlength=len(P))[:, None] + 1e-9
         for _ in range(12): N = np.zeros_like(tr); np.add.at(N, E[:, 0], tr[E[:, 1]]); np.add.at(N, E[:, 1], tr[E[:, 0]]); tr = .5 * tr + .5 * N / deg
         tr = tr * (1 - a)[:, None]; side = P[:, 0] > 0; tr[side, bi['leftUpperArm']] += a[side]; tr[~side, bi['rightUpperArm']] += a[~side]; return skinned(P, tr, S)
-    X0 = carried(); U = Under(bpy.data.objects, info, bi, S, P); first = float(U.push(X0, MOST)[1].max()); log = []; Y = solve(P, E, l, X0, .02 + .3 * (1 - np.clip(a / .15, 0, 1)), U, loop, log=log); T, Z = fit(P, W, Y)
+    X0 = carried(); seg = lambda b: (R[bi[b]][:3, 3], np.array(B[b].tail_local)); U = Under(bpy.data.objects, info, bi, S, P, [seg(b) for b in ('hips', 'spine', 'chest', 'upperChest', 'neck', 'leftUpperArm', 'leftLowerArm', 'rightUpperArm', 'rightLowerArm') if b in bi]); first = float(U.push(X0, MOST)[1].max()); log = []; Y = solve(P, E, l, X0, .02 + .3 * (1 - np.clip(a / .15, 0, 1)), U, loop, log=log, fall=FALL * (a / a.max())[:, None]); T, Z = fit(P, W, Y)
     want = Y.copy(); i = np.arange(n); pv, nx = ((i - 1) % n, (i + 1) % n) if loop else (np.maximum(i - 1, 0), np.minimum(i + 1, n - 1))
-    for _ in range(4): D, deep = U.push(Z, MOST); want = want + .5 * D + .25 * D[:, pv] + .25 * D[:, nx]; T, Z = fit(P, W, want, T, 4)
+    for _ in range(4): D, deep = U.push(Z, MOST); D = .25 * D[:, pv] + .5 * D + .25 * D[:, nx]; want = want + .25 * D[:, pv] + .5 * D + .25 * D[:, nx]; T, Z = fit(P, W, want, T, 4)
     deep = U.push(Z, MOST)[1]; pace = np.linalg.norm(Z[:, nx] - 2 * Z + Z[:, pv], axis=2)[:, 1:-1].max(); base = np.linalg.norm(X0[:, nx] - 2 * X0 + X0[:, pv], axis=2)[:, 1:-1].max(); st = np.linalg.norm(Z[E[:, 0]] - Z[E[:, 1]], axis=2) / np.maximum(l, .004)[:, None]
     par = [bi[B[b].parent.name] for b in M['bones']]; G = T @ R[mb][None]; rest = np.linalg.inv(R[par]) @ R[mb]; Lc = np.linalg.inv(rest)[None] @ np.linalg.inv(Ms[:, par]) @ G; np.savez(f'{ws}/out/anim/{clip}.mantle.npz', bones=M['bones'], L=Lc)
     say = f"NOTE {clip}: {', '.join(M['parts'])} laid over shoulders and arms: {first * 1000:.0f} mm deep as carried, {np.percentile(deep, 50) * 1000:.1f} (worst frame {deep.max() * 1000:.0f}) as laid, off the wish of the cloth by {np.linalg.norm(Z - Y, axis=2).mean() * 1000:.1f}; quickest change {pace * 1000:.1f} mm a frame (carried {base * 1000:.1f}), threads up to {np.percentile(st, 99.5):.2f}"

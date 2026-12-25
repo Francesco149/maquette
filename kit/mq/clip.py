@@ -272,7 +272,7 @@ def arm_points(sd, tips=False):
     for b, fr, rr in ((nm + 'UpperArm', (.45, .7, 1.), cap_of(nm + 'UpperArm')), (nm + 'LowerArm', (.33, .66, 1.), cap_of(nm + 'LowerArm')), (nm + 'Hand', (.5, 1., 1.8), cap_of(nm + 'Hand'))):
         h, t = wpos(b), wpos(b, 'tail')
         for f in fr: pts.append((h.lerp(t, f), rr))
-    if tips: pts += [(arm.matrix_world @ P[b].matrix @ q, .0015) for b, q in hand_skin(sd)]
+    if tips: pts += [(arm.matrix_world @ P[b].matrix @ q, .0015) for b, q in hand_skin(sd)[::3]]
     if tips and not HANDS.get(sd): pts += [(wpos(nm + f + g, 'tail'), .005) for f in ('Index', 'Middle', 'Little') for g in ('Intermediate', 'Distal') if nm + f + g in P] + [(wpos(nm + 'Thumb' + g, 'tail'), .009) for g in ('Proximal', 'Distal') if nm + 'Thumb' + g in P]      # a hand hanging at her side curls into her skirt
     return pts
 
