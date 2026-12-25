@@ -3,14 +3,14 @@
   blender -b --disable-autoexec -P mq/cut.py -- take WORKSPACE KIND SLOT/NAME LIB      a part made on the frame itself (PART.md), built with ./mq.sh build: nothing to fit, it only gets weights
   blender -b --disable-autoexec -P mq/cut.py -- items RUN CUTS.py LIB [SLOT/NAME ...]      her items, or only these
 
-CUTS.py: KIND = 'chibi'; ITEMS = {'top/kosode': ['kosode', 'sleeve.*'], ...} (slot/name: patterns of part names); STIFF = [[patterns], ...] one line a piece that keeps its shape; LAYER = {'top/kosode': 1} where the slot's own order is wrong; CAGE = {'hair/x': {'top': {'up': -8}}}, how a piece is bent for this frame (cage.py); CROWN = {'hair/x': 'hair_top/x'}, the piece that closes hair made under a hat.
+CUTS.py: KIND = 'chibi'; ITEMS = {'top/kosode': ['kosode', 'sleeve.*'], ...} (slot/name: patterns of part names); STIFF = [[patterns], ...] one line a piece that keeps its shape; LAYER = {'top/kosode': 1} where the slot's own order is wrong; CAGE = {'hair/x': {'top': {'up': -8}}}, how a piece is bent for this frame (cage.py); CROWN = {'hair/x': 'hair_top/x'}, the piece that closes hair made under a hat; JAW = {'face/x': {'rows': ..., 'line': ...}}, a rounder lower face for this frame (jaw.py).
 LIB/KIND/SLOT/NAME/item.blend: the parts at the frame's own shape, weights by bone, shape keys, their piece of the texture; item.json: slot, which points of the frame it hides (`covers`, the frame's own numbering), stiff pieces, measures, faults seen while cutting."""
 import bpy, sys, os, json, math
 import numpy as np
 from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from mq import dress as D
-from mq import fit as K
+from mq import fit as K, jaw as J
 A = np.array
 HEAD = ('face', 'ears', 'ears_worn', 'face_worn', 'hair', 'hat', 'hair_ornament')
 WHOLE = {'eyecell', 'mouthcell'}                                          # the swap face moves its UVs from cell to cell: that picture stays whole
@@ -158,6 +158,10 @@ def items(run, cuts, lib, only):
         info['stiff'] = [g for p in cuts.get('STIFF', []) if (g := [n for n in names if K.match(n, p)])]; crop(obs); info['tris'] = sum(len(p.vertices) - 2 for o in obs for p in o.data.polygons); info['parts'] = {}
         for n, o in zip(names, obs): info['parts'][n] = {k: S.info['parts'][n].get(k) for k in ('mat', 'kind', 'sym')}; o.name = n
         if slot == 'face': info['face'] = {k: v for k, v in S.face.items()}; q = S.face; g = hf(A([[q['W'], q['ny'], q['chin']], [0, q['ny'], q['chin'] + q['H']]])); info['face'] = dict(part=q['part'], W=float(g[0, 0]), chin=float(g[0, 2]), H=float(g[1, 2] - g[0, 2]), ny=float(g[0, 1])) if not self_ else dict(q); info['expr'] = S.info.get('expr')
+        if cuts.get('JAW', {}).get(it):                                    # after all else: its rows are measured on the frame, from the chin and eye line she has there
+            j = cuts['JAW'][it]; f0 = info['face']; go = J.bend(j['rows'], f0, j.get('under')); o = obs[names.index(f0['part'])]; [through(q, go) for q in obs]; far = max(np.linalg.norm(K.xyz(q) - y, axis=1).max() for q, y in zip(obs, Y)) * 1000; info['jaw'] = {k: v for k, v in j.items() if k != 'line'}; n = 0; more = J.soften(o, f0, j['soft']) if j.get('soft') else 0; info['tris'] += more
+            if j.get('line'): from mq.wear import main_colour; n = J.unline(o, j['line'], main_colour([o]), f0)
+            print(f"JAW {it}: rounder by up to {far:.0f} mm, {more} triangles more, {n} texels of its painted line off")
         info['kinds'] = {n: w for n, w in S.rig.get('kinds', S.cls).items() if n in names and w in ('head', 'hair', 'shoe', 'band', 'skirt', 'sleeve', 'cloth', 'suit', 'tight', 'tail', 'span') or n in names and w.split(':')[0] in ('on', 'over', 'tail')}; keep(obs, f"{lib}/{cuts['KIND']}/{it}", info)
         print(f"ITEM {it}: {len(names)} parts, {info['tris']} triangles" + (f", {info['inside'][0]} of {info['inside'][1]} points inside her, the worst {info['inside'][2]} mm; hides {sum(map(len, info['covers'].values()))} of her ({covers.n} before its edge)" if 'inside' in info else '') + (f", lifts her {info['lift'] * 1000:.0f} mm" if info.get('lift') else ''))
 
