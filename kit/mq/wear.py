@@ -36,7 +36,9 @@ def main_colour(obs):
 def reskin(obs, a, b):
     """Skin of colour a becomes b, its lines and shades with it; what is no skin (nails, what is painted under the clothes) stays."""
     for m in {o.data.materials[0] for o in obs}:
-        t = next(n for n in m.node_tree.nodes if n.type == 'TEX_IMAGE'); p = pixels(t.image); c = p[:, :3]; l = c / np.maximum(c.max(1, keepdims=True), 1e-3); la = a / a.max(); w = 1 - K.smooth((np.linalg.norm(l - la, axis=1) - .10) / .16); p[:, :3] = np.clip(c * (1 + (b / np.maximum(a, 1e-3) - 1) * w[:, None]), 0, 1)
+        t = next(n for n in m.node_tree.nodes if n.type == 'TEX_IMAGE'); p = pixels(t.image); c = p[:, :3]; l = c / np.maximum(c.max(1, keepdims=True), 1e-3); la = a / a.max(); w = 1 - K.smooth((np.linalg.norm(l - la, axis=1) - .10) / .16)
+        q = l[:, 2] / np.maximum(l[:, 1], 1e-3); w = np.maximum(w, K.smooth((l[:, 1] - .30) / .08) * (1 - K.smooth((l[:, 1] - .90) / .05)) * K.smooth((q - .62) / .08) * (1 - K.smooth((q - 1.08) / .10)) * (l[:, 0] > .999) * K.smooth((c.max(1) - .25) / .12))      # the red of a fold or a blush in light skin is skin too: it would glow pink in brown skin
+        p[:, :3] = np.clip(c * (1 + (b / np.maximum(a, 1e-3) - 1) * w[:, None]), 0, 1)
         i = bpy.data.images.new(t.image.name, *t.image.size, alpha=True); i.pixels.foreach_set(p.ravel()); i.pack(); t.image = i
 
 def tone(obs):
