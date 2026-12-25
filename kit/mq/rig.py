@@ -30,6 +30,7 @@ from mathutils.bvhtree import BVHTree
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from mq import soft
 from mq import sort
+from mq import over
 from mq.motion import THIGH
 from mq import sleeve as SL                                              # brings SciPy along (deps.py)
 from scipy import sparse
@@ -204,8 +205,8 @@ class Rig:
             X = V[n][V[n][:, 2] > V[n][:, 2].max() - .02]; d = [min(np.sort(sort.KD(V[m]).query(X)[0])[:3].mean() for m in g) for g in G]; i = int(np.argmin(d)); tied = [j for j in range(len(G)) if j != i and max(d[i], d[j]) < .006]; G[i] += [n]; [G[i].extend(G[j]) for j in tied]; G = [g for j, g in enumerate(G) if j not in tied]
         for g in sorted(G):
             X = np.vstack([low[n] for n in g]); c = X.mean(0); phi = math.degrees(math.atan2(c[0], c[1])); nm = 'hair_c' if abs(phi) < 18 else 'hair_b' if abs(phi) < 55 else 'hair_s' if abs(phi) < 120 else 'hair_f'; sd = '' if nm == 'hair_c' else '.L' if phi > 0 else '.R'
-            nm = next(q for q in (nm + str(i or '') + sd for i in (0, *range(2, 99))) if q not in s.hair); lo = X[:, 2].min(); k = int(np.clip(math.ceil((root - lo) / BONE), 2, 5)); pts = [Vector((*middle(X, z, max(.015, (root - lo) / (2.7 * k)))[:2], z)) for z in np.linspace(root, lo, k + 1)]
-            pts[0] = Vector((pts[0].x * .8, pts[0].y * .8, root)); s.chain(nm, pts, 'head'); s.hair[nm] = dict(parts=g, root=root, zmin=lo)
+            nm = next(q for q in (nm + str(i or '') + sd for i in (0, *range(2, 99))) if q not in s.hair); lo = X[:, 2].min(); tied = [low[n] for n in g if n not in own]; J, end = over.narrow(X, root, tied) or (list(np.linspace(root, lo, int(np.clip(math.ceil((root - lo) / BONE), 2, 5)) + 1)), False); pts = [Vector((*middle(X, z, max(.015, (root - lo) / (2.7 * len(J) - 2.7)))[:2], z)) for z in J]
+            pts[0] = Vector((pts[0].x * .8, pts[0].y * .8, root)); s.chain(nm, pts, 'head'); s.hair[nm] = dict(parts=g, root=root, zmin=lo, z=[float(z) for z in J], tied=end)
 
     def arm_axis_dist(s, X, sx):
         sd = side(sx); d = np.full(len(X), 9.)
@@ -522,8 +523,8 @@ class Rig:
             if s.kind[n] != 'hair': continue
             X = s.V(n)
             if n not in of: s.weights[n] = (['head'], np.ones((len(X), 1))); continue
-            h = s.hair[of[n]]; ch = s.chains[of[n]]; k = len(ch); hf = np.clip((X[:, 2] - h['root']) / .03 + .5, 0, 1); hf = hf * hf * (3 - 2 * hf); t = np.clip((h['root'] - X[:, 2]) / (h['root'] - h['zmin']), 0, 1) * k      # a lock follows its own chain only: neighbours swinging apart never tear it
-            W = np.stack([np.clip(1 - np.abs(np.clip(t, .5, k - .5) - (i + .5)), 0, 1) for i in range(k)], 1); s.weights[n] = (['head'] + ch, np.c_[hf, W * (1 - hf)[:, None]])
+            h = s.hair[of[n]]; ch = s.chains[of[n]]; hf = np.clip((X[:, 2] - h['root']) / .03 + .5, 0, 1); hf = hf * hf * (3 - 2 * hf)      # a lock follows its own chain only: neighbours swinging apart never tear it
+            W = over.along(X[:, 2], h['z'], h['tied']); s.weights[n] = (['head'] + ch, np.c_[hf, W * (1 - hf)[:, None]])
 
     def on_trunk(s, X):
         return X[:, 0].min() < -.02 and X[:, 0].max() > .02 and s.J['hip.L'].z < X[:, 2].max() < s.J['neck.L' if 'neck.L' in s.J else 'neck'].z + .06 and X[:, 2].max() > s.J['shoulder.L'].z - .08

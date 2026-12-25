@@ -44,6 +44,12 @@ good cloth, repaired and baked one frame at a time, flickered.
 
 A sleeve modelled some other way works too, also a closed one or a shawl over the arms; it is made ready by the rig. A sleeve that is a pouch by design stays one.
 
+## Long hair over a bow, a tail, a forearm
+
+A long thin lock pushed off her clothes point by point goes into a bow on one side and comes out on the other, with a kink at each. So it is a cord (`kit/mq/over.py`): its middle line is lifted by one slow curve until all of the lock lies outside the outermost thing under it, at its old length. A braid counts as one cord,
+and from the ribbon near its end on it is one solid thing with one bone. `wear.py` lays cords last, over all she has on; `rig.py` gives them bones of about 55 thousandths of her height, up to nine and one for the end; in a clip hair lies on tails and the ends of bows as it does on her clothes, and a braid that hangs before her goes in front of a
+forearm, as thick as it is. A curtain of hair goes over a tail as one soft hill. Where a tail is long and curls up beside her hair, a cage in the look gives it a place of its own: `"cage": {"tail/NAME": {"chest": {"front": 20}}}`.
+
 ## Soft parts
 
 Bust, seat, thighs and belly each get one bone: a bust always, by its size (`soft.amount`; `bust=0` for none), the others if a character asks for them (`RIG = dict(soft=dict(seat=.7))`). A weight on a spring at its tip lags, overshoots once or twice and dies down; how fast depends on the size of the part.
