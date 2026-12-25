@@ -6,7 +6,7 @@ look.json: {"frame": "chibi", "wear": ["face/kaede", "ears/human", "hair/calico_
             "cage": {"hair/calico_bob": {"crown": {"wide": 1.08}, "top": {"up": -10}}}}
   params: numbers of a part turned for her: {"dress/knit": {"length": 1}}; that version is built from the part's model.py (its param() lines say what there is) and lies in the library as SLOT/NAME@length=1.
   face: her face, a preset or sliders, eye colour and painted marks, visage.py: {"preset": "gentle", "iris": "#5a86d8", "marks": ["freckles"]}. build: her figure, a preset or its controls (height, weight, bust, muscle ...), figure.py: {"preset": "curvy", "height": 1.05}. cage: a piece bent to fit her by a few named handles, cage.py. shape: dress.SLIDERS, 1 as the frame is (bust, belly, seat: 0). tint: a slot, an item or a part ("hair_ribbon*"; null: it keeps its own colours). skin: another skin; else the face's own, and the body takes it."""
-import bpy, sys, os, json
+import bpy, sys, os, json, functools
 import numpy as np
 from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -17,7 +17,9 @@ from mq import cage as G
 from mq import figure as FG
 from mq import visage as VS
 from mq import outline as O
+from mq import hang as H
 A = np.array
+HAIR = ('hair', 'hair_top', 'hair_ornament')
 SOFT_OUT = ('under', 'socks', 'bottom', 'dress', 'top', 'waist', 'neck', 'arm')      # cloth that lies over cloth, by its layer
 
 def picture(o): return next(n for n in o.data.materials[0].node_tree.nodes if n.type == 'TEX_IMAGE')
@@ -187,8 +189,10 @@ def main():
         class Skin1: W = fold(F.skin.W); V = D.warp(F.skin.V, W, own) if not plain else F.skin.V
         fig = FG.Flesh(bd, B1, soft1, Skin1.V, Skin1.W, face1, L['frame']); fld = K.Field(Skin1, fig.on(Skin1.V, Skin1.W)); soft1 = fig.soft_(soft1, SOFTB)
     CL = [o for i in of(*SOFT_OUT) for o in i['ob'].values()]; lay_ = [i['layer'] for i in of(*SOFT_OUT) for o in i['ob'].values()]; bodies = [F.ob[n] for n in F.info['parts'] if n not in toes]
+    def all_of(s): js = [join(i) for i in of(*s)]; k = np.cumsum([0] + [len(j[0]) for j in js]); return np.vstack([j[0] for j in js]), [[a + n for a in q] for j, n in zip(js, k) for q in j[1]]
     def bare(): V, Q, k = [], [], 0; [(V.append(K.xyz(o)), Q.extend([[j + k for j in p.vertices] for p in o.data.polygons]), k := k + len(o.data.vertices)) for o in bodies]; return K.tree(np.vstack(V), Q)
     X0 = [K.xyz(o) for o in CL]; bare0 = bare(); d_was = K.closest(bare0, np.vstack(X0), .05)[2] if CL and fig else None
+    HL = [o for i in of(*HAIR) for o in i['ob'].values()] if fig else []; hair0 = H.buried(bare0, K.tree(*all_of(SOFT_OUT)) if CL else None, np.vstack([K.xyz(o) for o in HL]))[0] if HL else None
     def shape(o, slot):
         W = fold(C.weights(o)); low = B1['head'][0][2]
         def g(Q):
@@ -198,7 +202,7 @@ def main():
                 if slot == 'body': Y = Y + fig.on(Y, W)
                 elif slot in C.HEAD + ('hair_top',):
                     Y = Y + fig.head(Y); h = K.smooth((low - .01 - Y[:, 2]) / .04)
-                    if h.any(): Y = Y + fld.at(Y, W) * h[:, None]                 # long hair lies on what she has there now
+                    if h.any() and slot not in HAIR: Y = Y + fld.at(Y, W) * h[:, None]      # long hair is laid on her at the end, lock by lock (hang.py)
                 else: Y = Y + fld.at(Y, W)
             if slot == 'hair' and sh['hair_length'] != 1: Y = Y.copy(); Y[:, 2] = np.where(Y[:, 2] < low, low + (Y[:, 2] - low) * sh['hair_length'], Y[:, 2])
             return Y + [0, 0, lift]
@@ -221,7 +225,7 @@ def main():
     if CL:
         P = np.vstack([K.xyz(F.ob[n]) for n in F.info['parts']]); N = np.zeros_like(P)      # and what is covered stays under the innermost cloth: a wide face of cloth cuts the round of a shoulder
         for q in F.skin.F: p = P[q]; N[q] += np.cross(p[2] - p[0], p[-1] - p[1])
-        N /= np.linalg.norm(N, axis=1)[:, None] + 1e-12; T_ = K.tree(*(lambda js: (np.vstack([j[0] for j in js]), [[a + sum(len(x[0]) for x in js[:i]) for a in q] for i, j in enumerate(js) for q in j[1]]))([join(i) for i in of(*SOFT_OUT)])); need = np.zeros(len(P))
+        N /= np.linalg.norm(N, axis=1)[:, None] + 1e-12; T_ = K.tree(*all_of(SOFT_OUT)); need = np.zeros(len(P))
         for a in range(len(P)):
             deep = .03 if h[a] > .35 else .009; x = Vector(P[a] - N[a] * deep); t = T_.ray_cast(x, Vector(N[a]), deep + .003)      # nowhere may cloth lie just under bare skin; what is well covered may be looked for deeper
             if t[0] is not None and (h[a] > .35 or t[3] < deep): need[a] = np.clip(deep + .002 - t[3], 0, .02)
@@ -231,6 +235,11 @@ def main():
             if n not in toes: C.put(F.ob[n], P[k:k + c])
             k += c
         if (need > .0005).any(): note.append(f'{int((need > .0005).sum())} points of skin drawn in under cloth, up to {need.max() * 1000:.0f} mm')
+    if HL:                                                               # hair last, over all she has on: cords of one length, not skin
+        V = np.vstack([K.xyz(o) for o in HL]); n = np.cumsum([0] + [len(o.data.vertices) for o in HL]); E = np.vstack([A([e.vertices[:] for e in o.data.edges]) + k for o, k in zip(HL, n)]); up = [0, 0, lift]
+        Y = H.hang(V, E, B1['head'][0][2] + lift, lambda X: fld.at(X - up, [[('head', 1.)]] * len(X)), hair0, functools.partial(H.buried, bare(), K.tree(*all_of(SOFT_OUT)) if CL else None)); w = np.linalg.norm(Y - V, axis=1).max()
+        for o, a, b in zip(HL, n, n[1:]): d = (Y - V)[a:b]; np.abs(d).max(initial=0) > 1e-7 and C.through(o, lambda Q: Q + d)
+        if w > .001: note.append(f'long hair laid on her anew, up to {w * 1000:.0f} mm')
     # colours: her skin is the face's, the scalp the hair's
     if face and L.get('face'): VS.wash(face['ob'], f, vis, main_colour([face['ob'][f['part']]]))
     base = main_colour([F.ob['body']]); hair_ = [o for i in of('hair') for o in i['ob'].values()]; skin = rgb(L['skin']) if L.get('skin') else main_colour([face['ob'][f['part']]]) if face else base; reskin([F.ob[n] for n in F.info['parts']], base, skin)
