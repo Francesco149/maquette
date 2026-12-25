@@ -591,7 +591,7 @@ def gesture(name='act', kind='pose', base='loose', side='R', hand=None, frames=N
     if kind == 'curtsy':
         q = min(1., max(.35, (BODY['hem'] - .02) / .2)); leg = BODY['leg']; a0 = at.get(o, (0, 0))
         for f, d in ((6, dict(dz=2, dback=(-2, 0, 0))), (17, dict(dz=-10 * q, dback=(-3, 0, 0), dlook=(1, 0, 0))), (30, dict(dz=-52 * z * q, dhip=(5 * z, 2, 0), dback=(6 * z, -2, 0), dlook=(10 * z, -5, 0))), (43, dict(dz=-54 * z * q, dhip=(5 * z, 2, 0), dback=(6 * z, -2, 0), dlook=(10 * z, -7, 0))), (56, dict(dz=-6, dback=(-2, 0, 0), dlook=(-4, 0, 0)))): B(f, **d)
-        c.plant(side, 0, n + 1, at=at.get(side, (0, 0)), yaw=yaw.get(side, 0.)); c.plant(o, 0, K(8), at=a0, yaw=yaw.get(o, 0.), off=18, roll=(0, K(5)), lift=.02); c.plant(o, K(19), K(48), at=(a0[0] + g * .55 * BODY['ankle'], .20 * leg * q), yaw=yaw.get(o, 0.) * .6, strike=-24, off=30, roll=(1e4, 1e4), lift=.02); c.plant(o, K(60), n + 1, at=a0, yaw=yaw.get(o, 0.), strike=-14, roll=(K(5), 0), lift=.02)
+        c.plant(side, 0, n + 1, at=at.get(side, (0, 0)), yaw=yaw.get(side, 0.)); c.plant(o, 0, K(8), at=a0, yaw=yaw.get(o, 0.), off=18, roll=(0, K(5)), lift=.02); c.plant(o, K(19), K(48), at=(a0[0] + g * .55 * BODY['ankle'], .20 * leg * q), yaw=yaw.get(o, 0.) * .6, strike=-24, off=24, roll=(1e4, 0), lift=.02); c.plant(o, K(60), n + 1, at=a0, yaw=yaw.get(o, 0.), strike=-14, roll=(K(5), 0), lift=.02)
         for f in (17, 30, 43): go(f, own, 'skirt'); go(f, other, 'skirt')
         T = [(14, dict(happy=.35)), (29, dict(happy=.95)), (44, dict(happy=.95)), (58, dict(happy=.3)), (68, dict(W['face']))]
     if kind == 'stretch':
