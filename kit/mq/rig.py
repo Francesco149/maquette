@@ -561,13 +561,14 @@ class Rig:
         that the arm and the cloth keep clear of."""
         from scipy.spatial import cKDTree
         for n, sh in s.sheets.items():
+            sl = BVHTree.FromPolygons([tuple(x) for x in s.V(n)], [list(p.vertices) for p in s.ob[n].data.polygons]); inside = lambda f: sl.ray_cast(f.calc_center_median() + f.normal * 1e-4, f.normal, .12)[0] is not None      # only what the sleeve hides: beside a full body the front of the robe lies past the armhole too
             X = s.V(n)[sh['pins']]; kd = cKDTree(X); c, ax = X.mean(0), np.array(s.bones[sh['side'] + 'UpperArm'][1] - s.bones[sh['side'] + 'UpperArm'][0])
             for t in s.tops():
                 V = s.V(t); d = kd.query(V)[0]
                 if (d < .0015).sum() < 4: continue
                 bm = bmesh.new(); bm.from_mesh(s.ob[t].data); bm.verts.ensure_lookup_table(); past = lambda v: d[v.index] > .0015 and d[v.index] < .035 and (V[v.index] - c) @ ax > 0
                 for _ in range(3):
-                    cut = {f for v in bm.verts if v.is_boundary and past(v) for f in v.link_faces if any(d[w.index] < .0015 or past(w) for w in f.verts)}
+                    cut = {f for v in bm.verts if v.is_boundary and past(v) for f in v.link_faces if any(d[w.index] < .0015 or past(w) for w in f.verts) and inside(f)}
                     if not cut or len(cut) > len(sh['pins']) * 2: break
                     bmesh.ops.delete(bm, geom=list(cut), context='FACES')
                 bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS'); bm.to_mesh(s.ob[t].data); bm.free(); s.ob[t].data.update()
