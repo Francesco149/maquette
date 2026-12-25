@@ -30,6 +30,13 @@ def reskin(obs, a, b):
         t = next(n for n in m.node_tree.nodes if n.type == 'TEX_IMAGE'); p = pixels(t.image); c = p[:, :3]; l = c / np.maximum(c.max(1, keepdims=True), 1e-3); la = a / a.max(); w = 1 - K.smooth((np.linalg.norm(l - la, axis=1) - .10) / .16); p[:, :3] = np.clip(c * (1 + (b / np.maximum(a, 1e-3) - 1) * w[:, None]), 0, 1)
         i = bpy.data.images.new(t.image.name, *t.image.size, alpha=True); i.pixels.foreach_set(p.ravel()); i.pack(); t.image = i
 
+def dye(obs, col, ref):
+    """These parts in another colour: what was `ref` becomes col, darker stays darker and lighter lighter. One ref for hair and its crown, or two items of one head would differ."""
+    c = rgb(col); lum = A([.299, .587, .114]); r = max(float(ref @ lum), 1e-3)
+    for m in {o.data.materials[0] for o in obs}:
+        t = next(n for n in m.node_tree.nodes if n.type == 'TEX_IMAGE'); p = pixels(t.image); k = (p[:, :3] @ lum / r)[:, None]; d = np.clip(k, 0, 1); l = np.clip(k - 1, 0, 1); p[:, :3] = np.clip(c * d + (1 - c * d) * l * .8, 0, 1)
+        i = bpy.data.images.new(t.image.name, *t.image.size, alpha=True); i.pixels.foreach_set(p.ravel()); i.pack(); t.image = i
+
 def under_hat(X, hat, skull, gap=.004):
     """Hair pressed in where a hat is: seen from the skull's middle, nothing of it may be further out than the hat's inside."""
     c = Vector(skull.c); Y = X.copy(); n = 0
@@ -101,7 +108,7 @@ def main():
         b = 'left' if sd == 'L' else 'right'; o = F.ob['body']; Q = K.xyz(o); w = A([sum(x for c, x in v if c in (b + 'Foot', b + 'Toes')) for v in C.weights(o)])[:, None]; a = F.bones[b + 'Foot'][0]; C.put(o, Q + ((Q - a) * .55 + a + [0, 0, .004] - Q) * K.smooth(w))
     # the sliders: every part by its own weights, so all of it stays together
     class Src: bones = F.bones
-    B1 = D.reshape(Src, sh); own = D.transforms({b: v for b, v in F.bones.items() if b in B1}, B1, lambda b: D.own_width(b, sh), legs=sh['legs']); lift = max([i.get('lift', 0.) for i in IT.values()], default=0.)
+    B1 = D.reshape(Src, sh); own = D.transforms({b: v for b, v in F.bones.items() if b in B1}, B1, lambda b: D.own_width(b, sh), legs=sh['legs']); lift = max(0., -min([float(K.xyz(o)[:, 2].min()) for i in of('shoes', 'socks') for o in i['ob'].values()], default=0.)); lift = lift if lift > .0015 else 0.      # she stands on the lowest thing she wears
     fold = lambda W: [[(b if b in own else ('left' if b.startswith('left') else 'right') + 'Hand' if any(x in b for x in D.FING) else 'head' if b == 'hair' else b, x) for b, x in w] for w in W]; plain = sh == dict(D.SLIDERS)
     def shape(o, slot):
         W = fold(C.weights(o)); low = B1['head'][0][2]
@@ -119,11 +126,12 @@ def main():
     if L.get('skin') and face: reskin([o for n, o in face['ob'].items() if o.get('mat') == 'face'], main_colour([face['ob'][f['part']]]), skin)
     for i in of('ears'):
         if i['name'].startswith('human'): reskin(list(i['ob'].values()), main_colour(list(i['ob'].values())), skin)
-    tint = L.get('tint', {})
+    tint = L.get('tint', {}); ref_hair = main_colour(hair_) if hair_ else None
     for it, i in IT.items():
+        t = tint.get(it) or tint.get(i['slot']) or (tint.get('hair') if i['slot'] == 'hair_top' else None); g = [o for n, o in i['ob'].items() if n not in tint]
+        if t and g: dye(g, t, ref_hair if i['slot'] in ('hair', 'hair_top') and hair_ else main_colour(g))
         for n, o in i['ob'].items():
-            t = tint.get(n) or tint.get(it) or tint.get(i['slot'])
-            if t: D.tint(o, t)
+            if n in tint: m = o.data.materials[0].copy(); o.data.materials[0] = m; dye([o], tint[n], main_colour([o]))
     s = main_colour(hair_) if hair_ else skin; im = picture(scalp).image; im.pixels.foreach_set(np.tile([*s, 1.], (64, 1)).astype(np.float32).ravel()); im.pack()
     # as build.py leaves a model
     info = dict(parts={}, joints={}, texels=F.info.get('texels', {}), tris=0, look=L, soft={}, hands={}, held={}, expr=face.get('expr') if face else None); used = {}; col = bpy.context.scene.collection
