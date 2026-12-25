@@ -286,10 +286,10 @@ def _k():
 def _trunk_mesh():
     """Her trunk and thighs as dressed, at rest: points, the bones that carry them, faces. Read off the skin's weights: the hulls of clip.py leave out a one-piece dress, whose sleeves make all of it a sleeve."""
     if 'trunk' not in BODY:
-        C = _k(); inf = {k: d['parent'] for k, d in (C.RIGI.get('soft') or {}).items()}; bones = ['hips', 'spine', 'chest', 'upperChest', 'leftUpperLeg', 'rightUpperLeg']; X, Wt, F = [], [], []
+        C = _k(); inf = {k: d['parent'] for k, d in (C.RIGI.get('soft') or {}).items()}; bones = ['hips', 'spine', 'chest', 'upperChest', 'leftUpperLeg', 'rightUpperLeg']; X, Wt, F, G = [], [], [], []; wide = C.RIGI.get('wide') or ()
         def bone(b): b = C.soft.carrier(b, inf); return bones.index('hips' if b.startswith('skirt') else b) if b.startswith('skirt') or b in bones else -1
         for o in C.bpy.data.objects:
-            if o.type != 'MESH' or o.get('face_mode') == 'swap' or C.RIGI['classes'].get(o.name) in ('hair', 'head', 'shoe', 'held') or not (min(b[0] for b in o.bound_box) < -.02 and max(b[0] for b in o.bound_box) > .02): continue
+            if o.type != 'MESH' or o.get('face_mode') == 'swap' or C.RIGI['classes'].get(o.name) in ('hair', 'head', 'shoe', 'held') or not (min(b[0] for b in o.bound_box) < -.02 and max(b[0] for b in o.bound_box) > .02) and o.name not in wide: continue
             of = {g.index: bone(g.name) for g in o.vertex_groups}; own = {}
             for v in o.data.vertices:
                 w = [0.] * 6; q = 0.
@@ -297,8 +297,8 @@ def _trunk_mesh():
                     if of.get(g.group, -1) >= 0: w[of[g.group]] += g.weight
                     else: q += g.weight
                 if sum(w) > max(q, 1e-6): own[v.index] = len(X); X.append(tuple(v.co)); Wt.append([x / sum(w) for x in w])
-            F += [tuple(own[i] for i in q.vertices) for q in o.data.polygons if all(i in own for i in q.vertices)]
-        BODY['trunk'] = dict(X=np.array(X), W=np.array(Wt), F=F, bones=bones)
+            (G if o.name in wide else F).extend(tuple(own[i] for i in q.vertices) for q in o.data.polygons if all(i in own for i in q.vertices))
+        BODY['trunk'] = dict(X=np.array(X), W=np.array(Wt), F=F, G=G, bones=bones)      # G: a big bow on her back: no place for a hand, and an elbow goes round it
     return BODY['trunk']
 
 def _kept(fn):
@@ -326,7 +326,7 @@ class _Her:
         from mathutils.bvhtree import BVHTree
         T = _trunk_mesh(); X = np.zeros_like(T['X'])
         for i, b in enumerate(T['bones']): M = np.array(C.P[b].matrix @ C.B[b].matrix_local.inverted()); X += T['W'][:, i:i + 1] * (T['X'] @ M[:3, :3].T + M[:3, 3])
-        h.T = BVHTree.FromPolygons(X.tolist(), T['F']); h.J = [C.wpos(b) for b in ('hips', 'spine', 'chest', 'upperChest', 'neck')]; h.see(ref)
+        h.T = BVHTree.FromPolygons(X.tolist(), T['F']); h.K = BVHTree.FromPolygons(X.tolist(), T['F'] + T['G']) if T['G'] else h.T; h.J = [C.wpos(b) for b in ('hips', 'spine', 'chest', 'upperChest', 'neck')]; h.see(ref)
     def see(h, ref):
         h.ref = ref; C = h.C; h.Q = C.delta(ref); h.O = C.wpos(ref); return h
     def v(h, d): return h.Q @ h.C.Vector((h.g * d[0], d[1], d[2]))              # a direction of hers in the world
@@ -337,7 +337,7 @@ class _Her:
     def spine(h, z): return h.mid(h.J[0].z + z)                                 # the middle of her trunk, z above her hips
     def deep(h, p):
         """How far a place is inside her clothes, toward the middle of her trunk (below 0: outside)."""
-        o = h.mid(p.z); u = p - o; u.z = 0; r = u.length; u = u / max(r, 1e-6); q = h.T.ray_cast(o + u * .5, -u, .5); return -1. if q[0] is None else .5 - q[3] - r
+        o = h.mid(p.z); u = p - o; u.z = 0; r = u.length; u = u / max(r, 1e-6); q = h.K.ray_cast(o + u * .5, -u, .5); return -1. if q[0] is None else .5 - q[3] - r
     def reach(h, z, d):
         """How far her clothes reach from the middle of her trunk, z above her hips, in direction d."""
         o, u = h.spine(z), h.v(d); u.z = 0; u.normalize(); q = h.T.ray_cast(o + u * .5, -u, .5); return .03 if q[0] is None else .5 - q[3]

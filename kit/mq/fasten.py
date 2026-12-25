@@ -248,9 +248,34 @@ def ends(s, near=.008, fade=.08):
     """Last, when every piece has its weights: a strap that lies on a vest and is sewn to a bag goes with the vest where it lies on it and with the bag at its ends."""
     st = [n for n in s.kind if s.word(n) == 'on' and s.cls[n] == 'cloth']
     for n, k in s.kind.items():
-        if not k.startswith('over:') or np.ptp(s.V(n), 0).max() < .15: continue
+        if not k.startswith('over:') or np.ptp(s.V(n), 0).max() < .15 or round_her(s.V(n), {k: A(v) for k, v in s.J.items()}): continue
         X = s.V(n); at = [(m, d) for m in st if (d := s.sorted.tree(m).query(X)[0]).min() < near and k[5:] != m and s.end_of(m) != s.end_of(n) and np.ptp(s.V(m), 0).max() > .06]
         for m, d in at:
             f = ease(1.15 - sort.KD(X[d < near]).query(X)[0] / fade)[:, None]; nm, Wm = s.weights[m]; names, W = s.weights[n]; names = list(names); new = [b for b in nm if b not in names]; W = np.hstack([W / (W.sum(1, keepdims=True) + 1e-12), np.zeros((len(W), len(new)))]) * (1 - f); names += new; w = Wm.mean(0); w = w / w.sum()
             for b, x in zip(nm, w): W[:, names.index(b)] += x * f[:, 0]
             s.weights[n] = (names, W); print(f'NOTE {n} hangs on {m}')
+
+def tucked(s, deep=.005, edge=.02):
+    """The rig's own copy: the top of a skirt or trousers under a blouse that hangs over it steps in a little where nobody sees it. A blouse has folds and few points; bent at the hip, the waistband stood out through one of them as a dark slit."""
+    from mathutils.bvhtree import BVHTree
+    from mathutils import Vector
+    tops = [n for n, k in s.kind.items() if k == 'cloth' and s.on_trunk(s.V(n))]; low = {n for n, k in s.kind.items() if k in ('tight', 'suit') and not s.sheets.get(n) and s.V(n)[:, 0].min() * s.V(n)[:, 0].max() < 0 and s.V(n)[:, 2].min() < s.J['hip.L'].z}
+    if not tops or not low: return
+    T = [BVHTree.FromPolygons([tuple(v) for v in s.V(n)], [tuple(p.vertices) for p in s.ob[n].data.polygons]) for n in tops]
+    for n in [n for n in s.kind if n in low or s.kind[n].startswith('over:') and s.end_of(n) in low]:
+        X = s.V(n); me = s.ob[n].data; z = X[:, 2]; c = np.zeros((len(X), 3)); c[:, 0] = X[:, 0] * .25; c[:, 1] = s.bones['hips'][0].y; c[:, 2] = z; o = X - c; o /= np.linalg.norm(o, axis=1)[:, None] + 1e-9
+        hid = A([any(t.ray_cast(Vector(x), Vector(u), .04)[0] is not None for t in T) for x, u in zip(X, o)])
+        if hid.sum() < 8: continue
+        d = sort.KD(X[~hid]).query(X)[0] if (~hid).any() else np.full(len(X), 1.); f = ease(d / edge) * hid
+        for v, y in zip(me.vertices, X - o * (deep * f)[:, None]): v.co = y
+        me.update()
+
+def wide(s):
+    """The parts of a solid thing on her trunk that reaches to both sides of her (a big bow behind): an arm goes round it. By itself each half of it was a ribbon at her side, and a forearm went through it."""
+    out = []; left = [n for n in s.kind if s.word(n) == 'on' and s.cls[n] == 'cloth']
+    while left:
+        g = [left.pop(0)]
+        for a in g: more = [b for b in left if s.kind[b] == s.kind[a] and s.sorted.tree(a).query(s.sorted.D[b])[0].min() < .006]; g += more; left = [b for b in left if b not in more]
+        X = np.vstack([s.V(n) for n in g])
+        if X[:, 0].min() < -.06 and X[:, 0].max() > .06 and s.J['hip.L'].z < X[:, 2].mean() < s.J['shoulder.L'].z: out += g
+    return out
