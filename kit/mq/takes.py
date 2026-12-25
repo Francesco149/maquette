@@ -2,12 +2,12 @@
   1. body, hands, face, hair, skirt (clip.py), and what is wrong with the motion by itself (anim_check.py --draft). --draft ends here, and so does a clip whose motion has a fault: no fall of cloth mends an arm
      that jumps, and the cloth is most of the time. --anyway goes on.
   2. the wide sleeves, side by side (fall.py), and what is wrong with each (anim_check.py --only).
-  3. cloth is chance: a sleeve with a fault is taken again, that sleeve alone, as many takes at once as MQ_JOBS says and at most five; the first without a fault or else the best is kept, and then all checks look at all of it, once. What jerks where its arm jerks is the arm's
+  3. cloth is chance: a sleeve with a fault is taken again, that sleeve alone, as many takes at once as MQ_JOBS says and at most five (MQ_TAKES); the first without a fault or else the best is kept, and then all checks look at all of it, once. What jerks where its arm jerks is the arm's
      fault and costs no take.
 What was laid stays as long as the source is the same (CLIP.takes.json, CLIP.takes/): a full bake after a draft begins with the cloth, one after --fast only draws, one after ./mq.sh vary --take finds what the candidate was."""
 import glob, hashlib, json, os, re, shutil, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
-TAKES = 5; WS = os.getcwd(); JOBS = max(1, int(os.environ.get('MQ_HERE') or os.environ.get('MQ_JOBS') or 3)); BB = os.environ.get('MQ_BB', 'blender')
+TAKES = int(os.environ.get('MQ_TAKES') or 5); WS = os.getcwd(); JOBS = max(1, int(os.environ.get('MQ_HERE') or os.environ.get('MQ_JOBS') or 3)); BB = os.environ.get('MQ_BB', 'blender')
 def stamp(p): s = os.stat(p); return f'{os.path.basename(p)} {s.st_size} {int(s.st_mtime)}'
 def key(ws, clip, lend=''):
     """All a baked clip follows from: every clip's source (they share their names), the rig, the films and motions, the kit; and whose hair and skirt it borrows."""
