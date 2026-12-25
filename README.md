@@ -50,6 +50,10 @@ git clone https://github.com/Francesco149/maquette && cd maquette
 Have an animation library you may use? Bring it: `./maquette motion clip.fbx` adds a clip to the kit's own: 38 by [Quaternius](https://quaternius.com) and 28 gestures of ours, all CC0. How an agent learns what an action looks like, what is weak, and where
 [suggestions are welcome](https://github.com/Francesco149/maquette/issues): [docs/animation.md](docs/animation.md).
 
+## More characters from one
+
+A finished character can be taken apart into items that fit others of her kind; a new character is then a small text file and 15 seconds, with a figure, face and colours of her own. New, and used by us only so far: [docs/parts.md](docs/parts.md).
+
 ## How it works, in short
 
 The drawing and the 3D scene share one coordinate frame, so the agent reads positions off the drawing instead of guessing them. It writes one source file; a kit turns shapes into clean edge flow; checks say what is wrong and at which

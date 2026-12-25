@@ -1,5 +1,5 @@
 """A look put together from items (cut.py) on a frame: no modelling, no fitting by hand.
-  blender -b --disable-autoexec -P mq/wear.py -- WORKSPACE LIB      (./mq.sh wear)      reads WORKSPACE/look.json, writes out/model.blend, build.json, model.glb; then ./mq.sh rig and the clips as for any character
+  blender -b --disable-autoexec -P mq/wear.py -- WORKSPACE LIB      reads WORKSPACE/look.json, writes out/model.blend, build.json, model.glb; then ./mq.sh rig and the clips as for any character
 
 look.json: {"frame": "chibi", "wear": ["face/kaede", "ears/human", "hair/calico_bob", "top/kosode", "bottom/hakama", "waist/obi_bow", "shoes/zori"],
             "shape": {"legs": 1.1, "bust": 0.5}, "tint": {"hair": "#c86a7a", "bottom/hakama": "#7a2f4d"}, "skin": "#f3c9a8", "without": ["bow_*"],
