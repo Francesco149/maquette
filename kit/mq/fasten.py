@@ -44,7 +44,7 @@ def hold(G, X0, X, F, skin0, skin, straps=(), gap=.001, most=.012):
         go = (Y - Y0)[0]; k = 0
         for i in g: X[i] = Y[k:k + len(X[i])]; k += len(X[i])
         for i, d in near.items():
-            if d.min() < .008: c = X0[i][d < .008]; f = ease(1 - sort.KD(c).query(X0[i])[0] / .07)[:, None]; X[i] = X[i] + (R(X0[i]) + go - X[i]) * f
+            if d.min() < .008: c = X0[i][d < .008]; f = ease(1 - sort.KD(c).query(X0[i])[0] / .07)[:, None]; X[i] = X[i] + (R(X0[i]) + go - X[i]) * f; X[i], _ = K.clear(X[i], [K.tree(X[j], F[j]) for j in g if np.ptp(X[j], 0).max() > .05], .0025, reach=.03, wide=.012, only=(d > .012).astype(float))      # and it does not run through the rest of it
     return X, bent
 
 def lie(X0, X, F, on, most=.034):
@@ -84,7 +84,8 @@ def tie(X, main, P, Q, F_all, own, n=18, wide=.0042):
     U = [o * math.cos(a) + s * math.sin(a) for a in np.arange(n) * 2 * math.pi / n]; R = A([[np.nan if (h := r_(m + d * w, u)) is None else h for u in U] for w in (-wide, 0, wide)]); R = np.where(np.isnan(R), np.nanmedian(R), R); r = np.minimum(R.max(0), 1.35 * np.median(R)); r = np.maximum(r, (np.roll(r, 1) + np.roll(r, -1)) / 2)
     ring = lambda w, h: A([m + d * w + u * (q + h) for u, q in zip(U, r)]); V = np.vstack([ring(-wide, .0002), ring(-wide * .75, .0020), ring(wide * .75, .0020), ring(wide, .0002)]); F = [[i * n + j, i * n + (j + 1) % n, (i + 1) * n + (j + 1) % n, (i + 1) * n + j] for i in range(3) for j in range(n)]
     q = V[F[n]]; F = F if np.cross(q[1] - q[0], q[2] - q[0]) @ o > 0 else [f[::-1] for f in F]
-    down = A([0, 0, -1.]); down -= o * (down @ o); down /= np.linalg.norm(down); a = math.atan2(np.cross(down, d) @ o, down @ d); C, S = math.cos(a), math.sin(a); W = A([[0, -o[2], o[1]], [o[2], 0, -o[0]], [-o[1], o[0], 0]]); R_ = np.eye(3) + S * W + (1 - C) * W @ W
+    al = np.vstack(list(X.values())); f_ = np.linalg.eigh(np.cov((al - al.mean(0)).T))[1][:, 0]; f_ = f_ * (1 if f_ @ o > 0 else -1); R0 = turned(f_, o) if f_ @ o > .2 else np.eye(3)      # flat on the limb: it was flat on a wide sleeve, which looks another way
+    down = R0 @ A([0, 0, -1.]); down -= o * (down @ o); down /= np.linalg.norm(down); a = math.atan2(np.cross(down, d) @ o, down @ d); C, S = math.cos(a), math.sin(a); W = A([[0, -o[2], o[1]], [o[2], 0, -o[0]], [-o[1], o[0], 0]]); R_ = (np.eye(3) + S * W + (1 - C) * W @ W) @ R0
     Y = {n_: (x - c) @ R_.T + m for n_, x in X.items()}; low = np.percentile((Y[k] - m) @ o, 5); Y = {n_: y + o * (r[0] + .0016 - low) for n_, y in Y.items()}
     for n_, y in Y.items():                                                 # its ends lie on the limb, they do not go into it
         _, N, e = K.closest(T, y, .03); y += o * np.clip(np.nan_to_num(.0015 - e, nan=0.), 0, .02).max()
@@ -262,7 +263,7 @@ def tucked(s, deep=.005, edge=.02):
     tops = [n for n, k in s.kind.items() if k == 'cloth' and s.on_trunk(s.V(n))]; low = {n for n, k in s.kind.items() if k in ('tight', 'suit') and not s.sheets.get(n) and s.V(n)[:, 0].min() * s.V(n)[:, 0].max() < 0 and s.V(n)[:, 2].min() < s.J['hip.L'].z}
     if not tops or not low: return
     T = [BVHTree.FromPolygons([tuple(v) for v in s.V(n)], [tuple(p.vertices) for p in s.ob[n].data.polygons]) for n in tops]
-    for n in [n for n in s.kind if n in low or s.kind[n].startswith('over:') and s.end_of(n) in low]:
+    for n in low:
         X = s.V(n); me = s.ob[n].data; z = X[:, 2]; c = np.zeros((len(X), 3)); c[:, 0] = X[:, 0] * .25; c[:, 1] = s.bones['hips'][0].y; c[:, 2] = z; o = X - c; o /= np.linalg.norm(o, axis=1)[:, None] + 1e-9
         hid = A([any(t.ray_cast(Vector(x), Vector(u), .04)[0] is not None for t in T) for x, u in zip(X, o)])
         if hid.sum() < 8: continue
