@@ -184,7 +184,7 @@ HANG_ = dict(L=(39, 7, 38, 32, -32, 9, -1, 24, 4, 0, 0), R=(40, 3, 40, 28, -34, 
 def rest(s, a):
     """An arm at the fold or close to it, as keyed; beside a skirt too wide to fold hands before, it hangs."""
     if BODY.get('fold', 0) is not None: return a
-    h = HANG_[s]; return (min(h[0], BODY['hang'] + 2.),) + h[1:] if BODY.get('yield') else h      # clothes that give way (yield_.py) let it hang as near as her body does
+    h = HANG_[s]; return (min(h[0], BODY['hang'] + 2.), h[1] - 5, h[2], 20) + h[4:] if BODY.get('yield') else h      # clothes that give way (yield_.py) let it hang as near as her body does
 
 STAND = dict(x=12, hip=(0, 2.6, -2), back=(1.5, -5, 4), look=(1, 5.4, 2))      # nobody stands like a figurine: the weight on one leg, the shoulders the other way, the head a little to the side
 def settle(c, f, look=STAND['look'], happy=.17):
