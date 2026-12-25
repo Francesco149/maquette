@@ -4,6 +4,7 @@
 look.json: {"frame": "chibi", "wear": ["face/kaede", "ears/human", "hair/calico_bob", "top/kosode", "bottom/hakama", "waist/obi_bow", "shoes/zori"],
             "shape": {"legs": 1.1, "bust": 0.5}, "tint": {"hair": "#c86a7a", "bottom/hakama": "#7a2f4d"}, "skin": "#f3c9a8", "without": ["bow_*"],
             "cage": {"hair/calico_bob": {"crown": {"wide": 1.08}, "top": {"up": -10}}}}
+  params: numbers of a part turned for her: {"dress/knit": {"length": 1}}; that version is built from the part's model.py (its param() lines say what there is) and lies in the library as SLOT/NAME@length=1.
   face: her face, a preset or sliders, eye colour and painted marks, visage.py: {"preset": "gentle", "iris": "#5a86d8", "marks": ["freckles"]}. build: her figure, a preset or its controls (height, weight, bust, muscle ...), figure.py: {"preset": "curvy", "height": 1.05}. cage: a piece bent to fit her by a few named handles, cage.py. shape: dress.SLIDERS, 1 as the frame is (bust, belly, seat: 0). tint: a slot, an item or a part. skin: another skin; else the face's own, and the body takes it."""
 import bpy, sys, os, json
 import numpy as np
@@ -68,11 +69,16 @@ def main():
     vis, bad = VS.resolve(L.get('face'))
     if bad: print('WEAR face:', '; '.join(bad)); sys.exit(1)
     sh = {k: x * FG.sliders(bd).get(k, 1.) if D.SLIDERS[k] else x for k, x in sh.items()}; flesh = any(bd[k] for k in ('weight', 'muscle', 'bust', 'bust_up', 'bust_apart', 'seat', 'belly', 'thighs', 'cheeks'))
-    IT = {}; note = []
+    IT = {}; note = []; turned = L.get('params', {}); lost = [k for k in turned if k not in L['wear']]
+    if lost: print(f"WEAR params of {', '.join(lost)}: she does not wear that"); sys.exit(1)
     for it in L['wear']:
-        p = f"{lib}/{L['frame']}/{it}"
-        if not os.path.exists(p + '/item.json'): print(f'WEAR no item {it}'); sys.exit(1)
+        q = turned.get(it) or {}; p = f"{lib}/{L['frame']}/{it}" + ('@' + ','.join(f'{k}={q[k]}' for k in sorted(q)) if q else '')      # a part with its numbers turned lies beside it in the library, under those numbers
+        if q and os.path.exists(b := f"{lib}/{L['frame']}/{it}/item.json"):
+            has = json.load(open(b)).get('params', {}); bad = [f'{k} (it has {", ".join(has) or "none"})' if k not in has else f"{k} goes from {has[k]['lo']} to {has[k]['hi']}" for k in q if k not in has or not has[k]['lo'] <= q[k] <= has[k]['hi']]
+            if bad: print(f"WEAR params of {it}: {'; '.join(bad)}"); sys.exit(1)
+        if not os.path.exists(p + '/item.json'): print(f'WEAR no item {os.path.relpath(p, lib)}'); sys.exit(1)
         i = json.load(open(p + '/item.json')); i['ob'] = {n: o for n, o in C.load(p + '/item.blend').items() if not K.match(n, L.get('without', []))}; IT[it] = i
+        if q and any(k in L.get('tint', {}) for k in (it, i['slot'])): was = C.load(f"{lib}/{L['frame']}/{it}/item.blend"); i['tone'] = tone([o for n, o in was.items() if n not in L['tint']]); [bpy.data.objects.remove(o) for o in was.values()]      # dyed as the part itself would be: a longer skirt is no other colour
     if not any(i['slot'] in ('hat', 'hair_top') for i in IT.values()):      # hair that was made under a hat brings the crown it needs without one
         for i in [i for i in IT.values() if i.get('crown')]:
             p = f"{lib}/{L['frame']}/{i['crown']}"
@@ -234,7 +240,7 @@ def main():
     tint = L.get('tint', {}); ref_hair = tone(hair_) if hair_ else None
     for it, i in IT.items():
         t = tint.get(it) or tint.get(i['slot']) or (tint.get('hair') if i['slot'] == 'hair_top' else None); g = [o for n, o in i['ob'].items() if n not in tint]
-        if t and g: dye(g, t, ref_hair if i['slot'] in ('hair', 'hair_top') and hair_ else tone(g))
+        if t and g: dye(g, t, ref_hair if i['slot'] in ('hair', 'hair_top') and hair_ else i.get('tone') or tone(g))
         for n, o in i['ob'].items():
             if n in tint: m = o.data.materials[0].copy(); o.data.materials[0] = m; dye([o], tint[n], tone([o]))
     s = main_colour(hair_) if hair_ else skin; im = picture(scalp).image; im.pixels.foreach_set(np.tile([*s, 1.], (64, 1)).astype(np.float32).ravel()); im.pack()

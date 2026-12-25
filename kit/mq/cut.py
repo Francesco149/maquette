@@ -169,7 +169,8 @@ def take(ws, kind, it, lib):
         V, Q, k = [], [], 0
         for o in ob.values(): y = K.xyz(o); V.append(y); Q += [[i + k for i in p.vertices] for p in o.data.polygons]; k += len(y)
         c = {}; [c.setdefault(n, []).append(i) for (n, i), x in zip(F.skin.own, covers(F.skin, np.vstack(V), Q)) if x]; out['covers'] = c
-    from mq.rig import Rig; from types import SimpleNamespace as NS; said = Rig.model_conf(NS(ws=ws)).get('classes', {}); out['kinds'] = {n: w for n, w in said.items() if n in ob}      # RIG = dict(classes={...}) in its model.py: what a piece is to the rig, where the rig would take it for something else
+    from mq.rig import Rig; from types import SimpleNamespace as NS; conf = Rig.model_conf(NS(ws=ws)); out['kinds'] = {n: w for n, w in conf.get('classes', {}).items() if n in ob}      # RIG = dict(classes={...}, open=True) in its model.py: what a piece is to the rig, where the rig would take it for something else; a shoe her toes are seen in
+    if slot == 'shoes': out['open'] = bool(conf.get('open'))
     crop(list(ob.values())); keep(list(ob.values()), f'{lib}/{kind}/{it}', out); print(f"ITEM {it}: {len(ob)} parts, {info['tris']} triangles; parameters: {', '.join(out['params']) or 'none'}")
 
 if __name__ == '__main__':
