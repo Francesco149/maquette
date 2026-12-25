@@ -1,5 +1,7 @@
 """What hanging hair lies on (clip.py Springs, anim_check.py, rig_check.py): her trunk as one sees it, skin and clothes (not her face: a lock beside the jaw is flung out as she nods, squeezed between it and her neck), posed vertex by vertex with its swinging bust, and for each lock where on it the maker laid it.
 A lock hangs from her head but lies on her chest: carried by the head alone it goes stiffly along as the head turns or the chest sinks, and stands in the air in front of her; from the front nobody sees it.
+How hair goes in a clip: Springs lets it swing as if nothing were in its way, which is always smooth; Settle then lays it on her and round her arms, over all frames at once. Done frame by frame a touch was found in one frame and lost in the next, and a lock jumped by up to 60 thousandths for a
+place 25 deep in her that had been "outside" a frame before: all hair that shook, shook there.
 """
 import math
 import numpy as np
@@ -7,8 +9,11 @@ from mathutils import Vector, Quaternion
 from mathutils.bvhtree import BVHTree
 
 LIMBS = ('UpperArm', 'LowerArm', 'Hand', 'Thumb', 'Index', 'Middle', 'Ring', 'Little', 'LowerLeg', 'Foot', 'Toes', 'Elbow')
-CLEAR = .002; NEAR, FAR = .010, .025; MOST = .004      # how far a lock keeps off her; a lock this near lies on her, one this far hangs beside her; the most she moves it out in a third of a frame (it is lifted, it does not snap)
+CLEAR = .002; NEAR, FAR = .010, .025      # how far a lock keeps off her; a lock this near lies on her, one this far hangs beside her
 ramp = lambda x: (lambda u: u * u * (3 - 2 * u))(max(0., min(1., x)))
+dot = lambda a, b: np.einsum('...i,...i->...', a, b)
+ss = lambda x: (lambda u: u * u * (3 - 2 * u))(np.clip(x, 0, 1))
+nrm = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
 near = lambda gap: 1 - ramp((gap - NEAR) / (FAR - NEAR))
 
 def outer(V, F):
@@ -20,6 +25,28 @@ def outer(V, F):
         n.normalize(); a, na, _, _ = T.ray_cast(c + n * 2e-4, n, .03); b, nb, _, _ = T.ray_cast(c - n * 2e-4, -n, .012)
         if a is None or na.dot(n) < 0 and not (b is not None and nb.dot(n) < 0): out.append(f)
     return out
+
+class Skin:
+    """How far points are off a surface (negative: in it) and which way is out, without a jump from one place to the next: every face near says how far, the nearer the louder. The nearest face alone changes its mind: between two breasts, under an arm, past the rim of a collar its answer leaps from off her to deep in her."""
+    SOFT, WIDE, REACH = .006, 2.4, .11                                   # faces this near to each other speak alike; so many times as far as the nearest is still heard; no further than this
+    def __init__(s, V, F): s.t = np.array([(f[0], f[i], f[i + 1]) for f in F for i in range(1, len(f) - 1)]); s.pose(V)
+    def at(s, V): q = Skin.__new__(Skin); q.t = s.t; q.pose(V); return q
+    def pose(s, V): T = V[s.t].astype(np.float32); s.a = T[:, 0]; s.ab = T[:, 1] - T[:, 0]; s.ac = T[:, 2] - T[:, 0]; s.nn = np.cross(s.ab, s.ac); l = np.linalg.norm(s.nn, axis=1); s.area = l / 2; s.n = s.nn / np.maximum(l, 1e-12)[:, None]; s.c = T.mean(1); s.r = np.linalg.norm(T - s.c[:, None], axis=2).max(1)
+    def heard(s, P, more=0.):
+        """The faces that have a say about these points, or about them when they have moved by `more`."""
+        m = P.mean(0); Q, C = P - m, s.c - m; e = np.sqrt(np.maximum(dot(Q, Q)[:, None] - 2 * Q @ C.T + dot(C, C), 0)); return np.flatnonzero(((e - s.r - more < np.minimum(s.WIDE * (e.min(1) + more + s.SOFT), s.REACH)[:, None]).any(0)) & (s.area > 1e-10))
+    def off(s, P, k=None):
+        """-> points; points x 3. Far away: 9."""
+        k = s.heard(P) if k is None else k; x = np.full(len(P), 9.); N = np.zeros((len(P), 3))
+        if not len(k): return x, N
+        m = P.mean(0); Q = (P - m).astype(np.float32); a, ab, ac, n = s.a[k] - m.astype(np.float32), s.ab[k], s.ac[k], s.n[k]; to = lambda e: Q @ e.T - dot(a, e); h, u, v = to(n), to(ab), to(ac); uu, uv, vv = dot(ab, ab), dot(ab, ac), dot(ac, ac); q = uu * vv - uv * uv + 1e-15; b, c = (vv * u - uv * v) / q, (uu * v - uv * u) / q
+        pa = np.maximum(dot(Q, Q)[:, None] - 2 * Q @ a.T + dot(a, a), 0); edge = lambda l2, on, e2: (lambda t: l2 - 2 * t * on + t * t * e2)(np.clip(on / np.maximum(e2, 1e-18), 0, 1)); d2 = np.minimum(np.minimum(edge(pa, u, uu), edge(pa, v, vv)), edge(pa - 2 * u + uu, v - u - uv + uu, uu + vv - 2 * uv)); d2 = np.where((b >= 0) & (c >= 0) & (b + c <= 1), h * h, np.maximum(d2, 0)); d = np.sqrt(d2); d0 = d.min(1)
+        w = s.area[k] / (d2 + s.SOFT ** 2) ** 2 * ss((s.REACH - d) / .03) * ss((s.WIDE - d / (d0[:, None] + s.SOFT)) / .6); S = w.sum(1); ok = S > 1e-9; S = np.maximum(S, 1e-9); f = (w * h).sum(1) / S; x[ok] = d0[ok]; N[ok] = nrm(w @ n)[ok]; i = np.flatnonzero(ok & (f < 0))
+        if len(i): t = np.where(d0[i] < .001, 1., 0.); j = np.flatnonzero(t < 1); t[j] = ss((s.within(P[i[j]]) - .45) / .1); x[i] = f[i] * t + d0[i] * (1 - t)
+        return x, N
+    def within(s, P):
+        """How far her surface closes round a point: 1 in her, 0 off her, a half in the hole where an arm was left out (beside her ribs, behind the one plane and the other, one is not in her)."""
+        a = s.a[None] - P[:, None]; b, c = a + s.ab, a + s.ac; la, lb, lc = (np.sqrt(dot(q, q)) for q in (a, b, c)); return np.arctan2(dot(a, s.nn[None]), la * lb * lc + dot(a, b) * lc + dot(b, c) * la + dot(c, a) * lb).sum(1) / (2 * math.pi) if len(P) else np.zeros(0)
 
 class Trunk:
     def __init__(s, arm, info, obs, low=0.):
@@ -35,15 +62,12 @@ class Trunk:
         V = np.vstack(V); F = outer(V, F); use = np.unique([i for f in F for i in f]); new = {int(i): k for k, i in enumerate(use)}; s.F = [tuple(new[i] for i in f) for f in F]; s.V0 = np.c_[V[use], np.ones(len(use))]; s.names = list(ix); s.W = np.zeros((len(use), len(ix)))
         for k, i in enumerate(use):
             for b, w in W[i]: s.W[k, b] += w
-        s.W /= np.maximum(s.W.sum(1, keepdims=True), 1e-9); s.rest = {b: np.array(arm.data.bones[b].matrix_local.inverted()) for b in s.names}; s.T = s.T0 = BVHTree.FromPolygons(s.V0[:, :3].tolist(), s.F)
-    def pose(s):
-        """Her surface as she is posed now."""
-        A = np.array(s.arm.matrix_world); s.M = np.array([A @ np.array(s.arm.pose.bones[b].matrix) @ s.rest[b] for b in s.names]); s.T = BVHTree.FromPolygons(np.einsum('nb,bij,nj->ni', s.W, s.M[:, :3], s.V0).tolist(), s.F)
-    def off(s, p, rest=False):
-        """How far a point is off her (negative: inside) and which way is out; far away: None."""
-        c, n, _, d = (s.T0 if rest else s.T).find_nearest(p, .06)
-        if c is None: return None, None
-        x = (p - c).dot(n); return (x, n) if x < 0 and -x > .5 * d else (d, (p - c) / d if d > 1e-6 else n)      # past the rim of a collar is not inside it
+        s.W /= np.maximum(s.W.sum(1, keepdims=True), 1e-9); s.rest = {b: np.array(arm.data.bones[b].matrix_local.inverted()) for b in s.names}; s.T0 = BVHTree.FromPolygons(s.V0[:, :3].tolist(), s.F); s.S = s.S0 = Skin(s.V0[:, :3], s.F)
+    def pose(s, skin=True):
+        """Her surface as she is posed now; not skin: only where its places have gone."""
+        A = np.array(s.arm.matrix_world); s.M = np.array([A @ np.array(s.arm.pose.bones[b].matrix) @ s.rest[b] for b in s.names])
+        if skin: s.S = s.skin(s.M)
+    def skin(s, M): return s.S0.at(np.einsum('nb,bij,nj->ni', s.W, M[:, :3], s.V0))
     def spot(s, p):
         """The place on her a point lies nearest to: its weights, which way it faces (with what is round it: one small face says little)."""
         c, n, f, _ = s.T0.find_nearest(p); m = sum((q[1] for q in s.T0.find_nearest_range(c, .02) if q[1].dot(n) > 0), Vector()); return s.W[list(s.F[f])].mean(0), m.normalized()
@@ -54,16 +78,21 @@ class Trunk:
         """How far what lay on this place still lies there: all the way on what faces up; on what stands upright as long as she does (as she bows it swings plumb, along her or off her); not at all under her."""
         n, up = s.carry(w, (0, 0, 0), n0)[1], s.carry(w, (0, 0, 0), (0, 0, 1))[1]; return max(ramp((n.z - .1) / .4), ramp((up.z - .8) / .15)) * ramp((n.z - min(-.1, n0.z) + .35) / .35)
 
+def spread(X, m):
+    """m of these points, as far from each other as can be."""
+    c = [int(np.linalg.norm(X - X.mean(0), axis=1).argmax())]; d = np.linalg.norm(X - X[c[0]], axis=1)
+    while len(c) < min(m, len(X)): c.append(int(d.argmax())); d = np.minimum(d, np.linalg.norm(X - X[c[-1]], axis=1))
+    return np.array(c)
+
 class Locks:
-    """Each chain of hanging hair: which of its bones lie on her, and the way they lie. skin: {bone: [(point from the bone's root as modelled, lever)]} (clip.py lock_skin)."""
+    """Each chain of hanging hair: which of its bones lie on her, and the way they lie. skin: {chain: (its points as modelled, how much each hangs on her head and on every bone)} (clip.py lock_skin)."""
     def __init__(s, arm, trunk, chains, skin):
         s.t = trunk; s.at = {}; B = arm.data.bones
         for c, bs in chains.items():
-            J = [B[bs[0]].head_local.copy()] + [B[b].tail_local.copy() for b in bs]; lie = []; pts = {}
-            for b in bs:
-                q = [(x, u, trunk.off(B[b].head_local + x, True)[0]) for x, u in skin.get(b, ())]; low = [g for _, u, g in q if u > .55 and g is not None]
-                lie.append(near(max(0., min(low))) if low else 0.); pts[b] = [(x, u, min(CLEAR, 1. if g is None else g)) for x, u, g in q if g is None or g > -.004]      # what was modelled a little inside may stay so; what is rooted deep in her says nothing
-            s.at[c] = dict(J=J, lie=lie, pts=pts, spot=[trunk.spot(p) for p in J])
+            J = [B[bs[0]].head_local.copy()] + [B[b].tail_local.copy() for b in bs]; lie = []; V, W = skin.get(c, (np.zeros((0, 3)), np.zeros((0, 1 + len(bs)))))
+            for i, b in enumerate(bs):
+                X = V[W.argmax(1) == i + 1] if len(V) else V; u = (X - np.array(J[i])) @ np.array(J[i + 1] - J[i]) / B[b].length ** 2; X = X[u > .55]; g = trunk.S0.off(X[spread(X, 24)])[0] if len(X) else (); lie.append(near(max(0., min(g))) if len(X) else 0.)
+            s.at[c] = dict(J=J, lie=lie, spot=[trunk.spot(p) for p in J], V=V, W=W)
     def path(s, c):
         """The way this lock lies on her now, from its root down and on past its tip, and how much each bone keeps to it."""
         a = s.at[c]; P, hold = [], [1.]
@@ -77,17 +106,63 @@ class Locks:
         near_ = 1 - ramp((d[i] / L - .4) / .5)
         if k is None: return (Vector(path[-1]) - p).normalized(), near_
         u = (L - d[k - 1]) / max(d[k] - d[k - 1], 1e-9) if d[k - 1] < L else 0.; return (Vector(path[k - 1] + (path[k] - path[k - 1]) * u) - p).normalized(), near_
-    def clear(s, b, root, turned, more=0.):
-        """How far the end of a bone must move so that no point of its lock is in her. more: how far something else has just pushed it."""
-        e = Vector()
-        for q, u, keep in s.at[b.rsplit('.', 1)[0]]['pts'][b]:
-            x, n = s.t.off(root + turned @ q + e * u)
-            if x is not None and x < keep: e += n * ((keep - x) / u)
-        return e if e.length < MOST + more else e * ((MOST + more) / e.length)
 
 def yaw(q):
     """Only the turn about the plumb line: what hangs turns with a head, it does not tilt with it."""
     l = math.hypot(q.w, q.z); return Quaternion((q.w / l, 0, 0, q.z / l)) if l > 1e-6 else Quaternion()
+
+def turned(a, b):
+    """The least turns from direction a to each of b."""
+    v = np.cross(a, b); K = np.zeros((len(b), 3, 3)); K[:, 0, 1], K[:, 0, 2], K[:, 1, 0], K[:, 1, 2], K[:, 2, 0], K[:, 2, 1] = -v[:, 2], v[:, 1], v[:, 2], -v[:, 0], -v[:, 1], v[:, 0]; return np.eye(3) + K + K @ K / np.maximum(1 + b @ a, 1e-6)[:, None, None]
+
+class Settle:
+    """The hair of a whole clip laid on her at once. How it swings with nothing in its way is given; what is looked for is the least each bone must be turned aside in every frame so that no lock is in her or in an arm. What a frame needs is spread over the frames beside before it counts: a lock begins to give
+    way a little before it is touched and comes back a little after, and nothing can jump; its own swing stays as quick as it was, for only the push is spread."""
+    SPAN = 2.5; SWEEPS = 18; GAIN = 1.4; LEAK = .94; POINTS = 48; DEEP = -.012; BACK = .9      # frames a push is spread over; how often all is looked at; how much of what is missing is given each time, and kept of what was given (what no turn can mend must not pile up); points a chain; modelled further in than this a point is rooted in her
+    def __init__(s, trunk, Ms, arms, loop, pad, dressed):
+        """Ms: her trunk's bones in every frame (Trunk.M); arms: frames x capsules x 7; dressed: how much thicker a sleeve makes them."""
+        s.n = len(arms); s.arms = np.array(arms, float); s.pad, s.dressed = pad, dressed; s.S0 = trunk.S0 if trunk else None; s.S = [trunk.skin(M) for M in Ms] if trunk else []; r = int(3 * s.SPAN) + 1; g = np.exp(-.5 * (np.arange(-r, r + 1) / s.SPAN) ** 2); i = np.arange(s.n)[:, None] + np.arange(-r, r + 1); i = i % s.n if loop else np.clip(i, 0, s.n - 1); s.even = np.zeros((s.n, s.n))
+        for f in range(s.n): np.add.at(s.even[f], i[f], g / g.sum())
+    def aside(s, p, q, lay):
+        """How far the arms push the end q of a bone from p: halfway along and at its end, backward rather than forward. What lies on her lies under the sleeve: only the arm itself moves it."""
+        out = np.zeros((s.n, 3))
+        for k in range(s.arms.shape[1]):
+            a, b, r = s.arms[:, k, :3], s.arms[:, k, 3:6], s.arms[:, k, 6] + s.dressed * (1 - lay) + s.pad; ab = b - a
+            for t, gain in ((.5, 1.6), (1., 1.)):
+                x = p + (q - p) * t + out * t; w = np.clip(dot(x - a, ab) / np.maximum(dot(ab, ab), 1e-9), 0, 1); d = x - a - w[:, None] * ab; l = np.linalg.norm(d, axis=1); d[:, 1] = np.maximum(d[:, 1] + .3 * r, 0.); out += nrm(d) * (np.maximum(0, r - l) * gain)[:, None]
+        return out
+    @staticmethod
+    def carry(V, W, J, R, H, Y):
+        """The points of a chain's locks (V, W: Locks.at) in every frame. J its joints, R their rest directions, H how her head is turned, Y the joints now."""
+        P = (np.einsum('fij,mj->fmi', H, V - J[0]) + Y[:, :1]) * W[:, :1]
+        for i, r in enumerate(R): P = P + (np.einsum('fij,mj->fmi', turned(r, nrm(Y[:, i + 1] - Y[:, i])), V - J[i]) + Y[:, i:i + 1]) * W[:, i + 1:i + 2]
+        return P
+    def lay(s, at, H, X):
+        """at: Locks.at of a chain; H: frames x 3 x 3; X: frames x joints x 3, as it swings. -> X laid on her"""
+        J = np.array(at['J']); R = nrm(np.diff(J, axis=0)); L = np.linalg.norm(np.diff(X[0], axis=0), axis=1); k, n = len(R), s.n; V, W, hold = at['V'], at['W'], np.array(at['lie']) * s.BACK; D = nrm(np.diff(X, axis=1)); U = np.zeros((n, k, 3)); Y = X.copy(); d = np.empty_like(D)
+        if s.S and len(V): g0 = s.S0.off(V)[0]; i = np.flatnonzero((g0 > s.DEEP) & (g0 < .09) & (W[:, 0] < .97)); i = i[spread(V[i], s.POINTS)] if len(i) else i; V, W, keep = V[i], W[i], np.minimum(CLEAR, g0[i])      # what was modelled a little inside may stay so
+        else: V = V[:0]
+        lever = np.zeros((len(V), k)); heard = [None] * n; look = np.ones(n, bool)      # how far each point goes along with the end of each bone: all the way out on that bone, and less with every bone after it, which strives back to where it lay
+        for i in range(k):
+            a = 0.
+            for j in range(i, k): b = 1. if j == i else a * (1 - hold[j]); lever[:, i] += W[:, j + 1] * (a + (b - a) * np.clip((V - J[j]) @ R[j] / L[j], 0, 1.2)); a = b
+        for z in range(s.SWEEPS + 1):
+            v = np.einsum('fg,gkj->fkj', s.even, U); v = v / (1 + np.linalg.norm(v, axis=2, keepdims=True) ** 4) ** .25
+            for i in range(k): d[:, i] = nrm(D[:, i] * (1 - hold[i]) + nrm(X[:, i + 1] - Y[:, i]) * hold[i] + v[:, i]); Y[:, i + 1] = Y[:, i] + d[:, i] * L[i]      # lifted over a shoulder, a lock comes back to where it lies
+            if z == s.SWEEPS: return Y
+            push = np.stack([s.aside(Y[:, i], Y[:, i + 1], at['lie'][i]) for i in range(k)], 1); E = np.zeros((n, k, 3)); P = s.carry(V, W, J, R, H, Y) if len(V) else None; fresh = z in (0, 2, 5, 10, 17); look |= fresh
+            for f in np.flatnonzero(look) if len(V) else ():
+                if fresh: g, N = s.S[f].off(P[f]); i = np.flatnonzero(g < .03); heard[f] = i, s.S[f].heard(P[f, i], .015) if len(i) else i      # between looks at all of it only what is near counts
+                else: i, h = heard[f]; g, N = np.full(len(V), 9.), np.zeros((len(V), 3)); g[i], N[i] = s.S[f].off(P[f, i], h) if len(i) else (9., 0.)
+                look[f] = g.min() < .03; w = ss((.012 + keep - g) / .012)[:, None] * lever
+                for i in np.flatnonzero(np.abs(push[f]).max(1) > 0):       # an arm does not push into her what is near her, nor does it lift over itself what lies on her: that slides aside
+                    m = nrm((N * w[:, i:i + 1]).sum(0)); o = push[f, i] @ m; push[f, i] -= m * o * min(1., 2 * w[:, i].max()) * (1. if o < 0 else at['lie'][i])
+                q = np.flatnonzero(g < keep + .02); G = lever[q][:, :, None] * (N[q][:, None] - (N[q] @ d[f].T)[:, :, None] * d[f]); G2 = (G ** 2).sum((1, 2)); miss = np.minimum(keep[q] - g[q], .02) * ss((np.sqrt(G2) - .25) / .35); G2 = np.maximum(G2, .2)      # only what turns a bone helps: a point at its root, or one that would have to be drawn out along it, asks for nothing
+                for _ in range(4):
+                    for m in range(len(q)):
+                        r = miss[m] - (G[m] * E[f]).sum()
+                        if r > 0: E[f] += G[m] * (r / G2[m])
+            U = U * s.LEAK + s.GAIN * (E + push) / L[:, None]
 
 class Watch:
     """Does a lock lie where it was laid? Each lock in bands from its root down, against her surface. obs: the parts that hang (class hair)."""
@@ -99,7 +174,7 @@ class Watch:
             for a, b in zip(cut, cut[1:]):
                 i = np.flatnonzero((z <= a + 1e-6) & (z >= b - 1e-6))
                 if not len(i): continue
-                g = [x for x in (trunk.off(Vector(X[j]), True)[0] for j in i) if x is not None]; w, n = trunk.spot(Vector(X[i].mean(0))); B.append(dict(i=i, c=X[i].mean(0), gap=min(g) if g else 1., w=w, n=n))
+                g = trunk.S0.off(X[i])[0].min(); w, n = trunk.spot(Vector(X[i].mean(0))); B.append(dict(i=i, c=X[i].mean(0), gap=min(g, 1.), w=w, n=n))
             if len(B) > 2: s.bands[o.name] = B
     def aslant(s):
         """As modelled: a lock in the air in front of her that does not hang plumb. {part: (how far off her, from z, to z)}"""
@@ -120,7 +195,7 @@ class Watch:
             X = V[p]; up = (0., 0., None); deep = (0., None)
             for b in B:
                 if b['gap'] > .012: continue
-                g = [x for x in (s.t.off(Vector(X[j]))[0] for j in b['i']) if x is not None]; g = min(g) if g else .06; deep = max(deep, (min(0., b['gap']) - g, X[b['i']].mean(0)), key=lambda q: q[0]); g -= max(0., b['gap'])
+                g = min(.06, s.t.S.off(X[b['i']])[0].min()); deep = max(deep, (min(0., b['gap']) - g, X[b['i']].mean(0)), key=lambda q: q[0]); g -= max(0., b['gap'])
                 if s.t.holds(b['w'], b['n']) < .7: continue                # she bows, leans back or lies: it hangs off her
                 if g > up[0]: up = (g, float(b['c'][2]), X[b['i']].mean(0))
             k = len(B) // 2; d0 = B[-1]['c'] - B[k]['c']; d = X[B[-1]['i']].mean(0) - X[B[k]['i']].mean(0); out[p] = (*up, float(d[2] / np.linalg.norm(d)) if d0[2] < -.6 * np.linalg.norm(d0) else -1., *deep)

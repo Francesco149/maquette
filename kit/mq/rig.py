@@ -41,6 +41,7 @@ FING = ['Thumb', 'Index', 'Middle', 'Ring', 'Little']
 SEG = {'Thumb': ['Metacarpal', 'Proximal', 'Distal']}
 for f in FING[1:]: SEG[f] = ['Proximal', 'Intermediate', 'Distal']
 HEADMATS = {'face', 'eye', 'mouth', 'eyecell', 'mouthcell'}
+SIDE, BONE, CHAINS = .05, .085, 10                                       # locks no further from each other than this all the way down hang on one chain; a bone of it is about this long; no more chains than this, else the nearest share one
 
 def side(s): return 'left' if s == '.L' else 'right'
 
@@ -184,22 +185,27 @@ class Rig:
         s.chains[name] = names; return names
 
     def hair_chains(s):
+        """Locks that hang side by side all the way share a chain; what hangs in front of a shoulder and what hangs behind it do not, however near they begin. What is tied into a lock further down (a braid's ribbon and brush) hangs from it, and a cord round several makes one of them.
+        As many bones as a chain is long: where a lock leaves her breast it wants a joint, three spread over all of it cut that corner."""
         parts = [n for n, c in s.kind.items() if c == 'hair']
         if not parts: return
-        nz = s.J['neck'].z; root = nz + s.R['neck'] * 1.5; s.hair = {}
-        groups = {}
-        for n in parts:
-            V = s.V(n); low = V[V[:, 2] < root]; c = (low if len(low) > 3 else V).mean(0); phi = math.degrees(math.atan2(c[0], c[1]))
-            g = 'hair_c' if abs(phi) < 18 else ('hair_b' if abs(phi) < 55 else 'hair_s' if abs(phi) < 120 else 'hair_f') + ('.L' if phi > 0 else '.R')
-            groups.setdefault(g, []).append(n)
-        for g, ns in sorted(groups.items()):
-            P = np.vstack([s.V(n) for n in ns]); P = P[P[:, 2] < root]
-            if len(P) < 4: continue
-            zmin = P[:, 2].min(); lv = np.linspace(root, zmin, 4); pts = []
-            for z in lv:
-                m = np.abs(P[:, 2] - z) < max(.015, (root - zmin) / 8); c = P[m].mean(0) if m.sum() else P.mean(0); pts.append(Vector((c[0], c[1], z)))
-            pts[0] = Vector((pts[0].x * .8, pts[0].y * .8, root)); s.chain(g, pts, 'head')
-            phi = math.atan2(np.mean([p.x for p in pts[1:]]), np.mean([p.y for p in pts[1:]])); s.hair[g] = dict(parts=ns, phi=phi, root=root, zmin=zmin)
+        root = s.J['neck'].z + s.R['neck'] * 1.5; s.hair = {}; V = {n: s.V(n) for n in parts}; low = {n: v[v[:, 2] < root] for n, v in V.items()}; parts = [n for n in parts if len(low[n]) >= 4]
+        if not parts: return
+        def middle(X, z, w): m = np.abs(X[:, 2] - z) < w; return X[m].mean(0) if m.any() else X[np.abs(X[:, 2] - z).argsort()[:4]].mean(0)
+        def apart(a, b):
+            """How far two locks are from each other at most, over the heights both have."""
+            A, B = low[a], low[b]; hi, lo = min(A[:, 2].max(), B[:, 2].max()), max(A[:, 2].min(), B[:, 2].min()); w = .012 if hi - lo > .01 else .015; return max(np.linalg.norm(middle(A, z, w) - middle(B, z, w)) for z in (np.linspace(hi - .005, lo + .005, 5) if hi - lo > .01 else [(hi + lo) / 2]))
+        own = [n for n in parts if V[n][:, 2].max() > root - .04] or parts; D = {(a, b): apart(a, b) for a in own for b in own if a < b}; G = [[n] for n in own]
+        while len(G) > 1:
+            d, i, j = min((max(D[min(a, b), max(a, b)] for a in A for b in C), i, j) for i, A in enumerate(G) for j, C in enumerate(G) if i < j)
+            if d > SIDE and len(G) <= CHAINS: break
+            G[i] += G.pop(j)
+        for n in sorted((n for n in parts if n not in own), key=lambda n: -V[n][:, 2].max()):
+            X = V[n][V[n][:, 2] > V[n][:, 2].max() - .02]; d = [min(np.sort(sort.KD(V[m]).query(X)[0])[:3].mean() for m in g) for g in G]; i = int(np.argmin(d)); tied = [j for j in range(len(G)) if j != i and max(d[i], d[j]) < .006]; G[i] += [n]; [G[i].extend(G[j]) for j in tied]; G = [g for j, g in enumerate(G) if j not in tied]
+        for g in sorted(G):
+            X = np.vstack([low[n] for n in g]); c = X.mean(0); phi = math.degrees(math.atan2(c[0], c[1])); nm = 'hair_c' if abs(phi) < 18 else 'hair_b' if abs(phi) < 55 else 'hair_s' if abs(phi) < 120 else 'hair_f'; sd = '' if nm == 'hair_c' else '.L' if phi > 0 else '.R'
+            nm = next(q for q in (nm + str(i or '') + sd for i in (0, *range(2, 99))) if q not in s.hair); lo = X[:, 2].min(); k = int(np.clip(math.ceil((root - lo) / BONE), 2, 5)); pts = [Vector((*middle(X, z, max(.015, (root - lo) / (2.7 * k)))[:2], z)) for z in np.linspace(root, lo, k + 1)]
+            pts[0] = Vector((pts[0].x * .8, pts[0].y * .8, root)); s.chain(nm, pts, 'head'); s.hair[nm] = dict(parts=g, root=root, zmin=lo)
 
     def arm_axis_dist(s, X, sx):
         sd = side(sx); d = np.full(len(X), 9.)
@@ -511,22 +517,13 @@ class Rig:
 
     def hair_weights(s):
         if not getattr(s, 'hair', None): return
-        gs = list(s.hair); phis = np.array([s.hair[g]['phi'] for g in gs])
-        for n, c in s.cls.items():
+        of = {n: g for g, h in s.hair.items() for n in h['parts']}
+        for n in s.cls:
             if s.kind[n] != 'hair': continue
             X = s.V(n)
-            phi = np.arctan2(X[:, 0], X[:, 1]); da = np.abs((phi[:, None] - phis[None] + math.pi) % (2 * math.pi) - math.pi)
-            A = np.exp(-(da / .35) ** 2); own = [g for g in gs if n in s.hair[g]['parts']][0]; root, zmin = s.hair[own]['root'], s.hair[own]['zmin']      # its own chain's length: measured by the longest lock, a short one hung with its whole tip on a bone that ends halfway up it, and stood out level like a wire
-            A[:] = 0; A[:, gs.index(own)] = 1                                    # a lock follows its own chain only: neighbours swinging apart never tear it
-            hf = np.clip((X[:, 2] - root) / .03 + .5, 0, 1); hf = hf * hf * (3 - 2 * hf)
-            names = ['head']; W = [hf[:, None]]
-            t = np.clip((root - X[:, 2]) / (root - zmin), 0, 1) * 3
-            for gi, g in enumerate(gs):
-                ch = s.chains[g]; Wc = np.zeros((len(X), 3))
-                for k in range(3): Wc[:, k] = np.clip(1 - np.abs(t - (k + .5)), 0, 1)
-                Wc[t < .5, 0] = 1; Wc[t > 2.5, 2] = 1; Wc /= Wc.sum(1, keepdims=True)
-                W.append(Wc * (A[:, gi] * (1 - hf))[:, None]); names += ch
-            s.weights[n] = (names, np.hstack(W))
+            if n not in of: s.weights[n] = (['head'], np.ones((len(X), 1))); continue
+            h = s.hair[of[n]]; ch = s.chains[of[n]]; k = len(ch); hf = np.clip((X[:, 2] - h['root']) / .03 + .5, 0, 1); hf = hf * hf * (3 - 2 * hf); t = np.clip((h['root'] - X[:, 2]) / (h['root'] - h['zmin']), 0, 1) * k      # a lock follows its own chain only: neighbours swinging apart never tear it
+            W = np.stack([np.clip(1 - np.abs(np.clip(t, .5, k - .5) - (i + .5)), 0, 1) for i in range(k)], 1); s.weights[n] = (['head'] + ch, np.c_[hf, W * (1 - hf)[:, None]])
 
     def on_trunk(s, X):
         return X[:, 0].min() < -.02 and X[:, 0].max() > .02 and s.J['hip.L'].z < X[:, 2].max() < s.J['neck.L' if 'neck.L' in s.J else 'neck'].z + .06 and X[:, 2].max() > s.J['shoulder.L'].z - .08

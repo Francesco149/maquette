@@ -569,23 +569,17 @@ def chains():
     return {k: sorted(v) for k, v in out.items()}
 
 def lock_skin():
-    """For each bone of hanging hair sixteen points spread over the locks it carries, from its root as modelled: a lock is wider than its bone, and lies on her with its skin."""
-    P_ = {}
+    """For each chain of hanging hair the points of the locks it carries, and how much each hangs on her head and on every bone: a lock is wider than its bones, and lies on her with its skin."""
+    out = {}
     for o in bpy.data.objects:
         if o.type != 'MESH' or RIGI['classes'].get(o.name) != 'hair': continue
-        gi = {g.index: g.name for g in o.vertex_groups}
-        for v in o.data.vertices:
-            b = gi[max(v.groups, key=lambda x: x.weight).group] if v.groups else ''
-            if b.startswith('hair') and b in B: P_.setdefault(b, []).append(v.co - B[b].head_local)
-    out = {}
-    for b, L in P_.items():
-        X = np.array(L); c = [int(np.linalg.norm(X, axis=1).argmax())]; d = np.linalg.norm(X - X[c[0]], axis=1)
-        while len(c) < min(16, len(X)): c.append(int(d.argmax())); d = np.minimum(d, np.linalg.norm(X - X[c[-1]], axis=1))
-        l = rest_dir(arm, b); n = B[b].length; out[b] = [(L[i], max(.4, min(1., L[i].dot(l) / n))) for i in c]
-    return out
+        gi = {g.index: g.name for g in o.vertex_groups}; c = next((n.rsplit('.', 1)[0] for n in gi.values() if n.startswith('hair') and n in B), None)
+        if c not in CH: continue
+        W = np.array([[sum(g.weight for g in v.groups if gi[g.group] == b) for b in CH[c]] for v in o.data.vertices]); all_ = np.array([max(1e-9, sum(g.weight for g in v.groups)) for v in o.data.vertices]); W /= all_[:, None]; out.setdefault(c, []).append((np.array([v.co for v in o.data.vertices]), np.c_[1 - W.sum(1), W]))
+    return {c: (np.vstack([v for v, _ in L]), np.vstack([w for _, w in L])) for c, L in out.items()}
 
 class Springs:
-    def __init__(s, conf, film=None, frames=75, loop=False, live=None, flesh=None): s.film = film; s.flesh = flesh; s.locks = s.lay(); s.seen = {}; s.n = frames; s.live = live; s.beat = 2 * math.pi / (frames / max(1, round(frames / 75)) if loop else 75.); s.x = {}; s.p = {}; s.low = {}; s.conf = {k: dict(v, **conf.get(k, {})) for k, v in SPR.items()}
+    def __init__(s, conf, film=None, frames=75, loop=False, live=None, flesh=None): s.film = film; s.flesh = flesh; s.locks = s.lay(); s.seen = {}; s.shots = []; s.n = frames; s.loop = loop; s.live = live; s.beat = 2 * math.pi / (frames / max(1, round(frames / 75)) if loop else 75.); s.x = {}; s.p = {}; s.low = {}; s.conf = {k: dict(v, **conf.get(k, {})) for k, v in SPR.items()}
     def lay(s):
         """The hanging hair and what it lies on (lies.py). Not the hulls: the one round her head takes in bun, ribbons and strands, and threw out every lock that begins among them."""
         H = {c: bs for c, bs in CH.items() if kind_of(c) == 'hair'}
@@ -593,16 +587,15 @@ class Springs:
     def sure(s, b):
         if b not in s.seen: s.seen[b] = min(1., 1.5 * float(np.mean([s.film.hangs(b, t)[1] for t in range(0, s.n, 5)])))
         return s.seen[b]
-    def fall(s, c, bs, tg, led):
+    def fall(s, c, bs, tg, led, D):
         """Where a lock of hair would come to rest now: what lies on her along the way it lies, wherever her skin has taken that; what hangs free, as it was drawn, turned with her head but still tilted for the most part (a ponytail has a tie, and tears if it bends right there); what lay on her and does no more, straight down. The film is believed only for what hangs free, and as far as it is sure over the whole clip."""
-        D = delta('head'); Y = lies.yaw(D); path, lie = s.locks.path(c) if s.locks else (None, [0.] * len(bs)); lay = s.locks.at[c]['lie'] if s.locks else lie; out = [tg[0]]; Q = D
+        Y = lies.yaw(D); path, lie = s.locks.path(c) if s.locks else (None, [0.] * len(bs)); lay = s.locks.at[c]['lie'] if s.locks else lie; out = [tg[0]]; Q = D
         for i, b in enumerate(bs):
             L = (tg[i + 1] - tg[i]).length; d0 = rest_dir(arm, b); d = (D @ d0).lerp((Y @ d0).lerp(Vector((0, 0, -1)), lay[i]), lies.ramp((-d0.z - .1) / .4) * (.35 + .65 * lay[i])).normalized()
             if led: d = d.lerp(D @ led[i][0], s.sure(b) * (1 - lay[i])).normalized()
             if lie[i] > 0: a, w = s.locks.along(path, out[-1], L); lie[i] *= w; d = d.lerp(a, lie[i]).normalized()
             e = Q @ d0; a = math.degrees(e.angle(d, 0.)); m = BEND * (1 + lay[i])
             if a > m: d = e.slerp(d, (m + .7 * m * math.tanh((a - m) / (.7 * m))) / a)      # a lock bends at a joint, it does not fold: a head thrown back takes its ponytail along
-            for _ in range(2 if s.locks and lay[i] > 0 else 0): d = (d * L + s.locks.clear(b, out[-1], d0.rotation_difference(d), 1.) * lay[i]).normalized()      # a straight bone cuts through what is round: it is drawn to a place outside her, else the pull inward beats the push outward. (Not a ponytail that brushes a shoulder: that is only pushed, softly)
             out.append(out[-1] + d * L); Q = e.rotation_difference(d) @ Q
         return out, lie
     def trail(s, c, bs, X, Xp, cf, t, g):
@@ -616,19 +609,49 @@ class Springs:
             dd = (nx - X[i]).normalized(); a_ = d.angle(dd, 0.); lim = math.radians(cf['limit']) * (.6 + .4 * u); soft_ = lim * math.tanh(a_ / lim)      # no stop to hit: ever stiffer toward the limit
             if a_ > 1e-4: dd = d.slerp(dd, soft_ / a_)
             X[i + 1] = X[i] + dd * L; Q = (Q @ rest_dir(arm, b)).rotation_difference(dd) @ Q
+    def note(s, t):
+        """What the hair must know of this third of a frame, for `hair`: how her head carries it, her trunk, her arms, the film."""
+        if s.locks: s.locks.t.pose(skin=False)
+        H = {c: bs for c, bs in CH.items() if kind_of(c) == 'hair'}; led = {c: [s.film.hangs(b, t) for b in bs] for c, bs in H.items()} if s.film is not None else {}
+        if H: s.shots.append(dict(t=t, D=delta('head'), hips=np.array(arm.matrix_world @ P['hips'].matrix), M=s.locks.t.M if s.locks else None, arms=[(*wpos(nm + b), *wpos(nm + b, 'tail'), cap_of(nm + b)) for nm, _ in SIDES.values() for b in ('UpperArm', 'LowerArm')], at={c: [wpos(bs[0])] + [wpos(b, 'tail') for b in bs] for c, bs in H.items()}, led={c: v for c, v in led.items() if all(v)}))
+    def swing(s, q, dt):
+        """A third of a frame of the hanging hair with nothing in its way."""
+        cf = s.conf['hair']; g = Vector((0, 0, -9.8)); lim = math.radians(cf['limit'])
+        if s.locks: s.locks.t.M = q['M']
+        for c, tg in q['at'].items():
+            led = q['led'].get(c) or []; tg, lie = s.fall(c, CH[c], tg, led, q['D']); X, Xp = s.x.setdefault(c, [x.copy() for x in tg]), s.p.setdefault(c, [x.copy() for x in tg]); X[0] = tg[0]
+            for i in range(1, len(X)): nx = X[i] + (X[i] - Xp[i]) * (1 - cf['damp']) + g * cf['grav'] * dt * dt; nx = nx.lerp(tg[i], max(LED * led[i - 1][1] * (1 - lie[i - 1]) if led else 0., cf['stiff'] * (1. if i == 1 else .7), .3 * lie[i - 1])); Xp[i] = X[i]; X[i] = nx
+            for i in range(1, len(X)): td, dd = (tg[i] - tg[i - 1]), (X[i] - X[i - 1]).normalized(); L = td.length; td.normalize(); a = td.angle(dd, 0.); X[i] = X[i - 1] + (td.slerp(dd, lim / a).normalized() if a > lim else dd) * L      # inside a cone round where the body carries the bone
+    def hair(s, D, dt):
+        """All else is known: the hair swings through the clip and is laid on her and round her arms (lies.Settle). D: where each bone points, frame by frame. The skirt some of it lies on is where `steady_chains` has put it, not where it was as it swung: there it jumps."""
+        if not s.shots: return
+        n = len(D); sk = [i for i, b in enumerate(s.locks.t.names) if b.startswith(('skirt', 'tail_'))] if s.locks else []
+        if sk:
+            rel = []
+            for f in range(n):
+                for b, (q, l) in REC[f].items(): P[b].rotation_quaternion = q; P[b].location = l; P[b].scale = SIZE[f].get(b, (1., 1., 1.))
+                upd(); s.locks.t.pose(skin=False); rel.append(np.linalg.inv(np.array(arm.matrix_world @ P['hips'].matrix)) @ s.locks.t.M[sk])
+            for q in s.shots: x = q['t'] - 2 / 3; f = math.floor(x); u = x - f; a, b = (rel[i % n if s.loop else min(max(i, 0), n - 1)] for i in (f, f + 1)); q['M'][sk] = q['hips'] @ (a * (1 - u) + b * u)      # (a frame is written down after its last third)
+        F = []
+        for i, q in enumerate(s.shots):
+            s.swing(q, dt)
+            if len(s.shots) - i <= 3 * n and (len(s.shots) - i) % 3 == 1: F.append((q, {c: np.array(s.x[c]) for c in q['at']}))
+        S = lies.Settle(s.locks and s.locks.t, [q['M'] for q, _ in F], [q['arms'] for q, _ in F], s.loop, s.conf['hair']['pad'], DRESSED if 'sleeve' in RIGI['classes'].values() else 0.); H = np.array([q['D'].to_matrix() for q, _ in F])
+        for c in F[0][1]:
+            Y = S.lay(s.locks.at[c], H, np.array([x[c] for _, x in F])) if s.locks else [x[c] for _, x in F]
+            for f, d in enumerate(D): d.update({b: Vector(Y[f][i + 1] - Y[f][i]).normalized() for i, b in enumerate(CH[c])})
     def step(s, dt, t=0.):
         g = Vector((0, 0, -9.8))
         legs = [(wpos(SIDES[sd][0] + b), wpos(SIDES[sd][0] + b, 'tail'), cap_of(SIDES[sd][0] + b)) for sd in SIDES for b in ('UpperLeg', 'LowerLeg')]
-        worn = {n for n, k in RIGI['classes'].items() if k == 'sleeve'}; arms = [(wpos(SIDES[sd][0] + b), wpos(SIDES[sd][0] + b, 'tail'), cap_of(SIDES[sd][0] + b) + (DRESSED if worn else 0.)) for sd in SIDES for b in ('UpperArm', 'LowerArm')]
-        if s.locks: s.locks.t.pose()
+        s.note(t)
         for c, bs in CH.items():
-            k = kind_of(c); cf = s.conf[k]; tg = [wpos(bs[0])] + [wpos(b, 'tail') for b in bs]
+            k = kind_of(c); cf = s.conf[k]
+            if k == 'hair': continue                                      # once all it lies on is known (hair)
+            tg = [wpos(bs[0])] + [wpos(b, 'tail') for b in bs]
             if k == 'skirt':                                              # a skirt too long for a crouch is squashed, as in a drawing: spread outward it stands like a tent
                 low = min(1., max(.6, (tg[0].z - .016) / max(tg[0].z - tg[-1].z, 1e-6))); tg = [tg[0]] + [tg[0] + (q - tg[0]) * low for q in tg[1:]]; s.low[c] = low
             led = [s.film.hangs(b, t) for b in bs] if s.film is not None else []; led = led if led and all(led) else []
-            lie = (); lay = s.locks.at[c]['lie'] if k == 'hair' and s.locks else ()
-            if k == 'hair': tg, lie = s.fall(c, bs, tg, led)
-            elif led:                                                     # the film shows how it hangs and swings: followed, not guessed; what is below still keeps it off her
+            if led:                                                       # the film shows how it hangs and swings: followed, not guessed; what is below still keeps it off her
                 D = delta('hips'); r = [tg[0]]
                 if k == 'skirt':                                          # it may swing in as far as the robe under it lets it, no further
                     o = (tg[0] - wpos('hips')); o.z = 0.; o = (D.inverted() @ o).normalized(); lo_ = (D.inverted() @ (tg[1] - tg[0]).normalized()).dot(o) - .07; e = max(0., lo_ - led[0][0].dot(o)); led = [((d + o * e).normalized(), w_) for d, w_ in led]
@@ -638,7 +661,7 @@ class Springs:
             X, Xp = s.x[c], s.p[c]; X[0] = tg[0]
             if k == 'tail': s.trail(c, bs, X, Xp, cf, t, g * cf['grav'] * dt * dt)
             for i in range(1, len(X)) if k != 'tail' else ():
-                nx = X[i] + (X[i] - Xp[i]) * (1 - cf['damp']) + g * cf['grav'] * dt * dt; nx = nx.lerp(tg[i], max(LED * led[i - 1][1] * (1 - (lie[i - 1] if lie else 0.)) if led else 0., cf['stiff'] * (1. if i == 1 else .7), .3 * lie[i - 1] if lie else 0.)); Xp[i] = X[i]; X[i] = nx
+                nx = X[i] + (X[i] - Xp[i]) * (1 - cf['damp']) + g * cf['grav'] * dt * dt; nx = nx.lerp(tg[i], max(LED * led[i - 1][1] if led else 0., cf['stiff'] * (1. if i == 1 else .7))); Xp[i] = X[i]; X[i] = nx
             for turn in range(2):
                 for i in range(1, len(X)):
                     L = (tg[i] - tg[i - 1]).length; d = X[i] - X[i - 1]
@@ -646,19 +669,9 @@ class Springs:
                         td = (tg[i] - tg[i - 1]).normalized(); dd = d.normalized(); a_ = td.angle(dd, 0.); lim = math.radians(cf['limit'])
                         if a_ > lim: dd = td.slerp(dd, lim / a_)
                         X[i] = X[i - 1] + dd.normalized() * L
-                    pen, out = hull_pen(X[i], ('head',) if k == 'skirt' else None) if k != 'hair' else (-1, None)
+                    pen, out = hull_pen(X[i], ('head',) if k == 'skirt' else None)
                     if k == 'tail': pen -= max(0., hull_pen(tg[i])[0] + cf['pad'])      # rooted in her seat or her hair: only what is further in than where she carries it
                     if out is not None and pen + cf['pad'] > 0: X[i] = X[i] + out * (pen + cf['pad'])
-                    was = X[i].copy()
-                    for a, b, r in (arms if k == 'hair' else []):       # hair gives way to an arm in its sleeve: halfway along each bone and at its end. What lies on her lies under the sleeve: only the arm itself moves it
-                        r -= DRESSED * lay[i - 1] if worn and lay else 0.
-                        for q, gain in (((X[i] + X[i - 1]) / 2, 1.6), (X[i], 1.)):
-                            ab = b - a; tt = max(0, min(1, (q - a).dot(ab) / max(ab.length_squared, 1e-9))); dd = q - a - ab * tt; ln = dd.length
-                            if 1e-7 < ln < r + cf['pad']: dd.y = max(dd.y, 0.); X[i] = X[i] + (dd.normalized() if dd.length > 1e-6 else Vector((0, 1, 0))) * (r + cf['pad'] - ln) * gain      # always backward, never through her
-                    if k == 'hair' and turn and s.locks:                   # and the lock itself, where it lies on her as she is now, a swinging bust included; last: neither arm nor head pushes it into her
-                        more = (X[i] - was).length * lay[i - 1]; was = X[i].copy()
-                        for _ in range(2): X[i] = X[i] + s.locks.clear(bs[i - 1], X[i - 1], rest_dir(arm, bs[i - 1]).rotation_difference((X[i] - X[i - 1]).normalized()), more) * (.2 + .8 * lay[i - 1]); X[i] = X[i - 1] + (X[i] - X[i - 1]).normalized() * L      # what hangs free and only brushes her is eased out: pushed out whole and pulled back in turn it trembles
-                        Xp[i] = Xp[i] + (X[i] - was)                       # laid out of her, not thrown: a push is no speed
                     for a, b, r in (legs if k in ('skirt', 'sleeve') else []):
                         ab = b - a; tt = max(0, min(1, (X[i] - a).dot(ab) / max(ab.length_squared, 1e-9))); cc = a + ab * tt; dd = X[i] - cc
                         if dd.length < r + cf['pad']: X[i] = cc + (dd.normalized() if dd.length > 1e-7 else Vector((0, -1, 0))) * (r + cf['pad'])
@@ -722,14 +735,14 @@ def solve_pass(c, conf):
         if b > (.006 if k[0] == 'hand' else 4.): print(f'NOTE {c.name}: {"a hand" if k[0] == "hand" else "an arm"} ({k[1]}) stays {b * (1000 if k[0] == "hand" else 1):.0f} {"mm" if k[0] == "hand" else "deg"} inside her somewhere: key it further out')
     for sd, x in armfacts.settle(NS, c, rot).items(): CURVE['swing', sd] = x
 
-def steady_chains(c, D, UP):
-    """The skirt's columns and the hanging hair over the whole clip, no frame on its own (steady.ease); back into REC as each bone's own rotation. D: where each bone points (a skirt's as seen from the
+def steady_chains(c, D, UP, kinds):
+    """The skirt's columns and tails over the whole clip, no frame on its own (steady.ease; the hair was laid so: Springs.hair); back into REC as each bone's own rotation. D: where each bone points (a skirt's as seen from the
     hips), UP: how the bone it hangs from is turned."""
     bs = list(D[0]) if D else []; N = max(1, len({b.split('.')[0] for b in bs if b.startswith('skirt')})); E = {}
-    for k in ('skirt', 'hair', 'tail_'):
+    for k in kinds:
         q = [b for b in bs if b.startswith(k)]
         if not q: continue
-        th = [2 * math.pi * int(b[5:].split('.')[0]) / N for b in q] if k == 'skirt' else None; X = steady.ease(np.array([[list(d[b]) for b in q] for d in D]), None if th is None else np.array([(math.sin(t), -math.cos(t), 0) for t in th]), c.loop, dict(skirt=.045, hair=.08).get(k, .11)); E.update({b: X[:, i] for i, b in enumerate(q)})
+        th = [2 * math.pi * int(b[5:].split('.')[0]) / N for b in q] if k == 'skirt' else None; X = steady.ease(np.array([[list(d[b]) for b in q] for d in D]), None if th is None else np.array([(math.sin(t), -math.cos(t), 0) for t in th]), c.loop, dict(skirt=.045).get(k, .11)) if k != 'hair' else np.array([[list(d[b]) for b in q] for d in D]); E.update({b: X[:, i] for i, b in enumerate(q)})
     for f, r in enumerate(REC):
         Q = {b: rest_dir(arm, b).rotation_difference(Vector(e[f])) for b, e in E.items()}
         for b in E: p = P[b].parent.name; rl = B[b].matrix_local.to_3x3().to_quaternion(); r[b] = (rl.inverted() @ (Q[p] if p in Q else UP[f][b]).inverted() @ Q[b] @ rl, r[b][1])
@@ -762,7 +775,7 @@ def bake(c, conf, springs=True, data=None):
             w = (j + 1) / (K + 1); r = REC[len(REC) - K + j]
             for b, (q, l) in r.items():
                 if b.startswith(('hair', 'sleeve', 'skirt', 'tail_')) or b.endswith(soft.SUF): q0 = REC[0][b][0]; r[b] = (q.slerp(q0 if q.dot(q0) >= 0 else -q0, w), l.lerp(REC[0][b][1], w))
-    if not lent: steady_chains(c, HIPS, UPS)
+    if not lent: steady_chains(c, HIPS, UPS, ('skirt', 'tail_')); springs and sp.hair(HIPS, 1 / c.fps / sub); steady_chains(c, HIPS, UPS, ('hair',))
     if os.environ.get('MQ_LEND') and springs and not lent: Lent.keep(os.environ['MQ_LEND'])
     if SLV.on: RUN[name] = dict(Ms=np.array(MS)[:, :, :3], pre=len(MS) - n)      # the sleeves are laid apart from all this, once everything they hang from and rest on is known (fall.py)
     act = bpy.data.actions.new(name); arm.animation_data.action = act
