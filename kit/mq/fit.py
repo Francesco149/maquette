@@ -177,6 +177,50 @@ def clear(V, trees, gap, reach=.05, wide=.018, rounds=4, only=None, stay=None):
         V = V + (M if stay is None else M * (1 - stay)[:, None])
     return V, float(np.linalg.norm(V - V0, axis=1).max(initial=0))
 
+def under(P0, P, n0, n, T0, X, F, wide=.035, back=.02, most=.004, rounds=4):
+    """The other way round: points P of an inner cloth that lay under the outer one (tree T0, then) must lie under it now (its points X, faces F). A belt is a few long flat pieces: its own points may all be clear while the skirt stands through between them. n0, n: straight out from the skin at P0 and P. -> the outer cloth's points."""
+    was = np.zeros(len(P0))
+    for i, p in enumerate(P0):
+        h = T0.ray_cast(Vector(p - n0[i] * back), Vector(n0[i]), 2 * back); was[i] = h[3] - back if h[0] is not None else -1
+    ids = np.where(was > 0)[0]
+    if not len(ids): return X
+    X = X.copy()
+    for _ in range(rounds):
+        T = tree(X, F); need = np.zeros(len(ids))
+        for k, i in enumerate(ids):
+            h = T.ray_cast(Vector(P[i] - n[i] * back), Vector(n[i]), 2 * back)
+            if h[0] is not None: need[k] = min(was[i] * .9, most) - (h[3] - back)
+        q = need > 2e-4
+        if not q.any(): break
+        kd = cKDTree(P[ids[q]]); d, j = kd.query(X, k=min(12, int(q.sum()))); d, j = d.reshape(len(X), -1), j.reshape(len(X), -1); g = need[q][j] * smooth(1.25 * (1 - d / wide)); b = g.argmax(1); r = np.arange(len(X)); X = X + n[ids[q]][j[r, b]] * np.maximum(g[r, b], 0)[:, None]
+    return X
+
+def layers(X0, X, F, order, T0, T1, only=None, hard=()):
+    """Garments of one body carried to another keep their order: what lay over a piece lies over it by as much (up to 4 mm), looked at from both sides; small things (a button, a buckle) go with the cloth they are on.
+    X0, X: the points of each part before and now; F their faces; order: the item's layer, then how far off the skin; T0, T1: her skin before and now; only: how much each point may move; hard: numbers of the parts that are no cloth. -> new points, the furthest move."""
+    X = list(X); d = [np.nan_to_num(closest(T0, x, .05)[2], nan=.05) for x in X0]; big = sorted([i for i, x in enumerate(X0) if len(x) >= 24 and np.ptp(x, 0).max() > .08 and i not in hard], key=lambda i: (order[i], np.median(d[i]))); gone = {}; far = 0.
+    def joined(ids, P): k = np.cumsum([0] + [len(P[i]) for i in ids]); return tree(np.vstack([P[i] for i in ids]), [[a + k[n] for a in q] for n, i in enumerate(ids) for q in F[i]])
+    def out(T, P): C, N, _ = closest(T, P, .2); v = P - C; l = np.linalg.norm(v, axis=1)[:, None]; v = np.where(l > 1e-3, v / np.maximum(l, 1e-9), N); return np.where((v * N).sum(1)[:, None] < 0, -v, v)
+    n0, n1 = [out(T0, x) for x in X0], [out(T1, x) for x in X]
+    for n, i in enumerate(big[1:], 1):
+        d0 = np.nan_to_num(closest(joined(big[:n], X0), X0[i], .02)[2], nan=-1.); over = d0 > .0003; Y = X[i]; w = 0.
+        if over.any(): Y, w = clear(X[i], [joined(big[:n], X)], np.where(over, np.minimum(d0 * .9, .004), -1.), reach=.02, wide=.02, only=None if only is None else only[i])
+        box = lambda x: ((x > X0[i].min(0) - .01) & (x < X0[i].max(0) + .01)).all(1); near = [(j, m) for j in big[:n] if (m := box(X0[j])).any()]
+        if near:
+            Z = under(*(np.vstack([q[j][m] for j, m in near]) for q in (X0, X, n0, n1)), tree(X0[i], F[i]), Y, F[i])
+            if only is not None: Z = Y + (Z - Y) * only[i][:, None]
+            w = max(w, float(np.linalg.norm(Z - Y, axis=1).max())); Y = Z
+        gone[i] = Y - X[i]; X[i] = Y; far = max(far, w)
+    if gone:
+        kd = cKDTree(np.vstack([X0[i] for i in big])); al = np.vstack([gone.get(i, 0 * X0[i]) for i in big])
+        left = [i for i in range(len(X)) if i not in big]; trees = {i: cKDTree(X0[i]) for i in left}
+        while left:                                                       # what touches moves as one: a card, its ring and the board behind it
+            g = [left.pop(0)]
+            for i in g: more = [j for j in left if trees[i].query(X0[j])[0].min() < .006]; g += more; left = [j for j in left if j not in more]
+            m = al[kd.query(np.vstack([X0[i] for i in g]))[1]].mean(0)
+            for i in g: X[i] = X[i] + m
+    return X, far
+
 # ------------------------------------------------------------ the head
 class Skull:
     """The round every hairstyle sits on, worked out from a face's measures: its own front, back, top and bottom, and fuller at the shoulders than an ellipse (p over 2), so that no head goes to a point.

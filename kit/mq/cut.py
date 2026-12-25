@@ -116,6 +116,8 @@ def items(run, cuts, lib, only):
     if CL and not self_:
         X0 = [K.xyz(S.ob[n]) for n in CL]; Y0 = np.vstack([bones[n](x) + bend(n, x) for n, x in zip(CL, X0)]); _, _, d0 = K.closest(sk.tree(), np.vstack(X0), .05); want = np.clip(np.nan_to_num(d0, nan=.004), .002, .014); G = K.girdle(F.skin); hang = np.concatenate([np.full(len(x), n in skirts) for n, x in zip(CL, X0)]); Y1 = Y0; k = 0; most = 0.
         for _ in range(2): Y1, m1 = K.clear(Y1, [F.skin.tree()], want, reach=.045, wide=.016, rounds=5); Y1, m2 = K.clear(Y1, [G], want, reach=.06, wide=.03, rounds=4, only=hang) if hang.any() else (Y1, 0.); most = max(most, m1, m2)
+        order = dict(under=0, socks=1, bottom=2, dress=2, top=3, waist=4, arm=4); lv = [next(cuts.get('LAYER', {}).get(it, order.get(it.split('/')[0], 0)) for it, p in cuts['ITEMS'].items() if K.match(n, p)) for n in CL]; ks = np.cumsum([0] + [len(x) for x in X0]); L0 = [Y1[a:b] for a, b in zip(ks, ks[1:])]
+        L1, far = K.layers(X0, L0, [[tuple(p.vertices) for p in S.ob[n].data.polygons] for n in CL], lv, sk.tree(), F.skin.tree(), None, {i for i, n in enumerate(CL) if any(K.match(n, p) for p in cuts.get('STIFF', []))}); Y1 = np.vstack(L1); most = max(most, far); print(f'LAYERS of {os.path.basename(run)} kept apart by up to {far * 1000:.0f} mm')
         for n, x in zip(CL, X0): off[n] = (Y1 - Y0)[k:k + len(x)] * ([1, 1, 0] if n in skirts else 1); k += len(x)
         print(f'CLOTH {len(CL)} parts together off her skin by up to {most * 1000:.0f} mm')
     layer = dict(under=0, socks=1, bottom=2, dress=2, top=3, shoes=3, waist=4, neck=4, arm=4, hat=5)
