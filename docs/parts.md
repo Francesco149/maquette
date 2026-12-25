@@ -28,6 +28,8 @@ blender -b --disable-autoexec -P mq/cut.py -- items RUN CUTS.py LIB      # her i
 
 The head of `kit/mq/cut.py` has the rest: pieces that must stay stiff, which layer lies on which, a default bend.
 
+A bow, a badge, a bag with its flap and the parcel in it are solid: whatever figure is under them, they keep their shape and go with one place. A part modelled for the kit says so by its words (`on:hips`, `on:PART`, see `kit/RIG.md`): pieces with the same word that touch are one solid thing. A bow cut from a sleeve that is not worn is tied round the bare limb with a band of its own. All of that is `kit/mq/fasten.py`.
+
 ## 2. Write a look
 
 A folder with a `look.json`:
