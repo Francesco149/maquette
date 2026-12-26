@@ -149,6 +149,7 @@ def build_colliders():
         if c in ('sleeve', 'held') or (c == 'hair') or o.name in mantle.parts(info): continue
         bb = [v[0] for v in o.bound_box]
         if c == 'cloth' and not (min(bb) < -.02 and max(bb) > .02) and not (info.get('yield') and yield_.solid(o)): continue   # a ribbon's tail or a flower at the side gives way to an arm
+        hard = c == 'cloth' and bool(info.get('yield')) and not (min(bb) < -.02 and max(bb) > .02)      # what hangs at one side and is no ribbon: solid all through
         gi = {g.index: g.name for g in o.vertex_groups}; own = {}; was = slip.owners(o)      # (cloth round a slipped edge is in an arm's way as if it had not slipped: its bones follow that very arm)
         for v in o.data.vertices:
             if not v.groups: continue
@@ -160,7 +161,7 @@ def build_colliders():
         V = [tuple(v.co) for v in o.data.vertices]
         for p in o.data.polygons:
             for b in {own[i] for i in p.vertices if i in own}:
-                if b in torso or b == 'head': F_.setdefault(b, {}).setdefault('loose' if c in ('cloth', 'band') and b != 'hips' else 'tight', []).append([V[i] for i in p.vertices])
+                if b in torso or b == 'head': F_.setdefault(b, {}).setdefault('loose' if c in ('cloth', 'band') and b != 'hips' and not hard else 'tight', []).append([V[i] for i in p.vertices])
     def cast(polys, Mi, zs, ths):
         """The outermost surface round a bone's axis: rays from outside, one a height and angle."""
         if not polys: return np.full((len(zs), len(ths)), np.nan)
