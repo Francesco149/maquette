@@ -12,7 +12,7 @@ Writes out/anim/CLIP.md (each fault with frames and place; mq.sh joins them into
 The checks:
   seen      the legs a skirt hides at rest (2.5 cm in from its edges), and the tail of a robe tucked into it, must not come into sight: rays from
             them to eight cameras round her in every frame, so a crossing nobody can see is no fault and one seen only from dead ahead is
-  covered   the same judged on the surface (vertices and face points out through the garment over them): says where
+  covered   the same judged on the surface (vertices and face points out through the garment over them): says where; and no leg stands out through a skirt, however far off it the skirt hung (crossed.py)
   sleeve    the arm does not come through its sleeve (a lining faces the arm, so `covered` cannot tell), other than through its open edge; a wide sleeve may slide down a raised arm and bare it
             and no skin (a thumb, a forearm, the other hand) crosses the cloth of a wide sleeve away from its open edge, where one sees it, for more than three frames: that a hand has left by the opening
             and lies on the cloth is right, that its surface goes through the cloth never is. Three frames or less are a note
@@ -23,7 +23,7 @@ The checks:
   hair      a lock that lay on her still does: it does not float in front of her nor stand out level for longer than a swing lasts, nor sink into her (lies.py; from the front nobody sees it)
   hang      a wide sleeve has weight: its lowest corner does not stay above the wrist for more than a third of a second
   arm       no shoulder, forearm or wrist turns past what a joint can (armfacts.py)
-  inside    arm and hand vertices must not go deeper into the torso or head than at rest (the hulls clip.py measures), bare skin or clothes
+  inside    arm and hand vertices must not go deeper into the torso or head than at rest (the hulls clip.py measures), bare skin or clothes; no arm goes through what she wears elsewhere: a bow on her back, a belt, a pouch (crossed.py)
   feet      a planted foot does not slide (> 1.5 mm a frame), sink or float; no foot below the ground
   floor     no cloth goes into the ground (6 mm): a hem in a crouch spreads or bunches
   pops      no bone turns much faster in one frame than its usual pace (20 deg; a leg 26 while its foot is off the ground), no sleeve's corner jerks; a loop's last
@@ -39,7 +39,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from bpy_extras.object_utils import world_to_camera_view
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
-from mq import shots, flicker, prop, fall, soft, armfacts, lies
+from mq import shots, flicker, prop, fall, soft, armfacts, lies, crossed
 import mq.clip as C
 
 A = sys.argv[sys.argv.index('--') + 1:]; WS = os.path.abspath(A[0]); DRAW = [int(x) for x in A[A.index('--draw') + 1].split('/')] if '--draw' in A else None
@@ -649,7 +649,7 @@ def run():
     for n, E in EDGES.items():
         V, _, _ = posed(bpy.data.objects[n]); REST[n] = np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1) if len(E) else np.zeros(0)
     # MQ_LIGHT: a candidate of vary.py differs in an arm: what the robe and the skirt cover is as it was, only sleeves, hands and flicker are looked at
-    REST_ = not (LIGHT or ONLY); cov = coverage() if REST_ else {}; REST_ and hidden_at_rest(); in_sleeve(); hidden_edges(); lining_edges(); base = {} if ONLY else arm_verts(); deep_in(True); pierced(True); report = []; gates = {}; LAST = {}; SL = {n: sh for n, sh in SHEETS.items() if judged(n)}
+    REST_ = not (LIGHT or ONLY); cov = coverage() if REST_ else {}; REST_ and hidden_at_rest(); in_sleeve(); hidden_edges(); lining_edges(); base = {} if ONLY else arm_verts(); ME = sys.modules['__main__']; TR = None if ONLY else crossed.Trims(ME); TR and TR.now(True); HE = crossed.Hems(ME) if REST_ else None; deep_in(True); pierced(True); report = []; gates = {}; LAST = {}; SL = {n: sh for n, sh in SHEETS.items() if judged(n)}
     HAIR = [o for o in meshes if cls.get(o.name) == 'hair' and any(g.name.startswith('hair') for g in o.vertex_groups)] if REST_ else []; ON = lies.Trunk(arm, info, meshes, min(v.co.z for o in HAIR for v in o.data.vertices) - .1) if HAIR else None; LAY = lies.Watch(ON, HAIR) if ON and ON.F else None
     if WITH: fall.put(arm, WS, WANT[0], WITH)
     def half(f, fn, *a):
@@ -679,6 +679,8 @@ def run():
             for (a, part), (ar, bad) in half(f, seen_now).items(): per.setdefault(('seen', f'{part} from {a} deg'), []).append((f, ar)); pts += bad
             for part, (bad, pen) in inside(base).items() if not ONLY else []:
                 per.setdefault(('inside', part), []).append((f, pen)); pts += list(bad)
+            for (sd_, part), hit in half(f, TR.now).items() if TR else []: per.setdefault(('trim', sd_, part), []).append((f, hit)); pts += [h[0] for h in hit]
+            for part, (dp, at_) in half(f, HE.now).items() if HE else []: per.setdefault(('hem', part), []).append((f, dp)); pts += list(at_)
             st = stretch()
             for part, r in st.items():
                 sk_ = cls.get(part) == 'skirt'; lim = (3.1 if part in (info.get('sheets') or {}) else 2.6) if not sk_ else 4.2 if posed(bpy.data.objects[part])[0][:, 2].min() < .02 else 3.2      # a skirt parts over the legs, and spreads where it lies on the floor
@@ -707,6 +709,7 @@ def run():
         hits = [m['frame'] - 1 for m in J.get('marks', []) if m['name'] == 'hit'] if J.get('held') and not J['loop'] else []; hf, hn = FL.strike(hits); faults += [('hit', f'{name}: {t}', fr) for t, fr in hf]; notes += hn
         for (k, h_, x_), fr in [(k, v) for k, v in per.items() if len(k) == 3]:
             del per[(k, h_, x_)]
+            if k == 'trim': who = [w for _, h in fr for _, w in h]; (faults.append if len(fr) > 2 else lambda q: notes.append(q[1] + ': too short to count'))(('inside', f'{name}: her {h_} {max(set(who), key=who.count)} goes through {x_}, frames {fr[0][0]}-{fr[-1][0]} ({len(fr)} frames), worst at {max(fr, key=lambda q: len(q[1]))[0]}', [q[0] for q in fr])); continue
             if k == 'grasp': faults.append(('held', f'{name}: {h_}: {x_}, frames {fr[0]}-{fr[-1]} ({len(fr)} frames)', fr))
             elif k == 'loose': notes.append(f'{h_}: {x_[1:]}, frames {fr[0]}-{fr[-1]} ({len(fr)} frames)')
             else: faults.append(('held', f'{name}: {h_} cuts through {x_}, frames {fr[0][0]}-{fr[-1][0]} ({len(fr)} frames), worst at {max(fr, key=lambda x: x[1])[0]}: {max(x[1] for x in fr) * 1000:.0f} mm of it', [x for x, _ in fr]))
@@ -714,6 +717,7 @@ def run():
         for (k, part), fr in per.items():
             if k == 'covered': faults.append(('covered', f'{name}: {part} shows through what covers it at rest, frames {fr[0]}-{fr[-1]} ({len(fr)} frames)', fr))
             if k == 'seen': faults.append(('seen', f'{name}: {part} (0 front, 90 her left) shows though it is hidden at rest, frames {fr[0][0]}-{fr[-1][0]} ({len(fr)} frames), most at {max(fr, key=lambda x: x[1])[0]} ({max(p for _, p in fr):.0f} mm2)', [x for x, _ in fr]))
+            if k == 'hem': (faults.append if len(fr) > 1 else lambda q: notes.append(q[1] + ': too short to count'))(('covered', f'{name}: a leg stands out through {part}, frames {fr[0][0]}-{fr[-1][0]} ({len(fr)} frames), worst at {max(fr, key=lambda x: x[1])[0]}, up to {max(x[1] for x in fr) * 1000:.0f} mm', [x[0] for x in fr]))
             if k == 'floor': faults.append(('floor', f'{name}: {part} goes into the ground, frames {fr[0][0]}-{fr[-1][0]}, up to {max(p for _, p in fr) * 1000:.0f} mm', [x for x, _ in fr]))
             if k == 'sleeve': faults.append(('sleeve', f'{name}: the arm shows through {part}, frames {fr[0][0]}-{fr[-1][0]} ({len(fr)} frames), worst at {max(fr, key=lambda x: x[1])[0]}', [x for x, _ in fr]))
             if k == 'lining' and len(fr) > 2: faults.append(('lining', f'{name}: one looks through {part}: her clothes or the air show where its lining should, or its lining shows outside, frames {fr[0][0]}-{fr[-1][0]} ({len(fr)} frames), worst at {max(fr, key=lambda x: x[1])[0]}', [x for x, _ in fr]))

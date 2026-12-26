@@ -76,6 +76,16 @@ hundredth of her height, a jump by twice that. All of it is baked, as hair is; `
 A boxy coat or a padded suit keeps an arm off if it is taken as solid, and she stands like a doll. `kit/mq/yield_.py` lays a net of up to 30 bones over the flanks wherever cloth stands off her skin. The arm solve may go in down to her skin and a tenth of the cloth's room; once the clip is posed the cloth
 is pressed home there, over all frames together, before the sleeves fall. Each layer gives by the room under it, so layers keep their order. What is carried at her side (a bag) does not give. What lies under another garment takes its weights, so neither comes through the other. A sleeve that ends in a gathered ring before the wrist is rolled up: a firm cuff, never loose cloth. Skin and layers deep under a bulky garment stay in the rig and are left out of the model that is played. Weak: with the arm swung far back, a finger's width of elbow can still show at the back of a rolled sleeve; a coarse coat lets a speck of what is under it through at a full breast.
 
+## A skirt goes over her legs
+
+The columns of a skirt are kept off her legs, but there a leg is a few round rods and a wall two bones, and afterwards the clip is made slow: between two columns a thigh came out through a short skirt, and through the ribbed hem of a long hoodie. `kit/mq/hems.py` has the last word: every frame's skirt is skinned as an engine will, and from
+outside, level, it is looked toward every place of its cloth. A leg (skin, shorts, hose) met on the way stands out by that much; the columns that carry the place open by it, as slow curves over the clip, and all is looked at again. A slit stays as open as it was made. The same look is the check (`crossed.py`), however far from the leg the cloth hung at rest.
+
+## An arm and what she wears
+
+A hand on the hip has two elbows that serve: beside her, and behind her back. A short arm on a wide skirt found the second, through the bow. `place('hip')` now counts a place as reached only with the upper arm out to the side and all of the arm, as thick as its sleeve, before what is on her back; else the hand goes further to the front, more level, its palm on the slope of the skirt.
+Where one arm lies on the other (folded arms, a hand on an elbow), a wide sleeve falls round both hands, not only its own: it knew nothing of the other's thumb. The check names an arm that goes through a bow, a belt or a pouch (`inside`).
+
 ## Nothing decides by itself what one frame looks like
 
 The same fault came back in three places, and each time it was the method, not the number: something is worked out for one frame alone (cloth put right, a skirt panel aimed, a resting hand pushed out of the body), the next frame finds another

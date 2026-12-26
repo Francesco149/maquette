@@ -128,6 +128,7 @@ def poses(arm, clip):
     for f in range(n): bpy.context.scene.frame_set(f + 1); Ms[f] = [np.array(b.matrix) for b in arm.pose.bones]
     return Ms, R
 
+BESIDE = .06                                                                 # a hand this near the other arm, elbow to half the forearm, lies there on purpose (body heights)
 def hands_out(NS, c, info, least=.004):
     """After a bake: where a hand sinks into her clothes as they really hang. The arms are solved against her hull, which goes with her hips; a robe on a hip pushed out hangs plumb all the same, 3 cm beside it, and took the fingers in.
     What each frame lacks goes on the hand's (or the arm's) slow curve -> whether the clip must be baked again."""
@@ -147,9 +148,12 @@ def hands_out(NS, c, info, least=.004):
         q = under_skirt(NS, bpy, P, X, bi, S, ('hips', nm + 'Hand'), info); D = np.where((np.linalg.norm(q, axis=1) > np.linalg.norm(D, axis=1))[:, None], q, D)
         d = np.linalg.norm(D, axis=1); D = D[:n]
         if np.percentile(d, 90) < least: continue
+        o = 'right' if nm == 'left' else 'left'; at = lambda b, t=0.: Ms[:n, bi[o + b], :3, 3] * (1 - t) + (Ms[:n, bi[o + ('Hand' if b == 'LowerArm' else 'LowerArm')], :3, 3]) * t; H = Ms[:n, bi[nm + 'Hand'], :3, 3]
+        if np.median(np.min([np.linalg.norm(H - at(b, t), axis=1) for b, t in (('UpperArm', .5), ('UpperArm', .8), ('LowerArm', 0.), ('LowerArm', .25), ('LowerArm', .5))], 0)) < BESIDE: continue      # tucked under the other arm (folded arms) it lies between that and her: the way out of her clothes is through that sleeve
         take = getattr(c, 'take', None); ik = sd in c.ik and not take; ref = bi[c.ik[sd]] if ik else 0; k = ('turn' if take else 'hand' if ik else 'arm', sd)
         if take: d_ = Ms[:n, bi[nm + 'Hand'], :3, 3] - Ms[:n, bi[nm + 'UpperArm'], :3, 3]; x = np.einsum('fji,fj->fi', S[:n, bi['upperChest'], :3, :3], np.degrees(np.cross(d_, D) / (d_ ** 2).sum(1, keepdims=True)))      # a clip of the library: its arm is turned as a whole, as library.py asks for it
-        else: x = np.einsum('fji,fj->fi', S[:n, ref, :3, :3], D) if ik else np.stack([np.degrees(np.linalg.norm(D, axis=1) / NS.BODY['arm']), 0 * d[:n]], 1); NS.CURVE[k] = NS.slow(c, NS.CURVE.get(k, 0.) + x); again = True
+        else: x = np.einsum('fji,fj->fi', S[:n, ref, :3, :3], D) if ik else np.stack([np.degrees(np.linalg.norm(D, axis=1) / NS.BODY['arm']), 0 * d[:n]], 1)
+        NS.CURVE[k] = NS.slow(c, NS.CURVE.get(k, 0.) + x); again = True      # (a line of its own: behind the `else` it was never done for a clip of the library)
         print(f'NOTE {c.name}: the {nm} hand sat up to {d.max() * 1000:.0f} mm in her clothes as they hang: brought out, and baked again')
     return again
 def under_skirt(NS, bpy, P, X, bi, S, bones, info, room=.004, most=.13):

@@ -244,7 +244,7 @@ def side(d, l, d0, r):
 
 class Hand:
     """Her hand as cloth meets it: every bone of palm, thumb and fingers a capsule as thick as the skin on it, the forearm with them. (One capsule from the wrist to the middle finger, as thick as the wrist: the thumb came out through the front of its own sleeve.)"""
-    FAR = .06; EVERY = 3; NEAR = .016                                       # how near the hand cloth is looked at; steps between two looks; how far beyond contact counts until the next (body heights)
+    FAR = .06; EVERY = 3; NEAR = .016; BESIDE = .055                                       # how near the hand cloth is looked at; steps between two looks; how far beyond contact counts until the next (body heights)
     def __init__(s, bi, bt, skin, sd, arm):
         """bi: bone -> number; bt: bone -> (head, tail) at rest; skin: [(points, the bone each follows most)]; arm: its two capsules"""
         F = [[b for b in (sd + f + g for g in (('Metacarpal', 'Proximal', 'Distal') if f == 'Thumb' else ('Proximal', 'Intermediate', 'Distal'))) if b in bi] for f in ('Middle', 'Index', 'Ring', 'Little', 'Thumb')]; F = [f for f in F if f]; ha = sd + 'Hand'; w = bt[ha][0]; C = []
@@ -256,6 +256,12 @@ class Hand:
             for b in F[k] if F else []: a, e = bt[b]; d = off(X[b], a, e) if b in X else []; C.append((bi[b], a, bi[b], e, float(np.clip(np.percentile(d, 75), .1 * arm[1][5], arm[1][5])) if len(d) > 3 else arm[1][5] * .3))
         _, (f, el, _, wr, _, rc) = arm; C.append((f, el, f, wr, rc)); s.n = len(C); s.b, s.r = np.array([c[0] for c in C]), np.array([c[4] for c in C]); s.p, s.q = np.array([c[1] for c in C]), np.array([c[3] for c in C])
     def ends(s, M): M = M[..., s.b, :, :]; return [np.einsum('...kij,kj->...ki', M[..., :3], x) + M[..., 3] for x in (s.p, s.q)]
+    def beside(s, o, Ms, el, wr, up):
+        """This hand, and with it the other one (o) in a clip where that lies on this arm or under it (folded arms, a hand on the other elbow): cloth that knew only its own arm fell through the thumb that lay on it. el, wr, up: this arm's elbow, wrist and shoulder, frame by frame."""
+        (a, b), d = o.ends(Ms), 9.; t = np.linspace(0, 1, 5)[:, None, None]; Q = np.concatenate([a[:, :-1] * (1 - u) + b[:, :-1] * u for u in t[::2]], 1)
+        for p, q in ((up + (el - up) * .3, el), (el, el + (wr - el) * .8)): d = min(d, min(np.linalg.norm(Q - (p * (1 - u) + q * u)[:, None], axis=2).min() for u in t[:, 0]))
+        if d > s.BESIDE: return s
+        h = object.__new__(Hand); h.n = s.n + o.n; h.b, h.r, h.p, h.q = (np.concatenate([getattr(s, k), getattr(o, k)]) for k in 'brpq'); return h
     def look(s, F, P, A, B, pad):
         """What is near which bone of the hand, points and the middles of faces: only that is tried until the next look."""
         lo, hi = np.minimum(A, B).min(0) - s.FAR, np.maximum(A, B).max(0) + s.FAR; near = ((P > lo) & (P < hi)).all(1); v = np.flatnonzero(near); f = np.flatnonzero(near[F].any(1)); s.F = F[f]; s.v = v; X = np.vstack([P[v], P[s.F].mean(1)])
@@ -494,6 +500,8 @@ class Sleeves:
         for L in s.sl:
             if only and L['part'] not in only: continue
             own = dict((each or {}).get('L' if L['sd'] == 'left' else 'R', {})); tk = (takes or {}).get(L['part'], 0) + int(own.pop('take', 0)); s.cf = dict(cf, **own)
+            mate = next((K for K in s.sl if K['sd'] != L['sd']), None); L['hand0'] = L.get('hand0', L['hand'])
+            if mate: at = lambda b, p: np.einsum('fij,j->fi', Ms[pre:, b, :, :3], p) + Ms[pre:, b, :, 3]; (u_, a_, _, e_, _, _), (f_, _, _, w_, _, _) = L['caps'][:2]; L['hand'] = L['hand0'].beside(mate.get('hand0', mate['hand']), Ms[pre:], at(f_, e_), at(f_, w_), at(u_, a_))
             X = s.fall(L, A, TR, fps, TAKES[tk % len(TAKES)], guide.at(TRUST[tk % len(TRUST)]) if guide else None, [None if i < warm else (i - warm - pre) % loop if loop else max(0, i - warm - pre) for i in range(len(A))])[warm:]; Y = X[pre:]; Mp = Ms[pre:]; tr = TR[warm + pre:]
             if loop and pre >= loop:                                    # the cycle before and this one differ by almost nothing once it has settled: one fades into the other, and the loop closes
                 b = s.spine[0]; hp = lambda M: M[b, :, :3] @ s.rest[b][:3, 3] + M[b, :, 3]; Z = X[pre - loop:pre] + hp(Ms[pre]) - hp(Ms[pre - loop]); s.drift = float(np.abs(Z - Y[:loop]).max()); w = np.linspace(0, 1, loop, endpoint=False)[:, None, None]; Y = Y[:loop] * (1 - w) + Z * w
