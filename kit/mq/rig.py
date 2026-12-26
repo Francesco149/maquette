@@ -228,7 +228,9 @@ class Rig:
         """A wide sleeve's cloth made ready to move (on rig.blend; the model keeps its own): one layer fine enough to fold, its lining the same points a hair further in, a hem (sleeve.py)."""
         o = s.ob[n]; me = o.data; V = s.V(n); P_ = me.polygons; F = [list(p.vertices) for p in P_]; uv = me.uv_layers.active; UV = [[tuple(uv.data[i].uv) if uv else (0., 0.) for i in p.loop_indices] for p in P_]; k = int(o.get('shell', 0))
         inner = [min(f) >= k for f in F] if k else s.inner_faces(n, [(p.center.copy(), p.normal.copy(), list(p.vertices)) for p in P_], BVHTree.FromPolygons([tuple(v) for v in V], F))
-        X, F, UV, m, hole, tube = SL.prepare(V, F, UV, inner, np.array(top), k); Q = [f for f in F if max(f) < m]; F, UV = SL.split(X, F, UV, m); nw = bpy.data.meshes.new(n); nw.from_pydata(X.tolist(), [], F); nw.update(); l = nw.uv_layers.new(name='UVMap'); l.data.foreach_set('uv', np.vstack([np.array(u) for u in UV]).astype(np.float32).ravel())
+        raw = V, F, UV, inner, np.array(top), k; X, F, UV, m, hole, tube = SL.prepare(*raw); Q = [f for f in F if max(f) < m]
+        if s.grip(X[:m], Q, hole, '.L' if V[:, 0].mean() > 0 else '.R'): X, F, UV, m, hole, tube = SL.prepare(*raw, shut=True); Q = [f for f in F if max(f) < m]
+        F, UV = SL.split(X, F, UV, m); nw = bpy.data.meshes.new(n); nw.from_pydata(X.tolist(), [], F); nw.update(); l = nw.uv_layers.new(name='UVMap'); l.data.foreach_set('uv', np.vstack([np.array(u) for u in UV]).astype(np.float32).ravel())
         for mt in me.materials:                                          # one-sided: where a tight fold pushes the lining out through the cloth (or the other way round) its back is not drawn, and one sees what belongs there
             one = bpy.data.materials.get(mt.name + '_sleeve') or mt.copy(); one.name = mt.name + '_sleeve'; one.use_backface_culling = tube; nw.materials.append(one)
         nw.shade_smooth(); o.data = nw; o['shell'] = m; return X[:m], Q, hole, tube
