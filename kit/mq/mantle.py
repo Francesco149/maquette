@@ -54,6 +54,9 @@ def sewn(s):
         P, w, E, l = welded(X, s.tri(n)); G = graph(P, E, l); D = np.stack([np.nan_to_num(dijkstra(G, directed=False, indices=int(np.linalg.norm(P - np.array(s.bones[b][0]), axis=1).argmin())), posinf=9) for b in c['bones']], 1)[w]      # now: a lining may have gone since
         near = np.clip(1 - far / max(.3 * float(far.max()), 1e-4), 0, 1); near = near * near * (3 - 2 * near); c['held'] = [float(x) for x in f]; c['to'] = t; B = np.where(B < .08, 0, B); B /= B.sum(1, keepdims=True); c['W'] = (list(tn) + c['bones'], np.hstack([B[:, [al.index(b) for b in tn]] * near[:, None], sleeve.weights(D) * (1 - near)[:, None]]))
         s.weights[n] = c['W']
+def held(s, n, names, W):
+    """What skin under a sleeve takes from it: all its weights; of a short one only what is sewn on, and the rest stays the arm's own. Hung on the cloth's bones, the upper arm went with every fall of the cloth and was drawn out below the hem. -> names, weights, how much of each point that is"""
+    c = s.cuffs.get(n); own = np.array([c is not None and b in c['bones'] for b in names]); W = W / (W.sum(1, keepdims=True) + 1e-12); return [b for b, o in zip(names, own) if not o], W[:, ~own], W[:, ~own].sum(1)
 def side_of(sx): return 'left' if sx == '.L' else 'right'
 
 def links(X, k=LINKS):

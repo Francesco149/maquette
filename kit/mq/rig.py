@@ -852,11 +852,11 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
             if best[0] in s.sheets: f = 0.                                  # a hanging sleeve moves round its arm
             if f > 0: hits.setdefault(best[0], []).append((i, np.array(best[2]), f, best[1]))
         for n, rows in hits.items():
-            nn, _ = s.weights[n]; Wc, _ = s.copy_part(np.array([r[1] for r in rows]), n)
+            nn, _ = s.weights[n]; Wc, _ = s.copy_part(np.array([r[1] for r in rows]), n); nn, Wc, much = mantle.held(s, n, nn, Wc)
             for b in nn:
                 if b not in names: names.append(b); W = np.hstack([W, np.zeros((len(W), 1))])
             idx = [names.index(b) for b in nn]
-            for (i, _, f, _), w in zip(rows, Wc): W[i] *= (1 - f); W[i, idx] += w / (w.sum() + 1e-12) * f; g[i] = f
+            for (i, _, f, _), w, k in zip(rows, Wc, much): f *= k; W[i] *= (1 - f); W[i, idx] += w / (w.sum() + 1e-12) * f; g[i] = f
         if 'suit' in s.kind.values(): hum = [k for k, b in enumerate(names) if b in HUM]; W[:, hum] *= (1 - off)[:, None]; W /= W.sum(1, keepdims=True) + 1e-12      # a low armpit's cloth is half the trunk's; the elbow inside it is not
         ring = g > 0                                                       # ease the border between copied and own weights over a few rings of hidden skin
         S = s.smooth('body', W, 2); suited = np.zeros(len(X), bool); suited[[r[0] for n, rows in hits.items() for r in rows if r[2] > .95 and (s.kind[n] == 'suit' or r[3] < .005)]] = True; s.suited = np.zeros(len(X), bool); s.suited[[r[0] for n, rows in hits.items() if s.kind[n] == 'suit' for r in rows if r[2] > .95]] = True; W = np.where(ring[:, None] & ~suited[:, None], S, W); s.weights['body'] = (names, W); bands = [n for n, k in s.kind.items() if k == 'band']
