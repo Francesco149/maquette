@@ -148,6 +148,8 @@ def hands_out(NS, c, info, least=.004):
         q = under_skirt(NS, bpy, P, X, bi, S, ('hips', nm + 'Hand'), info); D = np.where((np.linalg.norm(q, axis=1) > np.linalg.norm(D, axis=1))[:, None], q, D)
         d = np.linalg.norm(D, axis=1); D = D[:n]
         if np.percentile(d, 90) < least: continue
+        q = float(np.percentile(d, 90)); had = c.__dict__.setdefault('sunk', {}); was = had.get(sd, 9.); had[sd] = q
+        if q > .85 * was: continue      # asked for before and hardly less since: another arm, a chest or its own reach holds it there, a third bake will not help
         o = 'right' if nm == 'left' else 'left'; at = lambda b, t=0.: Ms[:n, bi[o + b], :3, 3] * (1 - t) + (Ms[:n, bi[o + ('Hand' if b == 'LowerArm' else 'LowerArm')], :3, 3]) * t; H = Ms[:n, bi[nm + 'Hand'], :3, 3]
         if np.median(np.min([np.linalg.norm(H - at(b, t), axis=1) for b, t in (('UpperArm', .5), ('UpperArm', .8), ('LowerArm', 0.), ('LowerArm', .25), ('LowerArm', .5))], 0)) < BESIDE: continue      # tucked under the other arm (folded arms) it lies between that and her: the way out of her clothes is through that sleeve
         take = getattr(c, 'take', None); ik = sd in c.ik and not take; ref = bi[c.ik[sd]] if ik else 0; k = ('turn' if take else 'hand' if ik else 'arm', sd)
