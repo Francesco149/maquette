@@ -238,6 +238,15 @@ def hide(rig, skin=.028, cloth=.02):
         if sum(f): at = o.data.attributes.new('mq_hidden', 'BOOLEAN', 'FACE'); at.data.foreach_set('value', f); said.append(f'{n} {sum(f)} of {len(f)}')
     V = rig.V('body'); F = rig.tri('body'); deep = np.zeros(len(V), bool)
     if rig.suited.any(): deep |= rig.suited & (cKDTree(V[~rig.suited]).query(V)[0] > skin)
+    if deep.any():                                                         # nor what one sees at a slant past the edge of a bodice that stands off her (a bare shoulder cut out of it): there the hollow showed, and in it the lining of her back
+        P, Q, k = [], [], 0
+        for n in rig.ob:
+            if n == 'body' or rig.cls.get(n) in ('suit', 'cloth', 'skirt', 'sleeve', 'tight', 'band'): v = rig.V(n); P += v.tolist(); Q += (rig.tri(n) + k).tolist(); k += len(v)
+        B = BVHTree.FromPolygons(P, Q); M = np.array([v.normal for v in rig.ob['body'].data.vertices]); was = deep.sum()
+        for i in np.flatnonzero(deep):
+            m = M[i]; a = np.cross(m, (0, 0, 1.) if abs(m[2]) < .8 else (1., 0, 0)); a /= np.linalg.norm(a); b = np.cross(m, a); x = Vector(V[i] + m * .001)
+            deep[i] = all(B.ray_cast(x, Vector(m * math.cos(e) + (a * math.cos(h) + b * math.sin(h)) * math.sin(e)), .4)[0] is not None for e in (.6, .95, 1.2) for h in np.arange(12) * math.pi / 6)
+        if was > deep.sum(): said.append(f'(but {was - deep.sum()} points of skin stay: an opening shows them)')
     for n, sl in rig.sleeve.items():                                       # and the arm in a sleeve, two fingers in from its edge; four in a wide open one, which one looks into (less than half its length: a small figure's sleeve is short)
         if n in rig.cuffs: continue
         deep_ = .022 if sl.get('rolled') else .035 if n not in rig.sheets or rig.sheets[n]['grip'] else .09
