@@ -90,6 +90,9 @@ def firm(rig):
         if not sl.get('rolled'): continue
         sd = 'left' if sl['side'] == '.L' else 'right'; a, e = (np.array(q) for q in rig.bones[sd + 'UpperArm'][:2]); w = np.array(rig.bones[sd + 'LowerArm'][1]); me = np.zeros(len(V), bool); me[np.unique(T[arms(V, T, {sd + 'UpperArm': (a, e), sd + 'LowerArm': (e, w)}, .3)])] = True
         o = rig.ob[n]; k = int(o.get('shell', 0)); X = rig.V(n); L = sorted((l for l in SL_loops([list(p.vertices) for p in o.data.polygons if not k or max(p.vertices) < k]) if len(l) > 5), key=lambda l: np.linalg.norm(X[l].mean(0) - a)); seam, lip = L[0], L[-1]
+        for q in rig._yield['N'] if rig._yield else ():                    # nor does the coat's side under the armhole hang on her forearm: it was pulled out as a flap and the seam gaped
+            if rig.cls[q] != 'cloth' or q not in rig.weights or (cKDTree(rig.V(q)).query(X[seam])[0] < .006).mean() < .5: continue
+            nm, W = rig.weights[q]; W = np.array(W, float); low = np.array([b.startswith(sd) and any(x in b for x in ('LowerArm', 'Elbow', 'Forearm', 'Hand')) for b in nm]); rest = W[:, ~low].sum(1); ok = rest > .05; t = W.sum(1); W[np.ix_(ok, low)] = 0; W[ok] *= (t[ok] / rest[ok])[:, None]; rig.weights[q] = (nm, W)
         for part, X, on in ((n, rig.V(n), None), ('body', V, me)):
             nm, W = rig.weights[part]; W = np.asarray(W, float); W = W / np.maximum(W.sum(1, keepdims=True), 1e-9); t = (X - a) @ (e - a) / ((e - a) @ (e - a)); f = ss((t - .3) / .3) * on if on is not None else ss(((ds := cKDTree(X[seam]).query(X)[0]) / np.maximum(ds + cKDTree(X[lip]).query(X)[0], 1e-6) - .06) / .5); nm = list(nm)      # a deep armhole reaches far down the arm: the sleeve leaves the coat by its way from that seam
             for b in ('UpperArm', 'LowerArm'):
@@ -104,7 +107,8 @@ def resewn(rig, fade=.03):
         if n in rig.sheets or n not in rig.weights: continue
         X = rig.V(n); C = [(cKDTree(rig.V(o)).query(X), o) for o in rig._yield['N'] if o in rig.weights and rig.cls[o] == 'cloth']
         if not C: continue
-        (d, j), o = max(C, key=lambda c: (c[0][0] < .003).sum()); edge = d < .003
+        (d, j), o = max(C, key=lambda c: (c[0][0] < .003).sum()); edge = d < .003; k = int(rig.ob[n].get('shell', 0)); L = [l for l in SL_loops([list(p.vertices) for p in rig.ob[n].data.polygons if not k or max(p.vertices) < k]) if len(l) > 5]
+        if L: h = max(L, key=lambda l: edge[l].mean()); edge |= (cKDTree(X[h]).query(X)[0] < .004) & (d < .02) if edge[h].mean() > .3 else False      # the whole armhole, also where it was drawn a little off the coat
         if edge.sum() < 6: continue
         q, i = cKDTree(X[edge]).query(X); f = ss(1 - q / fade); a, W = rig.weights[n]; b, Wo = rig.weights[o]; names = list(a) + [x for x in b if x not in a]; M = np.zeros((len(X), len(names))); M[:, :len(a)] = np.asarray(W, float) / np.maximum(np.asarray(W, float).sum(1, keepdims=True), 1e-9); P = np.zeros_like(M); P[:, [names.index(x) for x in b]] = (np.asarray(Wo, float) / np.maximum(np.asarray(Wo, float).sum(1, keepdims=True), 1e-9))[j[edge][i]]
         rig.weights[n] = (names, M * (1 - f[:, None]) + P * f[:, None]); print(f'RIGGED yield: {n} sewn to {o} again at {edge.sum()} points')
