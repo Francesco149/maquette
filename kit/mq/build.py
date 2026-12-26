@@ -62,9 +62,14 @@ def main():
         print(f'STARTED from {name}: {len(geom.PARTS)} parts kept, {len(gone)} taken away')
     env['start_from'] = start_from
     said = json.load(open(WS + '/params.json')) if os.path.exists(WS + '/params.json') else {}; PARAMS = {}
-    def param(name, default, lo, hi, what=''):
+    def param(name, default, lo, hi, what='', *, alias=None):
         """A number somebody may turn later without reading the source: LENGTH = param('length', 1., .6, 1.5, 'of the whole crown'). params.json beside model.py says another; build.json lists them all."""
-        PARAMS[name] = dict(default=default, lo=lo, hi=hi, what=what); return type(default)(min(max(said.get(name, default), lo), hi))
+        PARAMS[name] = dict(default=default, lo=lo, hi=hi, what=what)
+        if alias:
+            if name in said and alias in said: raise ValueError(f'give {name} or its old name {alias}, not both')
+            PARAMS[alias] = dict(PARAMS[name], alias_of=name)
+            if alias in said: return type(default)(min(max(said[alias], lo), hi))
+        return type(default)(min(max(said.get(name, default), lo), hi))
     env['param'] = param
     if os.path.exists(WS + '/frame.json'):                                # a part made for a frame (PART.md): her measures, and the egg all hair sits on
         fr = env['FRAME'] = json.load(open(WS + '/frame.json')); from mq import fit; e_ = fit.Skull(fr['face'], fr['kind']); env['EGG'] = geom.Skull(e_.c, *e_.r, p=e_.p)
