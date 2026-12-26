@@ -86,8 +86,9 @@ def drive(arm, sd, delta, rest_dir):
         pb.matrix = Matrix.LocRotScale(p, q @ pb.bone.matrix_local.to_quaternion(), None)
 
 def owners(o):
-    """The bone each point of a garment followed most before its edge got bones of its own (none: the garment has no such edge)."""
-    w = json.loads(o.get('slip_was') or '[]'); return w if len(w) == len(o.data.vertices) else None
+    """The bone each point of a garment followed most before its edge got bones of its own; none where it does not hang on them (a sleeve on her other side has had its own share since)."""
+    w = json.loads(o.get('slip_was') or '[]'); k = {g.index for g in o.vertex_groups if 'Slip' in g.name}
+    return [b if any(g.group in k and g.weight > .02 for g in v.groups) else None for b, v in zip(w, o.data.vertices)] if len(w) == len(o.data.vertices) else None
 
 def much(d_, X):
     """How much of each point goes with the slipped edge."""

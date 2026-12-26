@@ -152,7 +152,7 @@ def build_colliders():
         gi = {g.index: g.name for g in o.vertex_groups}; own = {}; was = slip.owners(o)      # (cloth round a slipped edge is in an arm's way as if it had not slipped: its bones follow that very arm)
         for v in o.data.vertices:
             if not v.groups: continue
-            b = soft.carrier(was[v.index] if was else gi[max(v.groups, key=lambda x: x.weight).group], {k: d['parent'] for k, d in (info.get('soft') or {}).items()})
+            b = soft.carrier(was[v.index] if was and was[v.index] else gi[max(v.groups, key=lambda x: x.weight).group], {k: d['parent'] for k, d in (info.get('soft') or {}).items()})
             if c == 'head': b = 'head'
             elif b.startswith('skirt'): b = 'hips'
             elif b not in torso and not (c == 'skin' and ('Leg' in b or 'Arm' in b)): continue
