@@ -2,7 +2,7 @@
 then make it hers: change the parameters, add a `c.layer()`, or key over it. Sizes scale with her leg (U: 1 for the first character).
   c = moves.walk('walk')      (also march, idle, jump, greet) the feet, hips, spine, head and arms of a good walk, with no tuning of contacts
 Every function returns the Clip. Angles as in ANIM.md; `arm` mirrors twist, roll and side for the right arm."""
-import math
+import math, os
 import numpy as np
 Clip = None; WS = None; BODY = {}; chan = None; ankle_up = None                                                        # set by clip.py
 HANG = 34.                                                                   # the first character's: the angles below were keyed for it
@@ -377,7 +377,7 @@ def _solve(h, T, m, p, u, S, start, soft=1., near=None, easy=True):
     def res(x):
         E, W, mm, pp, ud = go(x); r = [*((W - T) / .001), *((mm - m) / .10), *((pp - p) / .16), *((ud - u) / .30 * soft)]
         for i, l0_, h0_ in lim: q = x[3] if i == 2 else x[i]; r.append((max(0., q - h0_) - max(0., l0_ - q)) / 3.)
-        r.append(x[2] / 200.)
+        r.append(x[2] / 200.); r.append(max(0., s * x[2] - 45.) / 4. + max(0., -s * x[2] - 75.) / 4.)                    # and no upper arm turned past what a shoulder does (armfacts): the elbow stood out behind an open palm
         for q, rr in ((S.lerp(E, .8), ru), (E, ru), (E.lerp(W, .4), rl), (E.lerp(W, .75), rl)): r.append(max(0., h.deep(q) + rr * .8) / .004)
         for q, rr in ((S.lerp(E, .7), ru), (E, ru), (E.lerp(W, .3), rl), (E.lerp(W, .6), rl), (E.lerp(W, .9), rl)) if h.K else (): r.append(h.behind(q, rr) / .004)
         for q, rr in ((S.lerp(E, .7), ru), (E, ru), (E.lerp(W, .33), rl), (E.lerp(W, .66), rl)): r.append(max(0., C.hull_pen(q, pressed=True)[0] + rr - (.009 if easy else .003)) / .003)      # what clip.py would push away
@@ -396,10 +396,11 @@ def _solve(h, T, m, p, u, S, start, soft=1., near=None, easy=True):
             if done: break
         q = r @ r + (0. if near is None else .0004 * float(((x - near) ** 2).sum()))      # an arm on its way stays on the same side of its joints
         if best is None or q < best[0]: best = (q, x)
-        if q < 5.: break
+        if os.environ.get('MQ_SAYQ'): print('PROBE q', [round(v) for v in x0], round(float(q), 2), [round(float(v)) for v in x])
+        if q < 5. and max(abs(x[2]), abs(x[4])) < 60: break                 # a joint near its end: perhaps there is an easier way round
     return best[1]
 
-START = ((35, -5, 0, 70, 0, 0, 0), (40, 25, 30, 90, -20, 0, 0), (45, -20, -20, 80, 10, 10, 0))
+START = ((35, -5, 0, 70, 0, 0, 0), (40, 25, 30, 90, -20, 0, 0), (45, -20, -20, 80, 10, 10, 0), (42, 45, -45, 40, -60, 0, 0))      # the last: a palm turned up the way it turns, by the whole arm outward
 def lay(c, f, s, T, m, p, u, ref='hips', w=1., push=None, gap=-.001, rounds=5, curl=24, spread=4, up=0., reach=0., fingers=None, soft=1., her=None, tries=None, out=False, easy=None):
     """A hand laid where it belongs, at frame f, on the body as it is keyed there: T the wrist (world), m where the fingers point, p where the palm looks, u where the upper arm points (all as her `ref` bone sees them, x outward on side s). push: the direction in which it is then moved until the
     skin of the hand is `gap` off her clothes. out: only ever moved away from her. tries: other (T, m, p) in turn, until the arm reaches one without going through her (a full chest and short arms). Keyed as the arm's own angles, and by hand_ik with weight w, so that it stays there while she sways. fingers: curls by name on top of curl. -> the wrist"""
@@ -493,7 +494,7 @@ def place(c, f, s, where, w=1., **k):
     if where == 'elbow':                                                         # from behind her back
         o = 'right' if s == 'L' else 'left'; z = min(M['waist'], at(C.wpos(o + 'LowerArm'))[2]) + .004; T = h.on(z, (-.35, 1, 0), .02); return go(T, (-.96, -.12, -.10), (-.1, -1, 0), (.30, .55, -.78), push=(0, 1, 0), curl=30)
     if where == 'offer':
-        T = S + h.v((.44 * L, -.70 * L, -.48 * L)); return go(T, (.30, -.93, .12), (-.10, .12, 1), (.62, -.40, -.68), ref='chest', curl=12, spread=7)
+        T = S + h.v((.54 * L, -.62 * L, -.46 * L)); return go(T, (.30, -.93, .12), (-.10, .12, 1), (.62, -.40, -.68), ref='chest', curl=12, spread=7)
     if where in ('temple', 'flick'):
         o = where == 'flick'; T = S + h.v((.115, -.40 * L, .04 * L) if o else (.062, -.40 * L, -.06 * L)); return go(T, (.34, -.12, .93) if o else (-.16, .08, .98), (-.35, -.93, .1) if o else (-.80, -.5, .1), (.50, -.34, -.80), ref='chest', fingers=dict(index=2, middle=4, ring=78, little=82, thumb=36), spread=0)
     if where == 'skirt':
