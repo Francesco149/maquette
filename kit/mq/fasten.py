@@ -273,11 +273,11 @@ def tucked(s, deep=.005, edge=.02):
         me.update()
 
 def wide(s):
-    """The parts of a solid thing on her trunk that reaches to both sides of her (a big bow behind): an arm goes round it. By itself each half of it was a ribbon at her side, and a forearm went through it."""
+    """The parts of a solid thing on her trunk that reaches to both sides of her (a big bow behind, not a breastplate): an arm goes round it. By itself each half of it was a ribbon at her side, and a forearm went through it."""
     out = []; left = [n for n in s.kind if s.word(n) == 'on' and s.cls[n] == 'cloth']
     while left:
         g = [left.pop(0)]
         for a in g: more = [b for b in left if s.kind[b] == s.kind[a] and s.sorted.tree(a).query(s.sorted.D[b])[0].min() < .006]; g += more; left = [b for b in left if b not in more]
         X = np.vstack([s.V(n) for n in g])
-        if X[:, 0].min() < -.06 and X[:, 0].max() > .06 and s.J['hip.L'].z < X[:, 2].mean() < s.J['shoulder.L'].z: out += g
+        if X[:, 0].min() < -.06 and X[:, 0].max() > .06 and s.J['hip.L'].z < X[:, 2].mean() < s.J['shoulder.L'].z and X[:, 1].mean() > s.bones['hips'][0].y: out += g
     return out

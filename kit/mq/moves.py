@@ -371,7 +371,7 @@ def _marks():
 def _solve(h, T, m, p, u, S, start, soft=1., near=None, easy=True):
     """The arm's seven angles that bring the wrist to T, the hand pointing along m, its palm looking along p, the upper arm as near to u as that allows, forearm and elbow out of her: least squares on her own bones."""
     C = h.C; V, Qn = C.Vector, C.Quaternion; s, nm, B = h.g, h.nm, C.B; up, lo, ha = nm + 'UpperArm', nm + 'LowerArm', nm + 'Hand'; Qp = C.delta('upperChest'); d0, l0 = C.rest_dir(C.arm, up), C.rest_dir(C.arm, lo); h0 = C.REST['ehinge' + h.s]
-    a, b = C.REST['alen' + h.s]; M = B[ha].matrix_local.to_3x3(); xh, zh = M.col[0].normalized(), M.col[2].normalized(); H = C.hands.hand_of(B); m0, p0 = V((s * H.m[0], H.m[1], H.m[2])), V((s * H.pal[0], H.pal[1], H.pal[2])); R = math.radians; ru, rl = C.cap_of(up), C.cap_of(lo)
+    a, b = C.REST['alen' + h.s]; M = B[ha].matrix_local.to_3x3(); xh, zh = M.col[0].normalized(), M.col[2].normalized(); H = C.hands.hand_of(B); m0, p0 = V((s * H.m[0], H.m[1], H.m[2])), V((s * H.pal[0], H.pal[1], H.pal[2])); R = math.radians; ru, rl = C.cap_of(up), C.cap_of(lo); fat = _fat(C)
     def go(x):
         dr = C.dir_of(x[0], x[1], s); Q = Qp @ Qn(dr, R(x[2])) @ d0.rotation_difference(dr); E = S + Q @ d0 * a; Q = Q @ Qn(h0, R(x[3])) @ Qn(l0, R(x[4])); W = E + Q @ l0 * b; Q = Q @ Qn(xh, R(-x[5])) @ Qn(zh, R(x[6])); return E, W, Q @ m0, Q @ p0, Qp @ dr
     lim = ((2, 5, 135), (4, -80, 80), (5, -52, 58), (6, -24, 24))
@@ -380,7 +380,7 @@ def _solve(h, T, m, p, u, S, start, soft=1., near=None, easy=True):
         for i, l0_, h0_ in lim: q = x[3] if i == 2 else x[i]; r.append((max(0., q - h0_) - max(0., l0_ - q)) / 3.)
         r.append(x[2] / 200.)
         for q, rr in ((S.lerp(E, .8), ru), (E, ru), (E.lerp(W, .4), rl), (E.lerp(W, .75), rl)): r.append(max(0., h.deep(q) + rr * .8) / .004)
-        for q, rr in ((S.lerp(E, .7), ru), (E, ru), (E.lerp(W, .3), rl), (E.lerp(W, .6), rl), (E.lerp(W, .9), rl)) if h.K else (): r.append(h.behind(q, rr) / .004)
+        for q, rr in ((S.lerp(E, .45), ru), (S.lerp(E, .7), ru), (E, ru), (E.lerp(W, .3), rl), (E.lerp(W, .6), rl), (E.lerp(W, .9), rl)) if h.K else (): r.append(h.behind(q, rr * fat + .003) / .004)
         for q, rr in ((S.lerp(E, .7), ru), (E, ru), (E.lerp(W, .33), rl), (E.lerp(W, .66), rl)): r.append(max(0., C.hull_pen(q, pressed=True)[0] + rr - (.009 if easy else .003)) / .003)      # what clip.py would push away
         return np.array(r)
     best = None
@@ -400,23 +400,23 @@ def _solve(h, T, m, p, u, S, start, soft=1., near=None, easy=True):
         if q < 5.: break
     return best[1]
 
-START = ((35, -5, 0, 70, 0, 0, 0), (40, 25, 30, 90, -20, 0, 0), (45, -20, -20, 80, 10, 10, 0))
-def lay(c, f, s, T, m, p, u, ref='hips', w=1., push=None, gap=-.001, rounds=5, curl=24, spread=4, up=0., reach=0., fingers=None, soft=1., her=None, tries=None, out=False, easy=None):
+START = ((35, -5, 0, 70, 0, 0, 0), (40, 25, 30, 90, -20, 0, 0), (45, -20, -20, 80, 10, 10, 0)); WIDE = ((75, -25, 60, 120, -60, -50, -20),)      # WIDE: a short arm folded sharply, its elbow out to the side
+def lay(c, f, s, T, m, p, u, ref='hips', w=1., push=None, gap=-.001, rounds=5, curl=24, spread=4, up=0., reach=0., fingers=None, soft=1., her=None, tries=None, out=False, easy=None, elbow=None):
     """A hand laid where it belongs, at frame f, on the body as it is keyed there: T the wrist (world), m where the fingers point, p where the palm looks, u where the upper arm points (all as her `ref` bone sees them, x outward on side s). push: the direction in which it is then moved until the
-    skin of the hand is `gap` off her clothes. out: only ever moved away from her. tries: other (T, m, p) in turn, until the arm reaches one without going through her (a full chest and short arms). Keyed as the arm's own angles, and by hand_ik with weight w, so that it stays there while she sways. fingers: curls by name on top of curl. -> the wrist"""
+    skin of the hand is `gap` off her clothes. out: only ever moved away from her. tries: other (T, m, p) in turn, until the arm reaches one without going through her (a full chest and short arms). Keyed as the arm's own angles, and by hand_ik with weight w, so that it stays there while she sways. fingers: curls by name on top of curl. elbow: a place counts as reached only with the upper arm within so many degrees of u, and all of the arm before a bow on her back. -> the wrist"""
     C = _k(); V = C.Vector; g = 1 if s == 'L' else -1; arm(c, f, s, 40, 0, curl=curl, spread=spread, up=up, reach=reach); c.key(f, {f'arm{s}.out': 40, f'hand{s}.w': 0} | {f'{n}{s}.curl': v for n, v in (fingers or {}).items()}); ref = c.ik.get(s, ref); c.hand_ik(s, ref) if w else 0; keep = c.drag; c.drag = {}      # what is solved here is the pose of this frame, before anything trails
     C.pose_frame(c, f, ik=False); h = her.see('hips' if out else ref); uw = h.v(u).normalized(); dirn = h.v(push).normalized() if push else None; nm = h.nm
     easy = not tries if easy is None else easy; S = C.wpos(nm + 'UpperArm'); pts = lambda: max(max(h.deep(q), C.hull_pen(q, pressed=True)[0]) + r for q, r in C.arm_points(s)[1:5]); best = None; far = .965 * BODY['arm']; done = c.__dict__.setdefault('laid', {}); near = max((q for q in done if q[0] == s and q[1] < f), key=lambda q: q[1], default=None); near = None if near is None else np.array(done[near][0]); memo = c.__dict__.setdefault('found', {}); kk = (s, tries and tries[0]); sl = 0; L = [(T, m, p)] if not tries else tries[1][max(0, memo.get(kk, 0) - 1):]
     for T, m, p in L:
-        T = V(T); mw = h.v(m).normalized(); pw = h.v(p); pw = (pw - mw * pw.dot(mw)).normalized(); x = None
+        T = T0 = V(T); mw = h.v(m).normalized(); pw = h.v(p); pw = (pw - mw * pw.dot(mw)).normalized(); x = None
         for i in range(rounds if push else 1):
-            T = S + (T - S) * min(1., far / (T - S).length); x = _solve(h, T, mw, pw, uw, S, START if x is None else (x,), soft, near if x is None else None, easy); _put(C, s, x)
+            T = S + (T - S) * min(1., far / (T - S).length); x = _solve(h, T, mw, pw, uw, S, (START + WIDE if elbow and sl else START) if x is None else (x,), soft, near if x is None else None, easy); _put(C, s, x)
             if not push: break
             e = max(h.deep(C.arm.matrix_world @ C.P[b].matrix @ q) for b, q in C.hand_skin(s)) + gap
             if w: e = max(e, C.hull_pen(T, pressed=True)[0] + C.cap_of(nm + 'Hand') + .0045)      # as near as clip.py lets a wrist come
             if abs(e) < .0012 or out and e < 0: break
             T = T + dirn * max(-.03, min(.03, e))
-        _put(C, s, x); off = (C.wpos(nm + 'Hand') - T).length; bad = off + 2 * max(0., pts() - (.011 if easy else .006))
+        _put(C, s, x); off = (C.wpos(nm + 'Hand') - T).length; bad = off + 2 * max(0., pts() - (.011 if easy else .006)) + (_astray(C, h, uw, elbow) + max(0., (T - T0).dot(dirn) - .025) if elbow else 0.)
         if best is None or bad < best[0] - .002: best = (bad, x, C.wpos(nm + 'Hand').copy(), sl)
         if bad < .005: break
         sl += 1
@@ -426,6 +426,23 @@ def lay(c, f, s, T, m, p, u, ref='hips', w=1., push=None, gap=-.001, rounds=5, c
     _put(C, s, x); done[s, float(f)] = ([float(q) for q in x], *_hand_at(C, s), curl); c.__dict__.setdefault('rests', {})[s, float(f)] = (ref, t, *_hand_at(C, s, ref)[1:], dict(curl=curl, spread=spread, up=up, reach=reach, fingers=fingers, soft=soft, w=w, easy=easy))
     if w: _clear(C, c, f, s, x)
     c.drag = keep; return T
+
+def _fat(C):
+    """How much thicker her upper arm is in its sleeve than bare (a puffed one: twice)."""
+    if 'fat' not in BODY:
+        r = [1.]
+        for nm, g in C.SIDES.values():
+            p, q = (np.array(x) for x in (C.B[nm + 'UpperArm'].head_local, C.B[nm + 'UpperArm'].tail_local)); D = []
+            for o in C.bpy.data.objects:
+                if o.type != 'MESH' or C.RIGI['classes'].get(o.name) not in ('sleeve', 'cloth') or o.name in (C.RIGI.get('sheets') or {}): continue
+                gi = {x.index for x in o.vertex_groups if x.name.startswith(nm + 'UpperArm')}; D += [C.yield_.off(np.array([v.co]), p, q)[0][0] for v in o.data.vertices if v.co.x * g > 0 and sum(x.weight for x in v.groups if x.group in gi) > .7]
+            if len(D) > 8: r.append(float(np.percentile(D, 88)) / C.cap_of(nm + 'UpperArm'))
+        BODY['fat'] = min(2.4, max(r))
+    return BODY['fat']
+
+def _astray(C, h, u, most):
+    """How wrong an arm lies that has reached its place: its elbow elsewhere than along u (a short arm folds behind her back as well as beside her), any of it in the bow on her back or behind it."""
+    E, S, W = (C.wpos(h.nm + b) for b in ('LowerArm', 'UpperArm', 'Hand')); a = math.degrees((E - S).angle(u)); return .001 * max(0., a - most) + 2 * max(h.behind(q, r * _fat(C)) for q, r in C.arm_points(h.s)[:6])
 
 def stay(c, f, s, since):
     """The hand at frame f where it was laid at frame `since`, seen from the bone it goes with; the arm solved anew. What rests on her does not wander."""
@@ -479,8 +496,12 @@ def place(c, f, s, where, w=1., **k):
         T = S + V((h.g * .02, -.014, -.965 * L)); r = max(h.reach(max(.0, T.z - h.O.z + d), (1, 0, 0)) for d in (-.04, 0, .03)); T.x = h.spine(max(0., T.z - h.O.z)).x + h.g * (r + .012); T.z = S.z - math.sqrt(max((.93 * L) ** 2 - (T.x - S.x) ** 2, (.6 * L) ** 2)); q = h.Q.inverted(); loc = lambda a: (lambda y: (h.g * y.x, y.y, y.z))(q @ V((h.g * a[0], a[1], a[2])))
         return go(T, loc((-.06, -.20, -1)), loc((-1, .35, 0)), loc((.22, .10, -1)), push=loc((1, 0, 0)), gap=.002, curl=26, spread=3, ref='chest')
     if where == 'hip':
-        z = M['shelf'] - .016; k = dict(dict(up=-5.), **k); c.key(f, {f'shoulder{s}.up': k['up']}); C.pose_frame(c, f, ik=False); h.see('hips'); A, e = h.on(z, (1, .24, 0)), h.on(z - .045, (1, -.62, 0)); d = V((h.g * (q := h.Q.inverted() @ (e - A)).x, q.y, q.z)).normalized(); N = V((-d.y, d.x, 0)).normalized(); T = A + h.v(N) * .02      # the fingers follow her round to the front
-        return go(T, tuple(d), tuple(-N), (.78, .06, -.62), push=(1, .08, .1), gap=.002, curl=20, spread=5)
+        k = dict(dict(up=-5.), **k); c.key(f, {f'shoulder{s}.up': k['up']}); C.pose_frame(c, f, ik=False); h.see('hips'); Q = []
+        for low, y, dip in ((.016, .24, .045), (.016, 0., .035), (.012, -.3, .02), (.006, -.6, .012), (.02, -.6, .012), (0., -.9, .006), (.016, -.9, .006), (.03, -.9, .006)):      # beside her; where her arm is too short to come round there with the elbow out, further to the front, the hand more level
+            z = M['shelf'] - low; A, e = h.on(z, (1, y, 0)), h.on(z - dip, (1, y - .86, 0)); loc = lambda a: (lambda q: V((h.g * q.x, q.y, q.z)).normalized())(h.Q.inverted() @ a); d = loc(e - A); N = V((-d.y, d.x, 0)).normalized()      # the fingers follow her round to the front
+            if y < .2: m = loc(h.on(z - .03, (1, y - .43, 0)) - h.on(z + .005, (1, y - .43, 0))); N = d.cross(m).normalized(); N = N if N.x > 0 else -N      # and the palm lies on the slope of a wide skirt
+            Q.append((A + h.v(N) * .02, tuple(d), tuple(-N)))
+        return go(*Q[0], (.78, .06, -.62), tries=(where, Q), easy=True, elbow=40., push=(1, .08, .1), gap=.002, curl=20, spread=5)
     if where in ('behind', 'behind2'):
         two = where[-1] == '2'; z = M['waist'] - .015 - .02 * two; T = h.on(z, (.02, 1, 0), .02 + .024 * two) + h.v((.035, 0, 0)); return go(T, (-.80, .02, -.55), (0, 1, 0), (.32, .55, -.76), push=(0, 1, 0), gap=-.001 if not two else .022, curl=26 if not two else 34)
     if where in ('under', 'over', 'lap', 'lap2', 'heart'):                      # across her front, as far as her arm reaches round her
