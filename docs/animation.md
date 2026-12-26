@@ -74,7 +74,7 @@ hundredth of her height, a jump by twice that. All of it is baked, as hair is; `
 ## Bulky clothes
 
 A boxy coat or a padded suit keeps an arm off if it is taken as solid, and she stands like a doll. `kit/mq/yield_.py` lays a net of up to 30 bones over the flanks wherever cloth stands off her skin. The arm solve may go in down to her skin and a tenth of the cloth's room; once the clip is posed the cloth
-is pressed home there, over all frames together, before the sleeves fall. Each layer gives by the room under it, so layers keep their order. What is carried at her side (a bag) does not give. Weak: an upper arm that lies behind her can still show through the back of a boxy coat by a small patch.
+is pressed home there, over all frames together, before the sleeves fall. Each layer gives by the room under it, so layers keep their order. What is carried at her side (a bag) does not give. What lies under another garment takes its weights, so neither comes through the other. A sleeve that ends in a gathered ring before the wrist is rolled up: a firm cuff, never loose cloth. Skin and layers deep under a bulky garment stay in the rig and are left out of the model that is played. Weak: with the arm swung far back, a finger's width of elbow can still show at the back of a rolled sleeve; a coarse coat lets a speck of what is under it through at a full breast.
 
 ## Nothing decides by itself what one frame looks like
 
