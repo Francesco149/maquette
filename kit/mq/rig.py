@@ -32,7 +32,7 @@ from mq import soft
 from mq import sort, mantle
 from mq.motion import THIGH
 from mq import sleeve as SL                                              # brings SciPy along (deps.py)
-from mq import fasten
+from mq import fasten, slip
 from scipy import sparse
 from scipy.sparse.linalg import factorized
 from scipy.sparse.csgraph import dijkstra
@@ -261,7 +261,7 @@ class Rig:
             if c != 'sleeve': continue
             V = s.V(n); sx = '.L' if V[:, 0].mean() > 0 else '.R'; sd = side(sx); a0, el, wr = s.bones[sd + 'UpperArm'][0], s.bones[sd + 'LowerArm'][0], s.bones[sd + 'LowerArm'][1]; wide = (bool(s.ob[n].get('shell', 0)) or SL.wide(V, a0, el, wr, s.R['elbow' + sx])) and not mantle.short(s, V, sx); s.sleeve[n] = dict(side=sx, chain=None, sheet=wide)
             if not wide: continue
-            X, F, hole, tube = s.sew(n, a0); hole = s.armhole(X, F, hole); at, D = SL.bones(X, F, hole, int(s.conf.get('cloth', {}).get('bones', SL.K_BONES))); nm = f'sleeve_{sd}' + ('' if not any(v['side'] == sd for v in s.sheets.values()) else 'b'); y, z = SL.frame(X, F, at); names = [f'{nm}{k + 1:02d}' for k in range(len(at))]
+            X, F, hole, tube = s.sew(n, a0); hole = s.armhole(X, F, hole); X = slip.join(s, n, X, F, hole); at, D = SL.bones(X, F, hole, int(s.conf.get('cloth', {}).get('bones', SL.K_BONES))); nm = f'sleeve_{sd}' + ('' if not any(v['side'] == sd for v in s.sheets.values()) else 'b'); y, z = SL.frame(X, F, at); names = [f'{nm}{k + 1:02d}' for k in range(len(at))]
             for k, i in enumerate(at): p = Vector(X[i]); near = lambda q, r: (p - q - (r - q) * max(0., min(1., (p - q).dot(r - q) / (r - q).length_squared))).length; s.add(names[k], p, p + Vector(y[k]) * .025, sd + ('UpperArm' if near(a0, el) < near(el, wr) else 'LowerArm'), Vector(z[k]))
             edge = [i for L in SL.loops_of(F) if not set(L) & set(hole) for i in L] or list(range(len(X))); s.chains[nm] = names; s.sheet_w[n] = SL.weights(D); s.sheet_D[n] = D; s.sheets[n] = dict(side=sd, name=nm, tube=tube, tuck=SL.TUCK, bones=names, cloth=len(X), quads=F, pins=list(hole), grip=s.grip(X, F, hole, sx), corner=int(min(edge, key=lambda i: X[i][2])), cuff=int(max(edge, key=lambda i: X[i][2])), watch=[int(i) for i in sorted(edge)[::max(1, len(edge) // 12)]] + [int(i) for i in at[::3]],
                 arm=s.arm_round(sx))
@@ -547,7 +547,7 @@ class Rig:
         trunk = s.tops()
         for n, c in list(s.cls.items()):
             if c != 'sleeve' or not trunk: continue
-            X = s.V(n); sd = side(s.sleeve[n]['side']); b = sd + 'Shoulder'; B_ = np.vstack([s.V(t) for t in trunk]); d, _ = cKDTree(B_).query(X); seam = X[d < .007]
+            X = getattr(s, 'unjoined', {}).get(n, s.V(n)); sd = side(s.sleeve[n]['side']); b = sd + 'Shoulder'; B_ = np.vstack([s.V(t) for t in trunk]); d, _ = cKDTree(B_).query(X); seam = X[d < .007]
             if len(seam) < 4: continue
             seam = seam[seam[:, 2] > np.percentile(seam[:, 2], 30)]; kd = cKDTree(seam)
             for t, r in [(n, min(cap, float(kd.query(X)[0].max())))] * (n not in s.sheets) + [(t, own) for t in trunk]:
@@ -561,7 +561,7 @@ class Rig:
         from scipy.spatial import cKDTree
         for n, sh in s.sheets.items():
             sl = BVHTree.FromPolygons([tuple(x) for x in s.V(n)], [list(p.vertices) for p in s.ob[n].data.polygons]); inside = lambda f: sl.ray_cast(f.calc_center_median() + f.normal * 1e-4, f.normal, .12)[0] is not None      # only what the sleeve hides: beside a full body the front of the robe lies past the armhole too
-            X = s.V(n)[sh['pins']]; kd = cKDTree(X); c, ax = X.mean(0), np.array(s.bones[sh['side'] + 'UpperArm'][1] - s.bones[sh['side'] + 'UpperArm'][0])
+            X = getattr(s, 'unjoined', {}).get(n, s.V(n))[sh['pins']]; kd = cKDTree(X); c, ax = X.mean(0), np.array(s.bones[sh['side'] + 'UpperArm'][1] - s.bones[sh['side'] + 'UpperArm'][0])
             for t in s.tops():
                 V = s.V(t); d = kd.query(V)[0]
                 if (d < .0015).sum() < 4: continue
@@ -575,15 +575,17 @@ class Rig:
     def sewn_on(s):
         """A wide sleeve's armhole is sewn to the robe: the same weights as the robe's edge it lies on (or the upper arm's, where there is no robe)."""
         from scipy.spatial import cKDTree
-        robe = [(n, cKDTree(s.V(n))) for n in s.tops()]
+        robe = [(n, cKDTree(s.V(n))) for n in s.tops()]; seam = slip.seams(s)
         for n, sh in s.sheets.items():
             X = s.V(n); names, W = s.weights[n]; names = list(names); W = W.copy(); m = sh['cloth']
             for i in sh['pins']:
                 w = {}; best = min(((*kd.query(X[i], 2)[0], t, kd.query(X[i], 2)[1]) for t, kd in robe), default=None, key=lambda r: r[0])
-                if best and best[0] < .03:
+                on = seam(X[i])
+                if on: w = on
+                elif best and best[0] < .03:
                     for dk, j in (((best[0], best[3][0]), (best[1], best[3][1])) if best[0] > 1e-3 else ((best[0], best[3][0]),)):      # between two points of the robe's edge: something of both
                         for b, x in zip(s.weights[best[2]][0], s.weights[best[2]][1][j]): w[b] = w.get(b, 0) + x / (dk + 1e-6)
-                else: w = {sh['side'] + 'UpperArm': 1.}
+                else: w = dict(zip(s.slipped[n]['bones'], slip.carried(s.slipped[n], X[i:i + 1])[0])) if n in s.slipped else {sh['side'] + 'UpperArm': 1.}
                 tot = sum(w.values())
                 for b in w:
                     if b not in names: names.append(b); W = np.hstack([W, np.zeros((len(W), 1))])
@@ -976,8 +978,8 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
             md = o.modifiers.new('rig', 'ARMATURE'); md.object = s.arm; o.parent = s.arm
 
     def run(s):
-        s.classify(); s.skeleton(); mantle.chains(s); s.hair_chains(); s.sleeve_chains(); s.allowance(); s.trim_lining(); s.skirt_chains(); s.lift_inner(); s.tail_chains(); fasten.cape(s); s.helpers(); soft.bones(s); s.build_armature(); s.weights = {}; s.girth()
-        s.skin_weights(); s.cloth_weights(); s.armholes(); mantle.sewn(s); s.tuck(); s.layers(); s.eased(); fasten.sewn(s); s.hair_weights(); s.tail_weights(); s.helper_weights(); fasten.elbow(s); s.lining(); s.turned_in(); s.under(); s.ornaments(); s.sewn_on(); soft.weigh(s); mantle.weigh(s); s.mount(); fasten.solid(s); fasten.ends(s); s.feet(); s.bind(); s.slim(); fasten.tucked(s); s.rehearse()
+        s.classify(); s.skeleton(); mantle.chains(s); s.hair_chains(); s.sleeve_chains(); slip.bones(s); s.allowance(); s.trim_lining(); s.skirt_chains(); s.lift_inner(); s.tail_chains(); fasten.cape(s); s.helpers(); soft.bones(s); s.build_armature(); slip.tell(s); s.weights = {}; s.girth()
+        s.skin_weights(); s.cloth_weights(); s.armholes(); mantle.sewn(s); s.tuck(); s.layers(); s.eased(); fasten.sewn(s); s.hair_weights(); s.tail_weights(); s.helper_weights(); fasten.elbow(s); s.lining(); s.turned_in(); s.under(); s.ornaments(); soft.weigh(s); slip.weigh(s); s.sewn_on(); mantle.weigh(s); s.mount(); slip.trim(s); fasten.solid(s); fasten.ends(s); s.feet(); s.bind(); s.slim(); fasten.tucked(s); s.rehearse()
         hum = {b: b for b in s.bones if not any(b.startswith(c + '.') for c in s.chains) and not b.endswith(('Helper', 'Twist', 'Soft')) and not b.startswith(('sleeve_', 'mantle', 'cuff'))}
         from mq import hands, prop; HI = s.info.get('held') or {}; hm = [o for n, o in s.ob.items() if n.startswith('hand') and s.V(n)[:, 0].mean() > 0]
         shapes = holds = {}
