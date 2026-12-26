@@ -141,12 +141,12 @@ def build_colliders():
     every part that moves with it (skin, kosode, obi, skirt); above the hips worn cloth counts up to SLACK off the skin (a looser
     flap gives way to an arm). Capsules for the legs and arms from their skin."""
     from mathutils.bvhtree import BVHTree
-    info = json.load(open(WS + '/out/rig.json')); cls = info['classes']; acc = {}; F_ = {}; big = info.get('wide') or ()      # (a big bow on her back is solid: arms go round it)  # F_[bone] = {'tight': faces, 'loose': faces}
+    info = json.load(open(WS + '/out/rig.json')); cls = info['classes']; acc = {}; F_ = {}; big = info.get('wide') or ()      # (a big bow on her back is no part of this hull: where a bone's own body ends it was taken for a trunk 17 cm wide, and an arm that hung beside it was driven straight out before her. Arms go round it as it is: crossed.Bow)  # F_[bone] = {'tight': faces, 'loose': faces}
     torso = {'hips', 'spine', 'chest', 'upperChest', 'neck'}
     for o in bpy.data.objects:
         if o.type != 'MESH' or o.get('face_mode') == 'swap': continue
         c = cls.get(o.name, 'cloth')
-        if c in ('sleeve', 'held') or (c == 'hair') or o.name in mantle.parts(info): continue
+        if c in ('sleeve', 'held') or (c == 'hair') or o.name in mantle.parts(info) or o.name in big: continue
         bb = [v[0] for v in o.bound_box]
         if c == 'cloth' and not (min(bb) < -.02 and max(bb) > .02) and not (info.get('yield') and yield_.solid(o)): continue   # a ribbon's tail or a flower at the side gives way to an arm
         gi = {g.index: g.name for g in o.vertex_groups}; own = {}; was = slip.owners(o)      # (cloth round a slipped edge is in an arm's way as if it had not slipped: its bones follow that very arm)
@@ -160,7 +160,7 @@ def build_colliders():
         V = [tuple(v.co) for v in o.data.vertices]
         for p in o.data.polygons:
             for b in {own[i] for i in p.vertices if i in own}:
-                if b in torso or b == 'head': F_.setdefault(b, {}).setdefault('loose' if c in ('cloth', 'band') and b != 'hips' and o.name not in big else 'tight', []).append([V[i] for i in p.vertices])
+                if b in torso or b == 'head': F_.setdefault(b, {}).setdefault('loose' if c in ('cloth', 'band') and b != 'hips' else 'tight', []).append([V[i] for i in p.vertices])
     def cast(polys, Mi, zs, ths):
         """The outermost surface round a bone's axis: rays from outside, one a height and angle."""
         if not polys: return np.full((len(zs), len(ths)), np.nan)
