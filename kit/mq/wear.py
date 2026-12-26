@@ -5,7 +5,7 @@ look.json: {"frame": "chibi", "wear": ["face/kaede", "ears/human", "hair/calico_
             "shape": {"legs": 1.1, "bust": 0.5}, "tint": {"hair": "#c86a7a", "bottom/hakama": "#7a2f4d"}, "skin": "#f3c9a8", "without": ["bow_*"],
             "cage": {"hair/calico_bob": {"crown": {"wide": 1.08}, "top": {"up": -10}}}}
   params: numbers of a part turned for her: {"dress/knit": {"length": 1}}; that version is built from the part's model.py (its param() lines say what there is) and lies in the library as SLOT/NAME@length=1.
-  face: her face, a preset or sliders, eye colour and painted marks, visage.py: {"preset": "gentle", "iris": "#5a86d8", "marks": ["freckles"]}. build: her figure, a preset or its controls (height, weight, bust, muscle ...), figure.py: {"preset": "curvy", "height": 1.05}. cage: a piece bent to fit her by a few named handles, cage.py. size: a hat larger or smaller, {"hat/helmet": 1.3}: one that was cut for thinner hair presses this hair flat, and her head looks squeezed; with the cage bring it down and forward until its rim covers where the hair ends. shape: dress.SLIDERS, 1 as the frame is (bust, belly, seat: 0). tint: a slot, an item or a part ("hair_ribbon*"; null: it keeps its own colours). skin: another skin; else the face's own, and the body takes it."""
+  face: her face, a preset or sliders, eye colour and painted marks, visage.py: {"preset": "gentle", "iris": "#5a86d8", "marks": ["freckles"]}. build: her figure, a preset or its controls (height, weight, bust, muscle ...), figure.py: {"preset": "curvy", "height": 1.05}. cage: a piece bent to fit her by a few named handles, cage.py. size: a hat larger or smaller, {"hat/helmet": 1.3}: one that was cut for thinner hair presses this hair flat, and her head looks squeezed; with the cage bring it down and forward until its rim covers where the hair ends. shape: item shortcuts (shape.py) and dress.SLIDERS, 1 as the frame is (bust, belly, seat: 0). tint: a slot, an item or a part ("hair_ribbon*"; null: it keeps its own colours). skin: another skin; else the face's own, and the body takes it."""
 import bpy, sys, os, json, math, functools
 import numpy as np
 from mathutils import Vector
@@ -13,13 +13,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from mq import dress as D
 from mq import fit as K
 from mq import cut as C
-from mq import cage as G
+from mq import cage as G, shape as SH
 from mq import figure as FG
 from mq import visage as VS
 from mq import outline as O
 from mq import hang as H
 from mq import fasten as FS
-from mq import over as OV
+from mq import over as OV, zones
 A = np.array
 HAIR = ('hair', 'hair_top', 'hair_ornament')
 BARE = 250     # scalp seen beside a hat, in thousandths of her face's height squared: above this the crown is needed
@@ -49,8 +49,11 @@ def reskin(obs, a, b):
 def tone(obs):
     """How light the outside of these parts is: two thirds up from their darkest, since a lining is as large as the cloth over it and darker."""
     C, G = surface(obs); l = C @ A([.299, .587, .114]); k = l.argsort(); return float(l[k][np.searchsorted(np.cumsum(G[k]) / G.sum(), .66)])
-def dye(obs, col, ref):
+def dye(obs, col, ref, whole=None):
     """These parts in another colour: what was as light as `ref` (tone) becomes col, darker stays darker and lighter lighter. One ref for hair and its crown, or two items of one head would differ."""
+    if isinstance(col, dict):
+        z = np.concatenate([K.xyz(o)[:, 2] for o in whole or obs])
+        return zones.colour(obs, col, ref, (z.min(), z.max()))
     c = rgb(col); lum = A([.299, .587, .114]); r = max(ref, 1e-3)
     for m in {o.data.materials[0] for o in obs}:
         t = next(n for n in m.node_tree.nodes if n.type == 'TEX_IMAGE'); p = pixels(t.image); k = (p[:, :3] @ lum / r)[:, None]; d = np.clip(k, 0, 1); l = np.clip(k - 1, 0, 1); p[:, :3] = np.clip(c * d + (1 - c * d) * l * .8, 0, 1)
@@ -122,8 +125,11 @@ def close_under(o, sc, faces, neck, chin, H):
 
 def main(crown=False):
     a = sys.argv[sys.argv.index('--') + 1:]; ws, lib = map(os.path.abspath, a[:2]); L = json.load(open(ws + '/look.json')); os.makedirs(ws + '/out', exist_ok=True); bpy.ops.wm.read_factory_settings(use_empty=True)
-    F = C.Frame(lib, L['frame']); bd, bad = FG.resolve(L.get('build'), L['frame']); sh = dict(D.SLIDERS, **L.get('shape', {})); bad += [f'no slider {k}' for k in set(sh) - set(D.SLIDERS)]
+    F = C.Frame(lib, L['frame']); bd, bad = FG.resolve(L.get('build'), L['frame']); body_sh, pieces, errors = SH.split(L.get('shape', {}), L['wear']); bad += errors; sh = dict(D.SLIDERS, **body_sh); bad += [f'no slider {k}' for k in set(sh) - set(D.SLIDERS)]
     if bad: print('WEAR build:', '; '.join(bad)); sys.exit(1)
+    try:
+        for t in L.get('tint', {}).values(): zones.check(t)
+    except ValueError as e: print('WEAR tint:', e); sys.exit(1)
     vis, bad = VS.resolve(L.get('face'))
     if bad: print('WEAR face:', '; '.join(bad)); sys.exit(1)
     sh = {k: x * FG.sliders(bd).get(k, 1.) if D.SLIDERS[k] else x for k, x in sh.items()}; flesh = any(bd[k] for k in ('weight', 'muscle', 'bust', 'bust_up', 'bust_apart', 'seat', 'belly', 'thighs', 'cheeks'))
@@ -136,7 +142,11 @@ def main(crown=False):
             if bad: print(f"WEAR params of {it}: {'; '.join(bad)}"); sys.exit(1)
         if not os.path.exists(p + '/item.json'): print(f'WEAR no item {os.path.relpath(p, lib)}'); sys.exit(1)
         i = json.load(open(p + '/item.json')); i['ob'] = {n: o for n, o in C.load(p + '/item.blend').items() if not K.match(n, L.get('without', []))}; IT[it] = i
-        if q and any(k in L.get('tint', {}) for k in (it, i['slot'])): was = C.load(f"{lib}/{L['frame']}/{it}/item.blend"); i['tone'] = tone([o for n, o in was.items() if not any(k == n or '*' in k and K.match(n, [k]) for k in L['tint'])]); [bpy.data.objects.remove(o) for o in was.values()]      # dyed as the part itself would be: a longer skirt is no other colour
+        if q and any(k in L.get('tint', {}) for k in (it, i['slot'])):  # dye by the original tone: a longer skirt is no other colour
+            was = C.load(f"{lib}/{L['frame']}/{it}/item.blend")
+            sample = [o for n, o in was.items() if not any(k == n or '*' in k and K.match(n, [k]) for k in L['tint'])]
+            if sample: i['tone'] = tone(sample)
+            for o in was.values(): bpy.data.objects.remove(o)
     if (crown or not any(i['slot'] == 'hat' for i in IT.values())) and not any(i['slot'] == 'hair_top' for i in IT.values()):      # hair that was made under a hat brings the crown it needs without one, or under one that hides less (a table on her head)
         for i in [i for i in IT.values() if i.get('crown')]:
             p = f"{lib}/{L['frame']}/{i['crown']}"
@@ -178,9 +188,18 @@ def main(crown=False):
         for i in of('hair', 'hair_top', 'hair_ornament'):
             old = X(i); V, Q_ = join(i); low = 1 - K.smooth((F.face['chin'] + F.face['H'] - V[:, 2]) / (.6 * F.face['H'])); Y = skull.lift(V, 1.02 if i['slot'] != 'hair_top' else 1.03, .045, Q_); V = V + (Y - V) * low[:, None]; w = np.linalg.norm(V - split_(old), axis=1).max()
             if w > .001: set_(i, split(i, V), old); note.append(f"{i['name']} out of the skull by up to {w * 1000:.0f} mm")
+    try: auto = SH.apply(pieces, IT, F, f)
+    except ValueError as e: print('WEAR shape:', e); sys.exit(1)
     # the cages: what an item carries as its default, then this look's, the piece before the slot before the whole head
     cg = L.get('cage', {}); hd = ('hair', 'hair_top', 'hat', 'hair_ornament', 'ears'); wrong = [f'cage of {k}: nothing she wears' for k in cg if k != 'head' and k not in L['wear'] and k not in {i['slot'] for i in IT.values()}]
-    def cages(it, i): h = i['slot'] in hd; top = i['slot'] in ('hair_top', 'hair_ornament') or i['slot'] == 'ears' and not i['name'].startswith('human'); keys = [i.get('cage')] + ([j.get('cage') for j in of('hair')] if top else []) + [cg.get(it), cg.get(i['slot'])] + ([cg.get('hair')] + [cg.get(k) for k, j in IT.items() if j['slot'] == 'hair'] if top else []) + ([cg.get('head')] if h and not i['name'].startswith('human') else []); return [s for s in keys if s]
+    def cages(it, i):
+        top = i['slot'] in ('hair_top', 'hair_ornament') or i['slot'] == 'ears' and not i['name'].startswith('human')
+        hair = [k for k, j in IT.items() if top and j['slot'] == 'hair']
+        keys = [i.get('cage')] + [IT[k].get('cage') for k in hair] + [auto.get(it)] + [auto.get(k) for k in hair]
+        keys += [cg.get(it), cg.get(i['slot'])]
+        if top: keys += [cg.get('hair')] + [cg.get(k) for k in hair]
+        if i['slot'] in hd and not i['name'].startswith('human'): keys.append(cg.get('head'))
+        return [s for s in keys if s]
     for it, i in IT.items(): wrong += [f'cage of {it}: {b}' for s in cages(it, i) for b in G.check(s, i['slot'] in hd)]
     wrong += [f'size of {k}: ' + ('no hat of hers' if not k.startswith('hat/') or k not in L['wear'] else 'from .7 to 1.6') for k, z in L.get('size', {}).items() if not k.startswith('hat/') or k not in L['wear'] or not .7 <= z <= 1.6]
     if wrong: print('WEAR', '; '.join(dict.fromkeys(wrong))); sys.exit(1)
@@ -348,7 +367,9 @@ def main(crown=False):
     for it, i in IT.items():
         t = tint.get(it) or tint.get(i['slot']) or (tint.get('hair') if i['slot'] == 'hair_top' else None); own_ = {n: tint[k] for n in i['ob'] for k in tint if k == n or '*' in k and K.match(n, [k])}; g = [o for n, o in i['ob'].items() if n not in own_]
         for n in own_: i['ob'][n].data.materials[0] = i['ob'][n].data.materials[0].copy()      # its own picture, before the rest of the item is dyed
-        if t and g: dye(g, t, ref_hair if i['slot'] in ('hair', 'hair_top') and hair_ else i.get('tone') or tone(g))
+        if t and g:
+            hair_tint = i['slot'] in ('hair', 'hair_top') and hair_
+            dye(g, t, ref_hair if hair_tint else i.get('tone') or tone(g), hair_ if hair_tint else None)
         for n, o in i['ob'].items():
             if own_.get(n): dye([o], own_[n], tone([o]))
     s = main_colour(hair_) if hair_ else skin; im = picture(scalp).image; px = np.ones((8, 8, 4), np.float32); px[:, :4, :3] = s; px[:, 4:, :3] = skin; im.pixels.foreach_set(px.ravel()); im.pack()      # left hair, right skin (close_under)
