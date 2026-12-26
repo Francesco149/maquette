@@ -904,7 +904,7 @@ def merge(ws):
         if o.type == 'MESH' and o.data.shape_keys and 'fit' not in o.data.shape_keys.key_blocks: o.data.shape_keys.animation_data_create()
     json.dump(out, open(ws + '/out/anim.json', 'w')); only_tracks(list(out) + [n + '_lod' for n in out])
     for a in bpy.data.actions: a.use_fake_user = True
-    bpy.ops.wm.save_as_mainfile(filepath=ws + '/out/anim.blend'); export(ws + '/out/anim.glb', list(out)); export(ws + '/out/anim_lod.glb', [n + '_lod' for n in out]); [prop.stamp(ws + f'/out/{q}.glb', out) for q in ('anim', 'anim_lod')]
+    bpy.ops.wm.save_as_mainfile(filepath=ws + '/out/anim.blend'); yield_.shed(bpy); export(ws + '/out/anim.glb', list(out)); export(ws + '/out/anim_lod.glb', [n + '_lod' for n in out]); [prop.stamp(ws + f'/out/{q}.glb', out) for q in ('anim', 'anim_lod')]
     print('EXPORTED anim.glb, anim_lod.glb:', ', '.join(f'{n} {d["frames"]}' for n, d in out.items()))
 
 if __name__ == '__main__':

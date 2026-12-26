@@ -982,7 +982,7 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
 
     def run(s):
         s.classify(); s.skeleton(); mantle.chains(s); s.hair_chains(); s.sleeve_chains(); s.allowance(); s.trim_lining(); s.skirt_chains(); s.lift_inner(); s.tail_chains(); fasten.cape(s); s.helpers(); soft.bones(s); yield_.bones(s); s.build_armature(); s.weights = {}; s.girth()
-        s.skin_weights(); s.cloth_weights(); s.armholes(); mantle.sewn(s); s.tuck(); s.layers(); s.eased(); fasten.sewn(s); s.hair_weights(); s.tail_weights(); s.helper_weights(); fasten.elbow(s); s.lining(); s.turned_in(); s.under(); s.ornaments(); s.sewn_on(); soft.weigh(s); yield_.weigh(s); mantle.weigh(s); s.mount(); fasten.solid(s); fasten.ends(s); s.feet(); s.bind(); s.slim(); fasten.tucked(s); s.rehearse()
+        s.skin_weights(); s.cloth_weights(); s.armholes(); mantle.sewn(s); s.tuck(); s.layers(); s.eased(); fasten.sewn(s); s.hair_weights(); s.tail_weights(); s.helper_weights(); fasten.elbow(s); s.lining(); s.turned_in(); s.under(); s.ornaments(); s.sewn_on(); soft.weigh(s); yield_.weigh(s); mantle.weigh(s); s.mount(); fasten.solid(s); fasten.ends(s); s.feet(); s.bind(); s.slim(); yield_.hide(s); fasten.tucked(s); s.rehearse()
         hum = {b: b for b in s.bones if not any(b.startswith(c + '.') for c in s.chains) and not b.endswith(('Helper', 'Twist', 'Soft')) and not b.startswith(('sleeve_', 'mantle', 'cuff'))}
         from mq import hands, prop; HI = s.info.get('held') or {}; hm = [o for n, o in s.ob.items() if n.startswith('hand') and s.V(n)[:, 0].mean() > 0]
         shapes = holds = {}
