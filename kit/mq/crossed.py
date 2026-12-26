@@ -8,6 +8,26 @@ from mq import hems
 ARM = ('UpperArm', 'LowerArm', 'Elbow', 'Forearm', 'Hand', 'Thumb', 'Index', 'Middle', 'Ring', 'Little'); WORDS = (('UpperArm', 'upper arm'), ('Elbow', 'elbow'), ('LowerArm', 'forearm'), ('Forearm', 'forearm'))
 LEAST = 3; WIDE = .008; SINK = .004; OUT = .0015                                       # crossings, how far apart, that count; so far a leg may stand out unseen
 
+class Bow:
+    """A solid thing behind her (rig.json `wide`) for clip.py's arm solve: how deep an upper arm in its sleeve is in it or beyond it. The trunk's hull knows it only in steps of 15 degrees, and arms as thick as their skin: a puffed sleeve swinging back in a walk came through the loops."""
+    def __init__(s, C, fat):
+        from collections import Counter
+        from mathutils.bvhtree import BVHTree
+        s.C, s.fat = C, fat; V, F, on = [], [], Counter()
+        for n in C.RIGI.get('wide') or ():
+            o = C.bpy.data.objects.get(n)
+            if o is None: continue
+            gi = {g.index: g.name for g in o.vertex_groups}; F += [tuple(i + len(V) for i in p.vertices) for p in o.data.polygons]; V += [v.co[:] for v in o.data.vertices]
+            for v in o.data.vertices: on.update({gi[g.group]: g.weight for g in v.groups if not gi[g.group].endswith('Soft')})
+        s.t = BVHTree.FromPolygons(V, F) if F else None; s.b = on.most_common(1)[0][0] if on else None
+    def pen(s, sd):
+        if s.t is None: return -1.
+        C = s.C; nm = C.SIDES[sd][0]; r = C.cap_of(nm + 'UpperArm') * s.fat; a, b = C.wpos(nm + 'UpperArm'), C.wpos(nm + 'UpperArm', 'tail'); M = C.B[s.b].matrix_local @ C.P[s.b].matrix.inverted() @ C.arm.matrix_world.inverted(); w = -1.
+        for u in (.35, .55, .75, .95):
+            p = M @ a.lerp(b, u); c, n, _, d = s.t.find_nearest(p, .12)
+            if c is not None: w = max(w, r + d if (p - c).dot(n) < 0 or p.y > c.y and abs(p.x - c.x) < d * .5 else r - d)      # behind it is as wrong as in it
+        return w
+
 class Trims:
     def __init__(s, K):
         s.K = K; info, cls = K.info, K.cls; s.arms = {}; s.base = set(); s.trims = []

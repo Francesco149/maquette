@@ -16,7 +16,7 @@ import bpy, sys, os, json, math, pickle
 import numpy as np
 from mathutils import Vector, Quaternion, Matrix
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
-from mq import motion, sleeve, soft, yield_, steady, library, hands, prop, fall, armfacts, lies, mantle, slip, hems
+from mq import motion, sleeve, soft, yield_, steady, library, hands, prop, fall, armfacts, lies, mantle, slip, hems, crossed
 from mq.motion import set_world, rest_dir, reset, rot
 
 arm = bpy.data.objects['rig']; P = arm.pose.bones; B = arm.data.bones; RIGI = None
@@ -277,11 +277,12 @@ def arm_points(sd, tips=False):
     if tips and not HANDS.get(sd): pts += [(wpos(nm + f + g, 'tail'), .005) for f in ('Index', 'Middle', 'Little') for g in ('Intermediate', 'Distal') if nm + f + g in P] + [(wpos(nm + 'Thumb' + g, 'tail'), .009) for g in ('Proximal', 'Distal') if nm + 'Thumb' + g in P]      # a hand hanging at her side curls into her skirt
     return pts
 
+BOW = []
 def arm_pen(sd, pad, tips=False):
     worst = 0.
     for p, r in arm_points(sd, tips):
         pen, _ = hull_pen(p, pressed=True); worst = max(worst, pen + r + pad)
-    return worst
+    return max(worst, BOW[0].pen(sd) + .002) if BOW else worst
 
 # Contacts. No frame decides anything by itself: where arm or hand would be inside her, a slow curve over the whole clip moves it (Gleicher's motion displacement maps: a correction may not be faster than
 # what it corrects). A curve cannot fit every frame to the millimetre, and need not: a millimetre in cloth nobody sees, a hand that jumps one everybody.
@@ -306,7 +307,7 @@ def need_arm(sd, out, fwd, twist, bend, pad, put, tips=False):
     put(out, fwd)
     if arm_pen(sd, pad, tips) <= 0: return 0., 0.
     sg = 1 if fwd - REST['arm' + sd][1] >= 0 else -1; best = None            # push the way the arm already swings: never flips front to back
-    for do, df in ((1, 0), (.8, sg * .6), (.4, sg * .9), (0, sg)):
+    for do, df in ((1, 0), (.8, sg * .6), (.4, sg * .9), (0, sg)) + (((.8, .6), (.4, .9), (0, 1)) if BOW and sg < 0 else ()):      # (back into a bow behind her: less far back)
         lo, hi = 0., None
         for r in (4., 9., 16., 25., 38.):
             put(out + do * r, fwd + df * r)
@@ -876,7 +877,7 @@ def load_clips(ws):
     import glob
     from mq import moves, adjust; adjust.BODY = BODY
     env = {'Clip': Clip, 'math': math, 'BODY': BODY}; moves.WS = ws; moves.Clip, moves.BODY, moves.chan, moves.ankle_up = Clip, BODY, chan, lambda pitch: sole_at('L', (0, 0), 0., pitch).z; env['moves'] = moves
-    measure_fold(moves)
+    BOW[:] = [crossed.Bow(NS, moves._fat(moves._k()))] if RIGI.get('wide') else []; measure_fold(moves)
     for f in [ws + '/clips.py'] + sorted(glob.glob(ws + '/clips/*.py')):
         if os.path.exists(f): exec(compile(open(f).read(), os.path.basename(f), 'exec'), env)
     return env
