@@ -85,7 +85,7 @@ def main(clip, draft, fast, anyway):
         J['notes'] = [l for l in blender(B + '.blend', 'fall', WS, clip, word(J['now']), '--put', log=log) if not l.startswith('PUT')]
         J['notes'] += [f"NOTE {clip}: {p}, {len(S[p])} takes: " + (f"the best has {S[p][str(J['now'][p])]} frames with a fault. More takes will not help: give the arm more room, or the move a frame or two" if S[p][str(J['now'][p])] else f"take {J['now'][p]} is clean") for p in sheets if len(S[p]) > 1]
         [os.remove(p) for p in glob.glob(B + '.takes/trunk*')]
-    if sheets or any(json.load(open('out/rig.json')).get(k) for k in ('mantle', 'cuffs')): J['notes'] = J['notes'] + [l for l in blender(B + '.blend', 'mantle', WS, clip, log=log)]
+    if sheets or any(json.load(open('out/rig.json')).get(k) for k in ('mantle', 'cuffs', 'riders')): J['notes'] = J['notes'] + [l for l in blender(B + '.blend', 'mantle', WS, clip, log=log)]
     open(log, 'w').write('\n'.join(J['baked'] + J['notes']) + '\n'); say(J['notes'])
     with ThreadPoolExecutor(JOBS) as ex: L = list(ex.map(lambda f: f(), [lambda: blender(B + '.blend', 'anim_check', WS, clip, log=check)] + pics))[0]      # and all of it together, once, while it is drawn
     say(L)
