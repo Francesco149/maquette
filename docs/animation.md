@@ -56,6 +56,8 @@ A long thin lock pushed off her clothes point by point goes into a bow on one si
 and from the ribbon near its end on it is one solid thing with one bone. `wear.py` lays cords last, over all she has on; `rig.py` gives them bones of about 55 thousandths of her height, up to nine and one for the end; in a clip it hangs plumb whatever her head does, and is kept off what lies under it as seen
 from outside: the nearest surface alone does not know the right side of a bow. A curtain of hair goes over a tail as one soft hill, all its locks the same way. Where a tail is long and curls up beside her hair, a cage in the look gives it a place of its own: `"cage": {"tail/NAME": {"chest": {"front": 20}}}`.
 
+A sleeve that ends about the elbow has nine bones and is laid by the same file. A still pose (`poses`, `lab`) lays both as a clip does (`mantle.still`): left to their parent bones they show a stretch no clip has.
+
 ## A garment slipped off one shoulder
 
 Its armhole lies a third of the way down the upper arm. Sewn to collarbone and trunk like any other it stands still while the arm swings, and with a hand on her hip the arm leaves it over the edge. `kit/mq/slip.py` finds such a side by itself (the top of the armhole more than

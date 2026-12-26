@@ -225,12 +225,13 @@ def fit(P, W, Y, T=None, its=10, base=0.):
             w = W[:, k]; m = w > .02; q = (Y[m] - (Z[m] - C[k][m])) / w[m, None, None]; near = np.einsum('fij,vj->vfi', T[:, k, :3], h[m]); T[:, k] = rigid(P[m], .85 * q + .15 * near, w[m] ** 2 + 1e-5, A[:, k]); c = np.einsum('v,fij,vj->vfi', w, T[:, k, :3], h); Z += c - C[k]; C[k] = c
     return T, Z
 
-def lay(arm, ws, clip):
+def lay(arm, info, Ms, R, loop, clip):
+    """The capes and collars -> [their bones, the keys (frames x bones x 4 x 4), against the parent], what to say"""
     import bpy
-    info = json.load(open(ws + '/out/rig.json')); M = info.get('mantle')
-    if not M: return None
-    Ms, R = poses(arm, clip); n = len(Ms); B = arm.data.bones; names = [b.name for b in B]; bi = {b: i for i, b in enumerate(names)}; inv = np.linalg.inv(R)
-    S = Ms @ inv[None]; loop = bool(json.load(open(f'{ws}/out/anim/{clip}.json'))[clip].get('loop')); O = [bpy.data.objects[p] for p in M['parts']]; V = [np.array([v.co for v in o.data.vertices]) for o in O]; off = np.cumsum([0] + [len(v) for v in V]); X = np.vstack(V)
+    M = info.get('mantle')
+    if not M: return None, []
+    n = len(Ms); B = arm.data.bones; names = [b.name for b in B]; bi = {b: i for i, b in enumerate(names)}; inv = np.linalg.inv(R)
+    S = Ms @ inv[None]; O = [bpy.data.objects[p] for p in M['parts']]; V = [np.array([v.co for v in o.data.vertices]) for o in O]; off = np.cumsum([0] + [len(v) for v in V]); X = np.vstack(V)
     F = np.array([(p.vertices[0] + k, p.vertices[i] + k, p.vertices[i + 1] + k) for o, k in zip(O, off) for p in o.data.polygons for i in range(1, len(p.vertices) - 1)]); P, w, E, l = welded(X, F); one = np.zeros(len(P), int); one[w] = np.arange(len(w)); mb = [bi[b] for b in M['bones']]; W = np.vstack([table(o, {b: i for i, b in enumerate(M['bones'])}) for o in O])[one]; a = np.array(M['share'])[one]
     def carried():
         sk = bpy.data.objects['body']; from scipy.spatial import cKDTree
@@ -248,9 +249,9 @@ def lay(arm, ws, clip):
     O = want - X0
     for _ in range(6): O = .25 * O[:, pv] + .5 * O + .25 * O[:, nx]      # the last word is time's: what differs from the way trunk and arm carry it changes slowly
     T, Z = fit(P, W, X0 + O, T, 4); deep = U.push(Z, MOST)[1]; pace = np.linalg.norm(Z[:, nx] - 2 * Z + Z[:, pv], axis=2)[:, 1:-1].max(); base = np.linalg.norm(X0[:, nx] - 2 * X0 + X0[:, pv], axis=2)[:, 1:-1].max(); st = np.linalg.norm(Z[E[:, 0]] - Z[E[:, 1]], axis=2) / np.maximum(l, .004)[:, None]
-    par = [bi[B[b].parent.name] for b in M['bones']]; G = T @ R[mb][None]; rest = np.linalg.inv(R[par]) @ R[mb]; Lc = np.linalg.inv(rest)[None] @ np.linalg.inv(Ms[:, par]) @ G; np.savez(f'{ws}/out/anim/{clip}.mantle.npz', bones=M['bones'], L=Lc)
+    par = [bi[B[b].parent.name] for b in M['bones']]; G = T @ R[mb][None]; rest = np.linalg.inv(R[par]) @ R[mb]; Lc = np.linalg.inv(rest)[None] @ np.linalg.inv(Ms[:, par]) @ G
     say = f"NOTE {clip}: {', '.join(M['parts'])} laid over shoulders and arms: {first * 1000:.0f} mm deep as carried, {np.percentile(deep, 50) * 1000:.1f} (worst frame {deep.max() * 1000:.0f}) as laid, off the wish of the cloth by {np.linalg.norm(Z - Y, axis=2).mean() * 1000:.1f}; quickest change {pace * 1000:.1f} mm a frame (carried {base * 1000:.1f}), threads up to {np.percentile(st, 99.5):.2f}"
-    print(say, flush=True); return say
+    return (M['bones'], Lc), [say]
 
 def bags(arm, ws, clip, least=.75):
     """A long sleeve's bag under an arm that hangs. Hung from one steep line, real cloth falls together to a cord behind her hand; nobody draws it so: a kimono's sleeve stays a broad flat bag. Where the fallen one is pinched (narrower than `least` of its cut) it is carried
@@ -284,12 +285,12 @@ def bags(arm, ws, clip, least=.75):
     elif os.path.exists(f): os.remove(f)
     return say
 
-def shorts(arm, ws, clip):
-    """The short sleeves of a clip: sewn to the blouse all round, they go where the upper arm points and never roll with it, hang a little, and lie off arm and body."""
+def shorts(arm, info, Ms, R, loop, clip):
+    """The short sleeves: sewn to the blouse all round, they go where the upper arm points and never roll with it, hang a little, and lie off arm and body. -> as lay"""
     import bpy
-    info = json.load(open(ws + '/out/rig.json')); H = info.get('cuffs') or {}; say = []; out_b, out_L = [], []
-    if not H: return []
-    Ms, R = poses(arm, clip); n = len(Ms); B = arm.data.bones; names = [b.name for b in B]; bi = {b: i for i, b in enumerate(names)}; S = Ms @ np.linalg.inv(R)[None]; loop = bool(json.load(open(f'{ws}/out/anim/{clip}.json'))[clip].get('loop')); seg = lambda b: (R[bi[b]][:3, 3], np.array(B[b].tail_local)); ch = S[:, bi['upperChest'], :3, :3]
+    H = info.get('cuffs') or {}; say = []; out_b, out_L = [], []
+    if not H: return None, []
+    n = len(Ms); B = arm.data.bones; names = [b.name for b in B]; bi = {b: i for i, b in enumerate(names)}; S = Ms @ np.linalg.inv(R)[None]; seg = lambda b: (R[bi[b]][:3, 3], np.array(B[b].tail_local)); ch = S[:, bi['upperChest'], :3, :3]
     for part, c in H.items():
         o = bpy.data.objects[part]; V = np.array([v.co for v in o.data.vertices]); F = np.array([(p.vertices[0], p.vertices[i], p.vertices[i + 1]) for p in o.data.polygons for i in range(1, len(p.vertices) - 1)]); P, w, E, l = welded(V, F); one = np.zeros(len(P), int); one[w] = np.arange(len(w)); f = np.array(c['held'])[one]; W = table(o, bi)[one]; mb = [bi[b] for b in c['bones']]; fixed = W.copy(); fixed[:, mb] = 0; ua = bi[c['side'] + 'UpperArm']
         t = bpy.data.objects[c['to']]; from scipy.spatial import cKDTree
@@ -299,8 +300,19 @@ def shorts(arm, ws, clip):
         U = Under([x for x in bpy.data.objects if info['classes'].get(x.name) == 'skin' or x.name == c['to']], info, bi, S, P, [seg(b) for b in ('hips', 'spine', 'chest', 'upperChest', 'neck', 'leftUpperArm', 'leftLowerArm', 'rightUpperArm', 'rightLowerArm') if b in bi])
         for L in U.L: L['off'] = np.where(f > .5, -FAR, np.minimum(L['off'], GAP * .6))
         Y = solve(P, E, l, X0, .03 + .9 * f ** 2, U, loop, fall=.4 * FALL * (1 - f)[:, None]); base = skinned(P, fixed, S); G, Z = fit(P, W[:, mb], Y, base=base); par = [ua] * len(mb)
-        out_b += c['bones']; out_L.append(np.linalg.inv(np.linalg.inv(R[par]) @ R[mb])[None] @ np.linalg.inv(Ms[:, par]) @ (G @ R[mb][None])); say.append(f'NOTE {clip}: {part} hangs from its armhole and goes where the arm points; its bones miss that by {np.linalg.norm(Z - Y, axis=2).mean() * 1000:.1f} mm, {U.push(Z, MOST)[1].max() * 1000:.0f} mm in arm or body at most'); print(say[-1], flush=True)
-    np.savez(f'{ws}/out/anim/{clip}.cuffs.npz', bones=out_b, L=np.concatenate(out_L, 1)); return say
+        out_b += c['bones']; out_L.append(np.linalg.inv(np.linalg.inv(R[par]) @ R[mb])[None] @ np.linalg.inv(Ms[:, par]) @ (G @ R[mb][None])); say.append(f'NOTE {clip}: {part} hangs from its armhole and goes where the arm points; its bones miss that by {np.linalg.norm(Z - Y, axis=2).mean() * 1000:.1f} mm, {U.push(Z, MOST)[1].max() * 1000:.0f} mm in arm or body at most')
+    return (out_b, np.concatenate(out_L, 1)), say
+
+LAID = (('cuffs', shorts), ('mantle', lay))
+def still(arm, info):
+    """The same in a still pose (poses, lab). Left to their parents they stood there as no clip shows them: stiff as the arm, drawn out to four times their length at the armhole of a raised one."""
+    import bpy
+    from mathutils import Matrix
+    R = np.array([np.array(b.matrix_local) for b in arm.data.bones])
+    for w, go in LAID:
+        if not info.get(w): continue
+        bpy.context.view_layer.update(); (B, L), _ = go(arm, info, np.repeat(np.array([[np.array(b.matrix) for b in arm.pose.bones]]), 3, 0), R, False, 'pose')
+        for b, m in zip(B, L[1]): arm.pose.bones[b].matrix_basis = Matrix(m.tolist())
 
 def put(arm, ws, clip, lod=False, what='mantle'):
     """The keys of its bones into the clip (or its simple version: the bones are keyed against their parents, and the body is the same)."""
@@ -321,6 +333,8 @@ if __name__ == '__main__':
     from mq import deps
     A = sys.argv[sys.argv.index('--') + 1:]; ws, clip = os.path.abspath(A[0]), A[1]; arm = bpy.data.objects['rig']
     said = bags(arm, ws, clip); put(arm, ws, clip, what='bags') if said else None      # first what hangs from the arms, then what lies on them
-    if shorts(arm, ws, clip): put(arm, ws, clip, what='cuffs'); said = True
-    if lay(arm, ws, clip): put(arm, ws, clip); said = True
+    info = json.load(open(ws + '/out/rig.json')); loop = bool(json.load(open(f'{ws}/out/anim/{clip}.json'))[clip].get('loop'))
+    for w, go in LAID:
+        if not info.get(w): continue
+        (names, L), say = go(arm, info, *poses(arm, clip), loop, clip); print('\n'.join(say), flush=True); np.savez(f'{ws}/out/anim/{clip}.{w}.npz', bones=names, L=L); put(arm, ws, clip, what=w); said = True
     if said: bpy.context.preferences.filepaths.save_version = 0; bpy.ops.wm.save_as_mainfile(filepath=f'{ws}/out/anim/{clip}.blend', copy=True)
