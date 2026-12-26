@@ -302,7 +302,8 @@ def shorts(arm, info, Ms, R, loop, clip):
         swing = at[None] + np.einsum('fij,vj->vfi', Q, P - a); X0 = f[:, None, None] * skinned(P, TW, S) + (1 - f)[:, None, None] * swing
         U = Under([x for x in bpy.data.objects if info['classes'].get(x.name) == 'skin' or x.name == c['to']], info, bi, S, P, [seg(b) for b in ('hips', 'spine', 'chest', 'upperChest', 'neck', 'leftUpperArm', 'leftLowerArm', 'rightUpperArm', 'rightLowerArm') if b in bi])
         for L in U.L: L['off'] = np.where(f > .5, -FAR, np.minimum(L['off'], GAP * .6))
-        Y = solve(P, E, l, X0, .03 + .9 * f ** 2, U, loop, fall=.4 * FALL * (1 - f)[:, None]); base = skinned(P, fixed, S); G, Z = fit(P, W[:, mb], Y, base=base); par = [ua] * len(mb)
+        Y = solve(P, E, l, X0, .03 + .9 * f ** 2, U, loop, fall=.4 * FALL * (1 - f)[:, None]); base = skinned(P, fixed, S); G, Z = fit(P, W[:, mb], Y, base=base); par = [ua] * len(mb); want = Y; i = np.arange(n); pv, nx = ((i - 1) % n, (i + 1) % n) if loop else (np.maximum(i - 1, 0), np.minimum(i + 1, n - 1))
+        for _ in range(4): D = U.push(Z, MOST)[0] * (f < .999)[:, None, None]; D = .25 * D[:, pv] + .5 * D + .25 * D[:, nx]; want = want + .25 * D[:, pv] + .5 * D + .25 * D[:, nx]; G, Z = fit(P, W[:, mb], want, G, 4, base)      # what the bones missed of it, asked for again
         out_b += c['bones']; out_L.append(np.linalg.inv(np.linalg.inv(R[par]) @ R[mb])[None] @ np.linalg.inv(Ms[:, par]) @ (G @ R[mb][None])); say.append(f'NOTE {clip}: {part} hangs from its armhole and goes where the arm points; its bones miss that by {np.linalg.norm(Z - Y, axis=2).mean() * 1000:.1f} mm, {U.push(Z, MOST)[1].max() * 1000:.0f} mm in arm or body at most')
     return (out_b, np.concatenate(out_L, 1)), say
 
