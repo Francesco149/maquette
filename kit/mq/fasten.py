@@ -1,8 +1,8 @@
 """What is fastened to something, and stays in one piece: used by wear.py (a look put together) and rig.py (its weights).
 
 A bow, a badge, a bag with its flap and the parcel in it are solid: another figure under them moves, turns or sizes them, it never bends them. Every point sent its own way by the flesh beneath and by the layers it has to clear, a bag's flap was a crumpled leaf. So:
-  groups   which parts of an item are one solid thing: what its words (`on:...`) say is stiff and touches, unless it goes round her (a breastplate takes her shape, a cuff her wrist)
-  hold     each such thing brought back to its own shape where the cloth round it went, and out of that cloth as a whole
+  groups   which parts of an item are one solid thing: what its words (`on:...`) say is stiff and touches, unless it goes round her (a breastplate takes her shape, a cuff her wrist); and with it whatever lies on it (whole)
+  hold     each such thing brought back to its own shape where the cloth round it went, out of that cloth as a whole; it never turns by more than the cloth does (points sent out of the cloth one by one turned a button by 29 degrees and a ladle by 27)
   tie      a bow that was cut from what it was tied round (a sleeve this one does not wear) hung in the air and each of its loops went with whatever was nearest: it gets a band of its own round the limb it was made for, and is seated on it
   sewn     a sleeve in one piece with nothing (`suit` on one arm) is the bodice's at the seam and its arm's further out, and nothing of the flank beside it
   cape     cloth that hangs over plates which ride on an arm keeps clear of them wherever that arm goes"""
@@ -28,13 +28,28 @@ def groups(X, kinds, J, said=(), near=.006, most=.26):
         g = [left.pop(0)]
         for a in g: more = [b for b in left if kinds[b] == kinds[a] and T[a].query(X[b])[0].min() < near]; g += more; left = [b for b in left if b not in more]
         out.append(g)
-    return out
+    return whole(out, kinds)
+
+def whole(G, kinds):
+    """What lies on a solid thing by its own word is part of that thing: a card on its board, each fitted for itself, sank half into it. -> the groups, joined"""
+    G = [list(g) for g in G]
+    for g in list(G):
+        to = {w.split(':', 1)[1] for n in g if (w := kinds.get(n, '')).startswith(('on:', 'over:'))}; h = next((h for h in G if h is not g and to & set(h)), None)
+        if h is not None: h += [n for n in g if n not in h]; G = [q for q in G if q is not g]
+    return G
+
+def degrees(R): return math.degrees(math.acos(max(-1., min(1., (np.trace(R) - 1) / 2))))
+def cloth_turn(a, g, X0, X, reach=.03, far=.06):
+    """How the cloth round a solid thing (points a, parts g) turned; none where there is hardly any."""
+    from mq import fit as K; by = [i for i in range(len(X)) if i not in g and np.ptp(X0[i], 0).max() > .08]
+    if not by: return
+    p, q = np.vstack([X0[i] for i in by]), np.vstack([X[i] for i in by]); d = sort.KD(a).query(p)[0]; r = max(reach, float(np.sort(d)[min(11, len(d) - 1)])); return K.turn(p[d <= r], q[d <= r])[0] if r < far and len(d) > 11 else None
 
 def hold(G, X0, X, F, skin0, skin, straps=(), gap=.001, most=.012):
     """G: groups of numbers; X0, X: the points of every part before and after another figure came under them; F: faces; skin0, skin: her surface then and now (trees); straps: numbers of what such a thing may hang from: its end goes along. -> new points, how far the furthest had been bent"""
     from mq import fit as K; X = list(X); bent = 0.
     for g in G:
-        a, b = np.vstack([X0[i] for i in g]), np.vstack([X[i] for i in g]); R = K.rigid(a, b, .9, 1.25); Y = R(a); Y0 = Y; near = {i: sort.KD(a).query(X0[i])[0] for i in straps if i not in g}; bent = max(bent, float(np.linalg.norm(Y - b, axis=1).max())); box = lambda P, q: ((P > q.min(0) - .03) & (P < q.max(0) + .03)).all(1).any(); by = [i for i in range(len(X)) if i not in g and not (i in near and near[i].min() < .008) and np.ptp(X0[i], 0).max() > .08 and box(X0[i], a)]
+        a, b = np.vstack([X0[i] for i in g]), np.vstack([X[i] for i in g]); c = cloth_turn(a, g, X0, X); m = c is not None and degrees(K.turn(a, b)[0]) > degrees(c) + 5; R = K.rigid(a, b, .9, 1.25, by=a @ c.T if m else None, most=0); Y = R(a); Y0 = Y; near = {i: sort.KD(a).query(X0[i])[0] for i in straps if i not in g}; bent = max(bent, float(np.linalg.norm(Y - b, axis=1).max())); box = lambda P, q: ((P > q.min(0) - .03) & (P < q.max(0) + .03)).all(1).any(); by = [i for i in range(len(X)) if i not in g and not (i in near and near[i].min() < .008) and np.ptp(X0[i], 0).max() > .08 and box(X0[i], a)]
         for t0, t1 in [(skin0, skin)] + [(K.tree(X0[i], F[i]), K.tree(X[i], F[i])) for i in by]:
             d0 = np.nan_to_num(K.closest(t0, a, .03)[2], nan=.03)
             for _ in range(4):
