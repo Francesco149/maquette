@@ -150,7 +150,7 @@ def together(rig, Y, W0, WY, out, far=.045):
             if not len(i): continue
             d, q = K[o].query(P[i], 4); g = 1 / (d + .002) ** 2; g = g / g.sum(1, keepdims=True); src, dst, f = at[o][q], at[n][i], c[i]
             for M in (W0, WY): M[dst] = M[dst] * (1 - f[:, None]) + np.einsum('ij,ijk->ik', g, M[src]) * f[:, None]
-            t = WY[dst].sum(1); WY[dst] *= (out['s'][dst] / np.maximum(t, 1e-9))[:, None]; WY[dst[t < 1e-6]] = 0; out['s'][dst] = WY[dst].sum(1)      # as deep as its own room, not the other's: pressed in with a coat, a wrap went into her belly right beside the coat's hem
+            t = WY[dst].sum(1); out['s'][dst] = np.maximum(out['s'][dst], out['room'][dst] * f); WY[dst] *= (out['s'][dst] / np.maximum(t, 1e-9))[:, None]; WY[dst[t < 1e-6]] = 0; out['s'][dst] = WY[dst].sum(1)      # as deep as its own room, not the other's: pressed in with a coat, a wrap went into her belly right beside the coat's hem. (Its own room, also where it hung on her shoulder until now: a shirt's side stayed where it was under a vest pressed in by 30 mm)
             out['moved'][dst] = True; took.setdefault(n, []).append(f'{o} {len(i)}')
     if took: print('RIGGED yield: goes with what covers it:', '; '.join(f'{n} with {", ".join(v)}' for n, v in took.items()))
 
@@ -164,19 +164,19 @@ def weigh(rig):
     if not rig.give: return
     nest(rig)
     from scipy.spatial import cKDTree
-    Y = _cloud(rig); B = list(rig.give); kd = cKDTree(np.array([rig.give[b]['u'] for b in B])); K = min(4, len(B)); D, I = kd.query(Y['U'], K); w = np.maximum(1 - D / np.maximum(D[:, -1:], 1e-9), 0) ** 1.5; w[Y['s'] <= 0] = 0; w /= np.maximum(w.sum(1, keepdims=True), 1e-9); out = {k: [] for k in ('X', 's', 'g', 'm', 'sd', 'part')}; names = sorted({c for n in Y['N'] if n in rig.weights for c in rig.weights[n][0]}); W0, WY = [], []
+    Y = _cloud(rig); B = list(rig.give); kd = cKDTree(np.array([rig.give[b]['u'] for b in B])); K = min(4, len(B)); D, I = kd.query(Y['U'], K); w = np.maximum(1 - D / np.maximum(D[:, -1:], 1e-9), 0) ** 1.5; w[Y['s'] <= 0] = 0; w /= np.maximum(w.sum(1, keepdims=True), 1e-9); out = {k: [] for k in ('X', 's', 'room', 'g', 'm', 'sd', 'part')}; names = sorted({c for n in Y['N'] if n in rig.weights for c in rig.weights[n][0]}); W0, WY = [], []
     for j, n in enumerate(Y['N']):
         if n not in rig.weights: continue                                # it sits on another part and takes that one's
         c = slice(Y['at'][j], Y['at'][j + 1]); nm, W = rig.weights[n]; W = np.asarray(W, float); W = W / np.maximum(W.sum(1, keepdims=True), 1e-9); trunk = np.array([not any(x in b for x in ('Arm', 'Hand', 'Shoulder', 'Elbow')) for b in nm]); s = Y['s'][c] * (W[:, trunk].sum(1) if trunk.any() else 0); s = np.where(s < .02, 0, s); F = np.zeros((len(W), len(B))); np.put_along_axis(F, I[c], w[c] * s[:, None], 1)
         E = np.zeros((len(W), len(names))); [E.__setitem__((slice(None), names.index(b)), E[:, names.index(b)] + W[:, i]) for i, b in enumerate(nm)]
-        W0.append(E); WY.append(F); [out[k].append(v) for k, v in dict(X=Y['X'][c], s=s, g=Y['g'][c], m=Y['m'][c], sd=Y['sd'][c], part=np.full(len(W), j)).items()]
+        W0.append(E); WY.append(F); [out[k].append(v) for k, v in dict(X=Y['X'][c], s=s, room=np.where(Y['s'][c] < .02, 0, Y['s'][c]), g=Y['g'][c], m=Y['m'][c], sd=Y['sd'][c], part=np.full(len(W), j)).items()]
     if not W0: return
     W0, WY, out = np.vstack(W0), np.vstack(WY), {k: np.concatenate(v) for k, v in out.items()}; together(rig, Y, W0, WY, out)
     for j in np.unique(out['part']):
         c = out['part'] == j; W = np.hstack([W0[c] * (1 - out['s'][c][:, None]), WY[c]]); k = W.max(0) > 1e-4
         if WY[c].max() > 0 or out['moved'][c].any(): rig.weights[Y['N'][j]] = ([b for b, q in zip(names + B, k) if q], W[:, k])
     resewn(rig); alike(rig)
-    np.savez(rig.ws + '/out/yield.npz', names=names, bones=B, parts=Y['N'], W0=W0, WY=WY, row=[rig.give[b]['row'] for b in B], col=[rig.give[b]['col'] for b in B], **{k: v for k, v in out.items() if k != 'moved'}); q = out['s'] > .4
+    np.savez(rig.ws + '/out/yield.npz', names=names, bones=B, parts=Y['N'], W0=W0, WY=WY, row=[rig.give[b]['row'] for b in B], col=[rig.give[b]['col'] for b in B], **{k: v for k, v in out.items() if k not in ('moved', 'room')}); q = out['s'] > .4
     print(f"RIGGED yield: {len(B)} bones over {', '.join(Y['N'][j] for j in np.unique(out['part'][q]))}: room up to {out['g'][q].max() * 1000:.0f} mm, half of it over {np.median(out['g'][q]) * 1000:.0f}")
 
 def inside(rig):
@@ -233,7 +233,8 @@ def hide(rig, skin=.028, cloth=.02):
         X = rig.V(n); o = rig.ob[n]
         if not under.any(): return
         deep = under & (cKDTree(X[~under]).query(X)[0] > margin if (~under).any() else True)
-        if rig.cls[n] == 'skirt' and (~under).any(): k = cKDTree(X[~under]); deep &= [not any(X[~under][j, 2] < X[i, 2] - .004 for j in k.query_ball_point(X[i], .05)) for i in range(len(X))]      # a coat's hem lifts off the skirt below it further than a vest's off its own shirt; f = [all(deep[i] for i in p.vertices) for p in o.data.polygons]
+        if rig.cls[n] == 'skirt' and (~under).any(): k = cKDTree(X[~under]); deep &= [not any(X[~under][j, 2] < X[i, 2] - .004 for j in k.query_ball_point(X[i], .05)) for i in range(len(X))]      # a coat's hem lifts off the skirt below it further than a vest's off its own shirt
+        f = [all(deep[i] for i in p.vertices) for p in o.data.polygons]
         if sum(f): at = o.data.attributes.new('mq_hidden', 'BOOLEAN', 'FACE'); at.data.foreach_set('value', f); said.append(f'{n} {sum(f)} of {len(f)}')
     V = rig.V('body'); F = rig.tri('body'); deep = np.zeros(len(V), bool)
     if rig.suited.any(): deep |= rig.suited & (cKDTree(V[~rig.suited]).query(V)[0] > skin)
