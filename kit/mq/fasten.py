@@ -115,7 +115,8 @@ def wear(IT, CL, X0, skin0, bare, bones, joints, slots, parts):
     note, new = [], []; at = {id(o): k for k, o in enumerate(CL)}; F = [[tuple(p.vertices) for p in o.data.polygons] for o in CL]; X1 = [K.xyz(o) for o in CL]; soft_ = [i for i in IT if i['slot'] in slots]; X = X1
     depth = lambda i, n, k=0: k if k > 8 or not (w := i.get('kinds', {}).get(n, '')).startswith('over:') else depth(i, w[5:], k + 1); on = [(depth(i, n), at[id(o)], at[id(i['ob'][w[5:]])]) for i in soft_ for n, o in i['ob'].items() if (w := i.get('kinds', {}).get(n, '')).startswith('over:') and w[5:] in i['ob'] and i['kinds'].get(w[5:]) in ('cloth', 'suit')]      # (an apron's frill hangs from a skirt's folds, it does not lie on them)
     X, m = lie(X0, X, F, [(a, b) for _, a, b in sorted(on)]); m and note.append(f"{len(m)} pieces laid on their garment again, up to {max(x for _, x in m) * 1000:.0f} mm")
-    G = [[at[id(i['ob'][n])] for n in g if n in i['ob']] for i in soft_ for g in i['stiff']]; X, bent = hold([g for g in G if g], X0, X, F, skin0, bare(), [at[id(o)] for i in soft_ for n, o in i['ob'].items() if i.get('kinds', {}).get(n, '').startswith(('over:', 'span')) and np.ptp(K.xyz(o), 0).max() > .15]); bent > .001 and note.append(f'{len(G)} solid things brought back to their shape, bent by up to {bent * 1000:.0f} mm')
+    SK = {n: w for i in IT for n, w in i.get('kinds', {}).items()}           # (a sash's tails lie on the skirt and stay there: see ends)
+    G = [[at[id(i['ob'][n])] for n in g if n in i['ob']] for i in soft_ for g in i['stiff']]; X, bent = hold([g for g in G if g], X0, X, F, skin0, bare(), [at[id(o)] for i in soft_ for n, o in i['ob'].items() if (w := i.get('kinds', {}).get(n, '')).startswith(('over:', 'span')) and SK.get(w[5:]) != 'skirt' and np.ptp(K.xyz(o), 0).max() > .15]); bent > .001 and note.append(f'{len(G)} solid things brought back to their shape, bent by up to {bent * 1000:.0f} mm')
     for o, a, b in zip(CL, X1, X): d = b - a; np.abs(d).max(initial=0) > 1e-6 and C.through(o, lambda Q, d=d: Q + d)
     for i, g, b in lost(soft_, parts, bones):
         obs = [i['ob'][n] for n in g]; V, Q, own, k = [], [], [], 0
@@ -246,10 +247,10 @@ def elbow(s):
         s.weights[n] = (names, W); print(f'NOTE elbow of {n}: it ends {end * 1000:.0f} mm past it, the forearm has it from {end * 280:.0f} on')
 
 def ends(s, near=.008, fade=.08):
-    """Last, when every piece has its weights: a strap that lies on a vest and is sewn to a bag goes with the vest where it lies on it and with the bag at its ends."""
+    """Last, when every piece has its weights: a strap that lies on a vest and is sewn to a bag goes with the vest where it lies on it and with the bag at its ends. Not the tails of a sash that lie on a skirt: held by their knot above, their middle sank into the hip that was pushed out."""
     st = [n for n in s.kind if s.word(n) == 'on' and s.cls[n] == 'cloth']
     for n, k in s.kind.items():
-        if not k.startswith('over:') or np.ptp(s.V(n), 0).max() < .15 or round_her(s.V(n), {k: A(v) for k, v in s.J.items()}): continue
+        if not k.startswith('over:') or s.cls.get(k[5:]) == 'skirt' or np.ptp(s.V(n), 0).max() < .15 or round_her(s.V(n), {k: A(v) for k, v in s.J.items()}): continue
         X = s.V(n); at = [(m, d) for m in st if (d := s.sorted.tree(m).query(X)[0]).min() < near and k[5:] != m and s.end_of(m) != s.end_of(n) and np.ptp(s.V(m), 0).max() > .06]
         for m, d in at:
             f = ease(1.15 - sort.KD(X[d < near]).query(X)[0] / fade)[:, None]; nm, Wm = s.weights[m]; names, W = s.weights[n]; names = list(names); new = [b for b in nm if b not in names]; W = np.hstack([W / (W.sum(1, keepdims=True) + 1e-12), np.zeros((len(W), len(new)))]) * (1 - f); names += new; w = Wm.mean(0); w = w / w.sum()
