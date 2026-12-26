@@ -9,7 +9,7 @@ import math, os
 import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
-GAP = .0025; MOST = math.radians(50); ROUNDS = 7; FAR = .6                # cloth keeps this far off a leg (body heights); so far a column opens; looks; where a ray begins
+GAP = .0025; MOST = math.radians(50); ROUNDS = 12; FAR = .6                # cloth keeps this far off a leg (body heights); so far a column opens; looks; where a ray begins
 
 def skirts(info, objs): return [o for o in objs if o.type == 'MESH' and info['classes'].get(o.name) == 'skirt' and o.name in (info.get('skirt') or {})]
 def of(o): return {g.index: g.name for g in o.vertex_groups}
@@ -34,11 +34,11 @@ class Out:
     """How far her legs stand out through a skirt."""
     def __init__(s, o, info, legs, y0):
         s.o = o; s.I, s.S, X = points(o, info['skirt'][o.name]['top']); d = X * (1, 1, 0) - (0, y0, 0); d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-6)
-        t = BVHTree.FromPolygons([v.co[:] for v in o.data.vertices], [tuple(p.vertices) for p in o.data.polygons]); h = [t.ray_cast(Vector(x + .001 * u), Vector(u), .5) for x, u in zip(X, d)]; k = np.array([q[0] is None or q[3] < .012 for q in h]); s.I, s.S, s.d, X = s.I[k], s.S[k], d[k], X[k]; s.X = X      # its outside: what hangs between her legs is no wall over them
+        t = BVHTree.FromPolygons([v.co[:] for v in o.data.vertices], [tuple(p.vertices) for p in o.data.polygons]); h = [t.ray_cast(Vector(x + .001 * u), Vector(u), .5) for x, u in zip(X, d)]; r = (X * d).sum(1); k = np.array([(q[0] is None or q[3] < .004) and r[i] > r[(np.abs(X[:, 2] - X[i, 2]) < .012) & (np.linalg.norm((X - X[i]) - ((X - X[i]) @ u)[:, None] * u, axis=1) < .016) & ((X @ u) > 0)].max() - .012 for i, (q, u) in enumerate(zip(h, d))]); s.I, s.S, s.d, X = s.I[k], s.S[k], d[k], X[k]; s.X = X      # its outside: what hangs between her legs is no wall over them, nor is the bottom of a pleat
         s.free = None; s.free = np.maximum(s.look(X, legs, np.eye(3))[0], 0)
     def look(s, X, legs, turn):
         """X: its points now, legs: [(points, faces)] now, turn: how her hips are turned -> (how far each point lies behind the outside of a leg, beyond what it did at rest and with GAP to spare; where that leg's outside is)."""
-        T = [BVHTree.FromPolygons(V.tolist(), F) for V, F in legs]; D = s.d @ np.asarray(turn).T; D[:, 2] = 0; D /= np.maximum(np.linalg.norm(D, axis=1, keepdims=True), 1e-6); lo, hi = np.min([V.min(0) for V, _ in legs], 0) - GAP, np.max([V.max(0) for V, _ in legs], 0) + GAP
+        T = s.T = [BVHTree.FromPolygons(V.tolist(), F) for V, F in legs]; D = s.d @ np.asarray(turn).T; D[:, 2] = 0; D /= np.maximum(np.linalg.norm(D, axis=1, keepdims=True), 1e-6); lo, hi = np.min([V.min(0) for V, _ in legs], 0) - GAP, np.max([V.max(0) for V, _ in legs], 0) + GAP
         out = np.full(len(X), -1.); at = np.array(X, float); side = np.array([[-1. * d[1], d[0]] for d in D]); mid = (lo + hi) / 2; half = (hi - lo) / 2; near = (X[:, 2] > lo[2]) & (X[:, 2] < hi[2]) & (np.abs(((X - mid)[:, :2] * side).sum(1)) < (np.abs(side) * half[:2]).sum(1))
         for i in np.flatnonzero(near):
             d = Vector(D[i]); p = Vector(X[i])
@@ -92,7 +92,8 @@ def over(C, c, REC, SIZE):
         for r in range(ROUNDS):
             D = np.zeros_like(A); deep = np.zeros(n)
             for f in on:
-                m, _ = opened(f, A[f]); x, _ = s.look(s.now(posed(V, W, m)), LV[f], turn[f]); need = np.maximum(x, 0) * near; deep[f] = need.max(); q = np.flatnonzero(need > 1e-4)
+                m, _ = opened(f, A[f]); X = s.now(posed(V, W, m)); x, _ = s.look(X, LV[f], turn[f]); need = np.maximum(x, 0) * near; deep[f] = need.max(); q = np.flatnonzero(need > 1e-4)
+                for i in q[need[q] > .008]: need[i] = min(need[i], .004 + 1.3 * min(t.find_nearest(Vector(X[i]))[3] or 9. for t in s.T))      # level through a leg that slopes is a long way: a wall that turns gets out by the short one, and is asked again
                 if not len(q): continue
                 a = np.zeros(2 * N); Jq = J[q]
                 for _ in range(20): v = np.maximum(need[q] - Jq @ a, 0) / J2[q]; a += .6 * (v[:, None] * Jq).max(0)
