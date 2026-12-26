@@ -852,11 +852,11 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
             if best[0] in s.sheets: f = 0.                                  # a hanging sleeve moves round its arm
             if f > 0: hits.setdefault(best[0], []).append((i, np.array(best[2]), f, best[1]))
         for n, rows in hits.items():
-            nn, _ = s.weights[n]; Wc, _ = s.copy_part(np.array([r[1] for r in rows]), n)
+            nn, _ = s.weights[n]; Wc, _ = s.copy_part(np.array([r[1] for r in rows]), n); nn, Wc, much = mantle.held(s, n, nn, Wc)
             for b in nn:
                 if b not in names: names.append(b); W = np.hstack([W, np.zeros((len(W), 1))])
             idx = [names.index(b) for b in nn]
-            for (i, _, f, _), w in zip(rows, Wc): W[i] *= (1 - f); W[i, idx] += w / (w.sum() + 1e-12) * f; g[i] = f
+            for (i, _, f, _), w, k in zip(rows, Wc, much): f *= k; W[i] *= (1 - f); W[i, idx] += w / (w.sum() + 1e-12) * f; g[i] = f
         if 'suit' in s.kind.values(): hum = [k for k, b in enumerate(names) if b in HUM]; W[:, hum] *= (1 - off)[:, None]; W /= W.sum(1, keepdims=True) + 1e-12      # a low armpit's cloth is half the trunk's; the elbow inside it is not
         ring = g > 0                                                       # ease the border between copied and own weights over a few rings of hidden skin
         S = s.smooth('body', W, 2); suited = np.zeros(len(X), bool); suited[[r[0] for n, rows in hits.items() for r in rows if r[2] > .95 and (s.kind[n] == 'suit' or r[3] < .005)]] = True; s.suited = np.zeros(len(X), bool); s.suited[[r[0] for n, rows in hits.items() if s.kind[n] == 'suit' for r in rows if r[2] > .95]] = True; W = np.where(ring[:, None] & ~suited[:, None], S, W); s.weights['body'] = (names, W); bands = [n for n, k in s.kind.items() if k == 'band']
@@ -873,10 +873,11 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
         for n, sl in getattr(s, 'sleeve', {}).items():                     # the arm inside its sleeve, full again toward the cuff
             sd = side(sl['side']); V = s.V(n); a0, a1 = np.array(s.bones[sd + 'UpperArm'][0]), np.array(s.bones[sd + 'LowerArm'][1]); La = np.linalg.norm(np.array(s.bones[sd + 'UpperArm'][1]) - a0); ax = (a1 - a0) / np.linalg.norm(a1 - a0)
             cuff = np.percentile((V - a0) @ ax, 97); neck = np.percentile((V - a0) @ ax, 3)
+            hem, ease_ = (.045, fade) if n not in s.cuffs else (min(.018, .2 * (cuff - neck)), min(.022, .25 * (cuff - neck)))      # a short sleeve is soon over: measured like a long one, the arm in it was slim nowhere, and came through where its cloth hangs on it
             long = float(np.clip((cuff - 1.3 * La) / (.5 * La), 0, 1))         # one that ends by the wrist never bares the elbow: a full arm in it only pushes the lining out through its folds
             for b in (sd + 'UpperArm', sd + 'LowerArm'):
                 m = np.array([names[d] == b for d in dom]); p, q = np.array(s.bones[b][0]), np.array(s.bones[b][1]); d = q - p; t = np.clip((X[m] - p) @ d / (d @ d), 0, 1); C = p + t[:, None] * d; u = (X[m] - a0) @ ax; mine = np.linalg.norm(X[m] - C, axis=1) < s.R['elbow' + sl['side']] * 1.5 if n not in getattr(s, 'sheets', {}) else np.ones(m.sum(), bool)      # her ribs are nearer to a long arm than to the spine: drawn toward it they would come out at the side
-                g = np.clip((cuff - .045 - u) / fade, 0, 1) * np.clip((u - max(neck, 0) - .01) / .025, 0, 1) * mine; g = g * g * (3 - 2 * g); sm_ = lambda x: np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1)); lo = .90 - .07 * long; k_ = keep - .04 if not getattr(s, 'sheets', None) else lo + (.97 - lo - .03 * long) * sm_((t - .2) / .3) - (.97 - lo - .03 * long) * sm_((t - .55) / .4) if b.endswith('UpperArm') else lo + (1 - lo) * sm_(t / .5); Y[m] = C + (X[m] - C) * (1 - (1 - k_) * g)[:, None]      # a simulated sleeve slides back when the arm goes up: from the middle of the forearm on she is as she was modelled; a little slimmer round the elbow, where bones cannot fold cloth as sharply as it bends, and no more: it bares the upper arm too, and at two thirds the elbow was thinner than the wrist
+                g = np.clip((cuff - hem - u) / ease_, 0, 1) * np.clip((u - max(neck, 0) - .01) / .025, 0, 1) * mine; g = g * g * (3 - 2 * g); sm_ = lambda x: np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1)); lo = .90 - .07 * long; k_ = keep - .04 if not getattr(s, 'sheets', None) else lo + (.97 - lo - .03 * long) * sm_((t - .2) / .3) - (.97 - lo - .03 * long) * sm_((t - .55) / .4) if b.endswith('UpperArm') else lo + (1 - lo) * sm_(t / .5); Y[m] = C + (X[m] - C) * (1 - (1 - k_) * g)[:, None]      # a simulated sleeve slides back when the arm goes up: from the middle of the forearm on she is as she was modelled; a little slimmer round the elbow, where bones cannot fold cloth as sharply as it bends, and no more: it bares the upper arm too, and at two thirds the elbow was thinner than the wrist
         in_ = getattr(s, 'suited', np.zeros(len(X), bool))
         if in_.any():                                                      # inside a suit nobody sees her: she steps back toward her bones, or a low armpit drags her out through the waist; whole again where the suit ends
             from scipy.spatial import cKDTree

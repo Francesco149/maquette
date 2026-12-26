@@ -425,7 +425,7 @@ def wall_of(n, g):
     """Which wall of sleeve g looks this way, as seen from her."""
     d = (arm.matrix_world.to_3x3() @ P['hips'].matrix.to_3x3() @ B_('hips').matrix_local.to_3x3().inverted()).inverted() @ n; k = max(range(3), key=lambda i: abs(d[i])); return (('inner side', 'outer side') if k == 0 else ('front', 'back') if k == 1 else ('underside', 'top'))[int(d[k] * (-1 if k == 0 and SHEETS[g]['side'] == 'right' else 1) > 0)]
 
-ARMV = {}; SOLID = [o for o in meshes if cls.get(o.name) in ('cloth', 'skirt', 'band', 'head') and max(o.dimensions) > .12]
+ARMV = {}; SOLID = [o for o in meshes if cls.get(o.name) in ('cloth', 'skirt', 'band', 'head') and max(o.dimensions) > .12 and o.name not in (info.get('mantle') or {}).get('parts', ())]      # a cape or a wide collar lies on her arms: under it an arm is where it belongs
 def arm_verts():
     """Arm and hand skin vertices away from the shoulder, with how deep they sit in the hulls at rest."""
     for o in [o for o in meshes if cls.get(o.name) == 'skin']:           # by place, not by weight: hidden skin follows the cloth's bones
