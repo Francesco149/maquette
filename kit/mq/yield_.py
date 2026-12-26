@@ -4,10 +4,10 @@ cloth comes out a little before and behind it. So:
             home, the outer lies on the inner and the inner on her, in the order they were. Skin gets none of it. out/yield.npz keeps the cloud they are fitted to.
   clip.py   hulls() tells the arm solve how far the cloth goes in: down to her and its own thickness, never into her; Give, once the whole clip is posed and before any sleeve falls: where arm, sleeve and hand press, how deep, as slow curves over
             the whole clip (no frame decides by itself); the neighbours in front and behind bulge; then each bone is fitted to the cloth it carries. Where nothing presses, that is the cloth as it was.
-A garment that lies close (KEEP) has nothing to give, and gets no bones."""
+A breast gives way by itself (soft.py): the net leaves it alone. A garment that lies close (KEEP) has nothing to give, and gets no bones."""
 import math, os
 import numpy as np
-from mq.soft import ss, SUF
+from mq.soft import ss, reach, SUF
 KEEP = .010; DEEPEST = .07; HOME = .90; ANG = (-58., 0., 58.); ROW = .072; BULGE = .28; SKINNED = .0025; FLESH = .5; LAYER = .006      # cloth this near her does not count as bulky, nor what is this far off; how much of its room cloth gives at most; where round a flank the bones sit (degrees, front below 0); a row's height; what comes out before and behind of what goes in beside; cloth between arm and cloth; under an upper arm flesh gives too, unseen in her clothes (in the arm's own radius); what stays between two layers pressed home
 def off(P, a, q): t = np.clip((P - a) @ (q - a) / ((q - a) @ (q - a)), 0, 1); return np.linalg.norm(P - a - t[:, None] * (q - a), axis=1), t
 def parents(info): return {k: d['parent'] for k, d in (info.get('soft') or {}).items()} | (info.get('yield') or {})
@@ -18,7 +18,7 @@ def _where(rig, X):
     J = np.array([rig.bones[b][0] for b in ('hips', 'spine', 'chest', 'upperChest', 'neck')]); cy = np.interp(X[:, 2], J[:, 2], J[:, 1]); d = np.stack([X[:, 0], X[:, 1] - cy], 1); r = np.linalg.norm(d, axis=1)
     return np.degrees(np.arctan2(d[:, 1], np.abs(d[:, 0]))), np.where(X[:, 0] >= 0, 1, -1), np.stack([-d[:, 0], -d[:, 1], 0 * r], 1) / np.maximum(r, 1e-6)[:, None], r
 
-def _garments(rig): sh = getattr(rig, 'sheets', {}); return [n for n, c in rig.cls.items() if c in ('cloth', 'skirt', 'band', 'sleeve') and n not in sh and n in rig.ob and max(rig.ob[n].dimensions) > .1 and (lambda x: x.min() < -.015 and x.max() > .015)(rig.V(n)[:, 0])]      # what goes round her; a bag at her side is carried, not worn
+def _garments(rig): sh = getattr(rig, 'sheets', {}); return [n for n, c in rig.cls.items() if c in ('cloth', 'skirt', 'band', 'sleeve') and n not in sh and n in rig.ob and max(rig.ob[n].dimensions) > .1 and ((lambda x: x.min() < -.015 and x.max() > .015)(rig.V(n)[:, 0]) or rig.word(n) in ('suit', 'tight'))]      # what goes round her; a bag at her side is carried, not worn
 
 def arms(V, F, B, t0=.22):
     """Which faces of her skin are an arm's: round its axis, and looking away from it (her flank looks at it)."""
@@ -44,8 +44,8 @@ def _cloud(rig):
             S, E = (np.array(p) for p in rig.bones['leftUpperArm'][:2]); W = np.array(rig.bones['leftLowerArm'][1]); L = np.linalg.norm(E - S) + np.linalg.norm(W - E); H = np.array(rig.bones['leftHand'][1]); top, low = S[2] - .035, S[2] - L - 1.6 * np.linalg.norm(H - W)
             from scipy.spatial import cKDTree
             a, sd, m, r = _where(rig, X); g = _room(rig, X); rho = np.median(r[(np.abs(a) < 60) & (X[:, 2] < top) & (X[:, 2] > low)]) if len(X) else .1; U = np.stack([np.radians(a) * rho, X[:, 2], sd * 9.], 1); kd = cKDTree(U); G = np.array([g[k].max() for k in kd.query_ball_point(U, .022)])
-            P = ss((top - X[:, 2]) / .045) * ss((X[:, 2] - low) / .03) * ss((np.where(a < 0, 90, 104) - np.abs(a)) / 36); s = P * np.clip(g / np.maximum(G, 1e-6), 0, 1) * ss((G - KEEP * .7) / KEEP); pn = np.concatenate([np.full(len(rig.V(n)), j) for j, n in enumerate(N)]); below = np.array([any(pn[j] != pn[i] and .003 < g[j] < g[i] - .003 for j in k) for i, k in enumerate(kd.query_ball_point(U, .014))]); s = s * np.where(below, np.clip(1 - LAYER / np.maximum(g, 1e-6), .3, 1), 1); q = s > .35
-            if q.sum() > 12 and max(G[q].max(), 0) > KEEP * 1.5: rig._yield = dict(N=N, at=np.cumsum([0] + [len(rig.V(n)) for n in N]), X=X, a=a, sd=sd, m=m, r=r, g=g, G=G, s=s, U=U, rho=rho, lo=X[q, 2].min(), hi=X[q, 2].max())
+            P = ss((top - X[:, 2]) / .045) * ss((X[:, 2] - low) / .03) * ss((np.where(a < 0, 90, 104) - np.abs(a)) / 36); s = P * np.clip(g / np.maximum(G, 1e-6), 0, 1) * ss((G - KEEP * .7) / KEEP); pn = np.concatenate([np.full(len(rig.V(n)), j) for j, n in enumerate(N)]); below = np.array([any(pn[j] != pn[i] and .003 < g[j] < g[i] - .003 for j in k) for i, k in enumerate(kd.query_ball_point(U, .014))]); soft_ = np.max([np.zeros(len(X))] + [reach(X, dict(root=rig.bones[b][0], tip=rig.bones[b][1], r=d['r'] * 1.25)) for b, d in getattr(rig, 'soft', {}).items() if d['kind'] == 'bust'], 0); s = s * (1 - ss(soft_ * 2.5)); s = s * np.where(below, np.clip(1 - LAYER / np.maximum(g, 1e-6), .3, 1), 1); q = s > .35
+            if q.sum() > 12 and max(G[q].max(), 0) > KEEP * 1.5: rig._yield = dict(N=N, at=np.cumsum([0] + [len(rig.V(n)) for n in N]), X=X, a=a, sd=sd, m=m, r=r, g=g, G=G, s=s, soft=soft_, U=U, rho=rho, lo=X[q, 2].min(), hi=X[q, 2].max())
     return rig._yield
 
 def bones(rig):
@@ -66,23 +66,86 @@ def nest(rig, clear=.0065):
     from mathutils.bvhtree import BVHTree
     from scipy.spatial import cKDTree
     Y = _cloud(rig); N = [n for n in Y['N'] if n in rig.weights]; big = [n for n in N if len(rig.V(n)) > 60 and min(sorted(rig.ob[n].dimensions)[1:]) > .1]; T = {n: BVHTree.FromPolygons(rig.V(n).tolist(), rig.tri(n).tolist()) for n in big}; said = []
+    S = [rig.V(n) for n, c in rig.cls.items() if c == 'sleeve' and n in rig.ob]; SX = np.concatenate(S) if S else np.zeros((0, 3))      # where a sleeve is sewn on nothing moves: the seam would gape
     for n in big:
-        j = Y['N'].index(n); g = Y['g'][Y['at'][j]:Y['at'][j + 1]]; X = rig.V(n); Q = np.array([v.normal for v in rig.ob[n].data.vertices]); m = Y['m'][Y['at'][j]:Y['at'][j + 1]]; Q = np.where((Q * m).sum(1, keepdims=True) > 0, -Q, Q); d = np.zeros(len(X)); under = np.full(len(X), 1.)      # a lining looks in: its cloth lies the other way
+        j = Y['N'].index(n); g = Y['g'][Y['at'][j]:Y['at'][j + 1]]; X = rig.V(n); Q = np.array([v.normal for v in rig.ob[n].data.vertices]); m = Y['m'][Y['at'][j]:Y['at'][j + 1]]; Q = np.where((Q * m).sum(1, keepdims=True) > 0, -Q, Q); d = np.zeros(len(X)); under = np.full(len(X), 1.); more = clear + .015 * ss(Y['soft'][Y['at'][j]:Y['at'][j + 1]] * 2)      # over a breast further: a coarse coat bridges it there; # a lining looks in: its cloth lies the other way
         for o in big:
             if o == n: continue
             for i in np.flatnonzero(g > .008):
-                h = T[o].ray_cast((X[i] - Q[i] * .003).tolist(), Q[i].tolist(), clear + .003)
-                if h[0] is not None: d[i] = max(d[i], min(clear + .003 - h[3], g[i] - .005))
+                h = T[o].ray_cast((X[i] - Q[i] * .003).tolist(), Q[i].tolist(), more[i] + .003)
+                if h[0] is not None: d[i] = max(d[i], min(more[i] + .003 - h[3], g[i] - .005))
             for i in np.flatnonzero(g > .004):                              # and never under what it lies on itself
                 h = T[o].ray_cast((X[i] - Q[i] * .0005).tolist(), (-Q[i]).tolist(), .02); under[i] = min(under[i], h[3] - .003) if h[0] is not None else under[i]
         if d.max() < .001 or sum(d > 0) > .6 * len(d): continue
         k = cKDTree(X); D, I = k.query(X, min(9, len(X))); w = 1 / (D + .004)
         for _ in range(3): d = np.maximum(d, (d[I] * w).sum(1) / w.sum(1))
-        d = np.minimum(d, np.maximum(np.minimum(g - .004, under), 0)); Z = X - Q * d[:, None]; [setattr(v, 'co', z.tolist()) for v, z in zip(rig.ob[n].data.vertices, Z)]; said.append(f'{n} {d.max() * 1000:.0f} mm')
+        d = np.minimum(d, np.maximum(np.minimum(g - .004, under), 0)); d = d * ss((cKDTree(SX).query(X)[0] - .005) / .02) if len(SX) else d; Z = X - Q * d[:, None]; [setattr(v, 'co', z.tolist()) for v, z in zip(rig.ob[n].data.vertices, Z)]; said.append(f'{n} {d.max() * 1000:.0f} mm')
     if said: print('RIGGED yield: drawn in under what covers it:', ', '.join(said))
+
+def firm(rig):
+    """A rolled sleeve and the arm in it: from the middle of the upper arm on both are the arm's alone. Beside a boxy coat they had taken some of its shoulder, stayed back as she reached out, and the elbow came through."""
+    from scipy.spatial import cKDTree
+    V = rig.V('body'); T = rig.tri('body')
+    for n, sl in rig.sleeve.items():
+        if not sl.get('rolled'): continue
+        sd = 'left' if sl['side'] == '.L' else 'right'; a, e = (np.array(q) for q in rig.bones[sd + 'UpperArm'][:2]); w = np.array(rig.bones[sd + 'LowerArm'][1]); me = np.zeros(len(V), bool); me[np.unique(T[arms(V, T, {sd + 'UpperArm': (a, e), sd + 'LowerArm': (e, w)}, .3)])] = True
+        o = rig.ob[n]; k = int(o.get('shell', 0)); X = rig.V(n); L = sorted((l for l in SL_loops([list(p.vertices) for p in o.data.polygons if not k or max(p.vertices) < k]) if len(l) > 5), key=lambda l: np.linalg.norm(X[l].mean(0) - a)); seam, lip = L[0], L[-1]
+        for q in rig._yield['N'] if rig._yield else ():                    # nor does the coat's side under the armhole hang on her forearm: it was pulled out as a flap and the seam gaped
+            if rig.cls[q] != 'cloth' or q not in rig.weights or (cKDTree(rig.V(q)).query(X[seam])[0] < .006).mean() < .5: continue
+            nm, W = rig.weights[q]; W = np.array(W, float); low = np.array([b.startswith(sd) and any(x in b for x in ('LowerArm', 'Elbow', 'Forearm', 'Hand')) for b in nm]); rest = W[:, ~low].sum(1); ok = rest > .05; t = W.sum(1); W[np.ix_(ok, low)] = 0; W[ok] *= (t[ok] / rest[ok])[:, None]; rig.weights[q] = (nm, W)
+        for part, X, on in ((n, rig.V(n), None), ('body', V, me)):
+            nm, W = rig.weights[part]; W = np.asarray(W, float); W = W / np.maximum(W.sum(1, keepdims=True), 1e-9); t = (X - a) @ (e - a) / ((e - a) @ (e - a)); f = ss((t - .3) / .3) * on if on is not None else ss(((ds := cKDTree(X[seam]).query(X)[0]) / np.maximum(ds + cKDTree(X[lip]).query(X)[0], 1e-6) - .06) / .5); nm = list(nm)      # a deep armhole reaches far down the arm: the sleeve leaves the coat by its way from that seam
+            for b in ('UpperArm', 'LowerArm'):
+                if sd + b not in nm: nm.append(sd + b); W = np.hstack([W, np.zeros((len(W), 1))])
+            arm = np.array([b.startswith(sd) and any(x in b for x in ('UpperArm', 'LowerArm', 'Elbow', 'Forearm', 'Hand')) for b in nm]); lost = W[:, ~arm].sum(1) * f; W[:, ~arm] *= (1 - f)[:, None]; own = W[:, arm].sum(1); k = own > .02
+            W[np.ix_(k, arm)] *= (1 + lost[k] / own[k])[:, None]; W[~k, nm.index(sd + 'UpperArm')] += lost[~k] * (t[~k] < 1); W[~k, nm.index(sd + 'LowerArm')] += lost[~k] * (t[~k] >= 1); rig.weights[part] = (nm, W)
+
+def resewn(rig, fade=.03):
+    """A firm sleeve is sewn to its coat point for point: now that the net has its share of the coat, the sleeve's edge gets the very same, or the seam opens under a lifted arm."""
+    from scipy.spatial import cKDTree
+    for n, sl in rig.sleeve.items():
+        if n in rig.sheets or n not in rig.weights: continue
+        X = rig.V(n); C = [(cKDTree(rig.V(o)).query(X), o) for o in rig._yield['N'] if o in rig.weights and rig.cls[o] == 'cloth']
+        if not C: continue
+        (d, j), o = max(C, key=lambda c: (c[0][0] < .003).sum()); edge = d < .003; k = int(rig.ob[n].get('shell', 0)); L = [l for l in SL_loops([list(p.vertices) for p in rig.ob[n].data.polygons if not k or max(p.vertices) < k]) if len(l) > 5]
+        if L: h = max(L, key=lambda l: edge[l].mean()); edge |= (cKDTree(X[h]).query(X)[0] < .004) & (d < .02) if edge[h].mean() > .3 else False      # the whole armhole, also where it was drawn a little off the coat
+        if edge.sum() < 6: continue
+        q, i = cKDTree(X[edge]).query(X); f = ss(1 - q / fade); a, W = rig.weights[n]; b, Wo = rig.weights[o]; names = list(a) + [x for x in b if x not in a]; M = np.zeros((len(X), len(names))); M[:, :len(a)] = np.asarray(W, float) / np.maximum(np.asarray(W, float).sum(1, keepdims=True), 1e-9); P = np.zeros_like(M); P[:, [names.index(x) for x in b]] = (np.asarray(Wo, float) / np.maximum(np.asarray(Wo, float).sum(1, keepdims=True), 1e-9))[j[edge][i]]
+        rig.weights[n] = (names, M * (1 - f[:, None]) + P * f[:, None]); print(f'RIGGED yield: {n} sewn to {o} again at {edge.sum()} points')
+
+def together(rig, Y, W0, WY, out, far=.045):
+    """What lies under another garment goes with it, point by point: pressed, bent or swung differently, the lower one stood out through the upper (a wrap through a coat at the breast, shorts through a shirt)."""
+    from mathutils.bvhtree import BVHTree
+    from scipy.spatial import cKDTree
+    out['moved'] = np.zeros(len(W0), bool); N = [n for n in Y['N'] if n in rig.weights]; big = [n for n in N if len(rig.V(n)) > 60 and max(rig.ob[n].dimensions) > .12 and rig.cls[n] in ('cloth', 'skirt', 'sleeve')]; at = {n: np.flatnonzero(out['part'] == Y['N'].index(n)) for n in big}; V = {n: rig.V(n) for n in big}; T = {n: BVHTree.FromPolygons(V[n].tolist(), rig.tri(n).tolist()) for n in big}; K = {n: cKDTree(V[n]) for n in big}; took = {}
+    depth = {n: float(np.median(out['g'][at[n]])) for n in big}
+    for n in sorted(big, key=lambda n: -depth[n]):                          # the outermost first
+        X, m = V[n], out['m'][at[n]]; Q = np.array([v.normal for v in rig.ob[n].data.vertices]); Q = np.where((Q * m).sum(1, keepdims=True) > 0, -Q, Q); best = np.full(len(X), far); by = [None] * len(X); P = np.zeros_like(X)
+        for o in big:
+            if o == n or rig.cls[o] == 'skirt' and rig.cls[n] != 'skirt': continue      # a swinging skirt leaves what is under it alone
+            for i in range(len(X)):
+                h = T[o].ray_cast((X[i] - Q[i] * .002).tolist(), Q[i].tolist(), far)
+                if h[0] is not None and h[3] < best[i]: best[i] = h[3]; by[i] = o; P[i] = h[0]
+        c = ss((far - best) / (.4 * far))
+        if c.max() < .05: continue
+        k = cKDTree(X); D, I = k.query(X, min(7, len(X))); w = 1 / (D + .004); own = c.copy()
+        for _ in range(2): c = np.minimum((c[I] * w).sum(1) / w.sum(1), own + .5)
+        for o in big:
+            i = np.array([j for j in range(len(X)) if by[j] == o and c[j] > .02], int)
+            if not len(i): continue
+            d, q = K[o].query(P[i], 4); g = 1 / (d + .002) ** 2; g = g / g.sum(1, keepdims=True); src, dst, f = at[o][q], at[n][i], c[i]
+            for M in (W0, WY): M[dst] = M[dst] * (1 - f[:, None]) + np.einsum('ij,ijk->ik', g, M[src]) * f[:, None]
+            t = WY[dst].sum(1); WY[dst] *= (out['s'][dst] / np.maximum(t, 1e-9))[:, None]; WY[dst[t < 1e-6]] = 0; out['s'][dst] = WY[dst].sum(1)      # as deep as its own room, not the other's: pressed in with a coat, a wrap went into her belly right beside the coat's hem
+            out['moved'][dst] = True; took.setdefault(n, []).append(f'{o} {len(i)}')
+    if took: print('RIGGED yield: goes with what covers it:', '; '.join(f'{n} with {", ".join(v)}' for n, v in took.items()))
+
+def solid(o):
+    """A bag, a box at her side: no ribbon that gives way to an arm."""
+    d = sorted(o.dimensions); return d[0] > .02 and d[1] > .065 and d[2] > .085
 
 def weigh(rig):
     """rig.py, once all cloth has its weights and before what sits on it takes them over: the net's share."""
+    firm(rig)
     if not rig.give: return
     nest(rig)
     from scipy.spatial import cKDTree
@@ -91,10 +154,83 @@ def weigh(rig):
         if n not in rig.weights: continue                                # it sits on another part and takes that one's
         c = slice(Y['at'][j], Y['at'][j + 1]); nm, W = rig.weights[n]; W = np.asarray(W, float); W = W / np.maximum(W.sum(1, keepdims=True), 1e-9); trunk = np.array([not any(x in b for x in ('Arm', 'Hand', 'Shoulder', 'Elbow')) for b in nm]); s = Y['s'][c] * (W[:, trunk].sum(1) if trunk.any() else 0); s = np.where(s < .02, 0, s); F = np.zeros((len(W), len(B))); np.put_along_axis(F, I[c], w[c] * s[:, None], 1)
         E = np.zeros((len(W), len(names))); [E.__setitem__((slice(None), names.index(b)), E[:, names.index(b)] + W[:, i]) for i, b in enumerate(nm)]
-        if s.max(initial=0) <= 0: continue
-        rig.weights[n] = (list(nm) + B, np.hstack([W * (1 - s[:, None]), F])); W0.append(E); WY.append(F); [out[k].append(v) for k, v in dict(X=Y['X'][c], s=s, g=Y['g'][c], m=Y['m'][c], sd=Y['sd'][c], part=np.full(len(W), j)).items()]
-    np.savez(rig.ws + '/out/yield.npz', names=names, bones=B, parts=Y['N'], W0=np.vstack(W0), WY=np.vstack(WY), row=[rig.give[b]['row'] for b in B], col=[rig.give[b]['col'] for b in B], **{k: np.concatenate(v) for k, v in out.items()}); q = out['s'] and np.concatenate(out['s']) > .4
-    print(f"RIGGED yield: {len(B)} bones over {', '.join(n for n in Y['N'] if n in rig.weights and rig.weights[n][0][-1] == B[-1])}: room up to {np.concatenate(out['g'])[q].max() * 1000:.0f} mm, half of it over {np.median(np.concatenate(out['g'])[q]) * 1000:.0f}")
+        W0.append(E); WY.append(F); [out[k].append(v) for k, v in dict(X=Y['X'][c], s=s, g=Y['g'][c], m=Y['m'][c], sd=Y['sd'][c], part=np.full(len(W), j)).items()]
+    if not W0: return
+    W0, WY, out = np.vstack(W0), np.vstack(WY), {k: np.concatenate(v) for k, v in out.items()}; together(rig, Y, W0, WY, out)
+    for j in np.unique(out['part']):
+        c = out['part'] == j; W = np.hstack([W0[c] * (1 - out['s'][c][:, None]), WY[c]]); k = W.max(0) > 1e-4
+        if WY[c].max() > 0 or out['moved'][c].any(): rig.weights[Y['N'][j]] = ([b for b, q in zip(names + B, k) if q], W[:, k])
+    resewn(rig)
+    np.savez(rig.ws + '/out/yield.npz', names=names, bones=B, parts=Y['N'], W0=W0, WY=WY, row=[rig.give[b]['row'] for b in B], col=[rig.give[b]['col'] for b in B], **{k: v for k, v in out.items() if k != 'moved'}); q = out['s'] > .4
+    print(f"RIGGED yield: {len(B)} bones over {', '.join(Y['N'][j] for j in np.unique(out['part'][q]))}: room up to {out['g'][q].max() * 1000:.0f} mm, half of it over {np.median(out['g'][q]) * 1000:.0f}")
+
+def inside(rig):
+    """Skin inside a bulky one-piece with sleeves of its own: nobody sees it, it may step back (rig.slim). -> which points"""
+    from mathutils.bvhtree import BVHTree
+    from mathutils import Vector
+    X = rig.V('body'); out = np.zeros(len(X), bool); E = abs(rig.bones['leftUpperArm'][1].x) if 'leftUpperArm' in rig.bones else 9.
+    if not rig.give: return out
+    N = np.array([v.normal for v in rig.ob['body'].data.vertices])
+    for n in rig._yield['N']:
+        V = rig.V(n)
+        if rig.cls[n] != 'cloth' or V[:, 0].max() < E or V[:, 0].min() > -E: continue
+        T = BVHTree.FromPolygons(V.tolist(), rig.tri(n).tolist()); out |= np.array([T.ray_cast(Vector(x) + Vector(m) * 1e-4, Vector(m), .09)[0] is not None for x, m in zip(X, N)])
+    return out
+
+def back(rig, most=.007):
+    """How far her skin steps back under cloth that is pressed on it, away from where it shows: the cloth is fitted to a few bones and may be some millimetres off."""
+    X = rig.V('body'); d = np.zeros(len(X))
+    if not rig.give: return d
+    from mathutils.bvhtree import BVHTree
+    from mathutils import Vector
+    from scipy.spatial import cKDTree
+    N = np.array([v.normal for v in rig.ob['body'].data.vertices]); T = [BVHTree.FromPolygons(rig.V(n).tolist(), rig.tri(n).tolist()) for n in rig._yield['N'] if n in rig.weights]; at = np.array([any(t.ray_cast(Vector(x) + Vector(m) * 1e-4, Vector(m), .09)[0] is not None for t in T) for x, m in zip(X, N)])
+    if not at.any(): return d
+    free = cKDTree(X[~at]).query(X)[0] if (~at).any() else np.full(len(X), 1.); q = rig._yield['s'] > .15; near = cKDTree(rig._yield['X'][q]).query(X)[0]; return most * at * ss((free - .008) / .025) * ss((.09 - near) / .03)
+
+def hide(rig, skin=.028, cloth=.045):
+    """Marks what lies deep under a bulky garment, that far from where it ends: skin inside a one-piece, a layer under another. Nobody sees it, and in a lifted armpit or on a breast it peeped out by a millimetre. The rig keeps it (hulls, checks); shed() leaves it out of the model that is played."""
+    if not rig.give: return
+    from mathutils.bvhtree import BVHTree
+    from mathutils import Vector
+    from scipy.spatial import cKDTree
+    N = [n for n in rig._yield['N'] if n in rig.weights and len(rig.V(n)) > 60 and rig.cls[n] in ('cloth', 'skirt')]; T = {n: BVHTree.FromPolygons(rig.V(n).tolist(), rig.tri(n).tolist()) for n in N}; said = []
+    def mark(n, under, margin):
+        X = rig.V(n); o = rig.ob[n]
+        if not under.any(): return
+        deep = under & (cKDTree(X[~under]).query(X)[0] > margin if (~under).any() else True); f = [all(deep[i] for i in p.vertices) for p in o.data.polygons]
+        if sum(f): at = o.data.attributes.new('mq_hidden', 'BOOLEAN', 'FACE'); at.data.foreach_set('value', f); said.append(f'{n} {sum(f)} of {len(f)}')
+    V = rig.V('body'); F = rig.tri('body'); deep = np.zeros(len(V), bool)
+    if rig.suited.any(): deep |= rig.suited & (cKDTree(V[~rig.suited]).query(V)[0] > skin)
+    for n, sl in rig.sleeve.items():                                       # and the arm in a rolled sleeve, two fingers in from its edge
+        if not sl.get('rolled'): continue
+        sd = 'left' if sl['side'] == '.L' else 'right'; a, e = (np.array(q) for q in rig.bones[sd + 'UpperArm'][:2]); w = np.array(rig.bones[sd + 'LowerArm'][1]); me = np.zeros(len(V), bool); me[np.unique(F[arms(V, F, {sd + 'UpperArm': (a, e), sd + 'LowerArm': (e, w)}, .3)])] = True
+        o = rig.ob[n]; k = int(o.get('shell', 0)); X = rig.V(n); lip = max((l for l in SL_loops([list(p.vertices) for p in o.data.polygons if not k or max(p.vertices) < k]) if len(l) > 5), key=lambda l: np.linalg.norm(X[l].mean(0) - a)); ax = (w - a) / np.linalg.norm(w - a); B = BVHTree.FromPolygons(X.tolist(), rig.tri(n).tolist()); q = np.array([v.normal for v in rig.ob['body'].data.vertices])
+        deep |= me & ((X[lip].mean(0) - V) @ ax > .035) & np.array([bool(me[i]) and B.ray_cast(Vector(V[i]) + Vector(q[i]) * 1e-4, Vector(q[i]), .09)[0] is not None for i in range(len(V))])
+    f = [all(deep[i] for i in p.vertices) for p in rig.ob['body'].data.polygons]
+    if sum(f): at = rig.ob['body'].data.attributes.new('mq_hidden', 'BOOLEAN', 'FACE'); at.data.foreach_set('value', f); said.append(f'body {sum(f)} of {len(f)}')
+    for n in N:
+        X = rig.V(n); Q = np.array([v.normal for v in rig.ob[n].data.vertices]); m = _where(rig, X)[2]; Q = np.where((Q * m).sum(1, keepdims=True) > 0, -Q, Q); O = [o for o in N if o != n and rig.cls[o] != 'skirt']; over = np.array([any(T[o].ray_cast(Vector(x) + Vector(q) * 1e-4, Vector(q), .05)[0] is not None for o in O) for x, q in zip(X, Q)], bool)
+        mark(n, over, cloth)
+    if said: print('RIGGED yield: never seen, left out of the model:', ', '.join(said))
+
+def shed(bpy):
+    """clip.py merge, before the export: without what hide() marked."""
+    import bmesh
+    for o in bpy.data.objects:
+        if o.type != 'MESH' or 'mq_hidden' not in o.data.attributes: continue
+        b = bmesh.new(); b.from_mesh(o.data); k = b.faces.layers.bool['mq_hidden']; bmesh.ops.delete(b, geom=[f for f in b.faces if f[k]], context='FACES'); b.to_mesh(o.data); b.free(); o.data.attributes.remove(o.data.attributes['mq_hidden'])
+
+def rolled(rig, n, a, e, w):
+    """A sleeve rolled or pushed up: it ends before the wrist, and its edge is drawn in round the arm: what ends it is a thick firm ring. That goes with the elbow (fasten.elbow), whole and round; as loose cloth it fell apart into rags."""
+    o = rig.ob[n]; k = int(o.get('shell', 0)); X = rig.V(n); a, w = np.array(a), np.array(w); t = (X - a) @ (w - a) / ((w - a) @ (w - a)); L = SL_loops([list(p.vertices) for p in o.data.polygons if not k or max(p.vertices) < k]); L = sorted((l for l in L if len(l) > 5), key=lambda l: t[l].mean())[1:]; end = float(np.percentile(t, 99))      # the first is the armhole
+    if not L or not .5 < end < .88: return False
+    e = np.array(e); d = np.minimum(off(X, a, e)[0], off(X, e, w)[0]); lip = float(d[L[-1]].mean()); full = max((float(np.percentile(d[(t > u) & (t <= u + .06)], 75)) for u in np.arange(end - .3, end - .02, .03) if ((t > u) & (t <= u + .06)).sum() > 8), default=0.); yes = lip < .86 * full
+    if yes: print(f'RIGGED yield: {n} is rolled up, {full * 1000:.0f} mm round the arm and {lip * 1000:.0f} at its edge: a firm ring, no loose cloth')
+    return yes
+def SL_loops(F):
+    from mq import sleeve
+    return sleeve.loops_of(F)
 
 # ------------------------------------------------------------ clip time
 CLOUD = {}

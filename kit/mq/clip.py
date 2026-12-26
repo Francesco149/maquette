@@ -148,7 +148,7 @@ def build_colliders():
         c = cls.get(o.name, 'cloth')
         if c in ('sleeve', 'held') or (c == 'hair') or o.name in mantle.parts(info): continue
         bb = [v[0] for v in o.bound_box]
-        if c == 'cloth' and not (min(bb) < -.02 and max(bb) > .02): continue   # a ribbon's tail or a flower at the side gives way to an arm
+        if c == 'cloth' and not (min(bb) < -.02 and max(bb) > .02) and not (info.get('yield') and yield_.solid(o)): continue   # a ribbon's tail or a flower at the side gives way to an arm
         gi = {g.index: g.name for g in o.vertex_groups}; own = {}; was = slip.owners(o)      # (cloth round a slipped edge is in an arm's way as if it had not slipped: its bones follow that very arm)
         for v in o.data.vertices:
             if not v.groups: continue
@@ -475,12 +475,15 @@ def measure_hang():
             if v.groups: b = gi[max(v.groups, key=lambda g: g.weight).group]; bag.append(('leftLowerArm' if b.startswith('sleeve') else b, v.co.copy()))
     def bag_in():
         M = {b: P[b].matrix @ B[b].matrix_local.inverted() for b in {b for b, _ in bag} if b in P}; q = [hull_pen(M[b] @ co, ('hips',))[0] for b, co in bag if b in M]; return sum(x > .006 for x in q) / max(1, len(q))
-    near = bool(BODY.get('yield'))                                        # clothes that give way: she stands in them as she would without
-    for f in (0, 8) if near else (-12, 6, 24):
-        for o in range(10, 60, 2):
-            reset(arm); upd(); set_limb('arm', 'L', delta('upperChest') @ dir_of(o, f, 1), 28, 0)
-            if arm_pen('L', .004 if near else .012) <= 0 and (not bag or bag_in() < .05): break
-        need = max(need, o)
+    near = bool(BODY.get('yield')); hangs = {}                            # clothes that give way: she stands in them as she would without; each arm for itself (a bag on one side)
+    for sd in 'LR' if near else 'L':
+        hangs[sd] = 10.
+        for f in (0, 8) if near else (-12, 6, 24):
+            for o in range(10, 60, 2):
+                reset(arm); upd(); set_limb('arm', sd, delta('upperChest') @ dir_of(o, f, SIDES[sd][1]), 28, 0)
+                if arm_pen(sd, .004 if near else .012) <= 0 and (near or not bag or bag_in() < .05): break
+            hangs[sd] = max(hangs[sd], o)
+    need = min(hangs.values()); BODY['hangs'] = hangs
     reset(arm); upd(); BODY['hang'] = float(need)
     # places a hand can go to (offsets from a bone, for hand_ik): the lapel, halfway between the chin's shadow and the breastbone and a little to her left; the hand's own length
     b = P['upperChest'].head; z = B['head'].head_local.z - (B['head'].head_local.z - B['upperChest'].head_local.z) * .5; h = HULLS.get('upperChest') or HULLS.get('chest')
@@ -903,7 +906,7 @@ def merge(ws):
         if o.type == 'MESH' and o.data.shape_keys and 'fit' not in o.data.shape_keys.key_blocks: o.data.shape_keys.animation_data_create()
     json.dump(out, open(ws + '/out/anim.json', 'w')); only_tracks(list(out) + [n + '_lod' for n in out])
     for a in bpy.data.actions: a.use_fake_user = True
-    bpy.ops.wm.save_as_mainfile(filepath=ws + '/out/anim.blend'); export(ws + '/out/anim.glb', list(out)); export(ws + '/out/anim_lod.glb', [n + '_lod' for n in out]); [prop.stamp(ws + f'/out/{q}.glb', out) for q in ('anim', 'anim_lod')]
+    bpy.ops.wm.save_as_mainfile(filepath=ws + '/out/anim.blend'); yield_.shed(bpy); export(ws + '/out/anim.glb', list(out)); export(ws + '/out/anim_lod.glb', [n + '_lod' for n in out]); [prop.stamp(ws + f'/out/{q}.glb', out) for q in ('anim', 'anim_lod')]
     print('EXPORTED anim.glb, anim_lod.glb:', ', '.join(f'{n} {d["frames"]}' for n, d in out.items()))
 
 if __name__ == '__main__':
