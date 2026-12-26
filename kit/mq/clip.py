@@ -16,7 +16,7 @@ import bpy, sys, os, json, math, pickle
 import numpy as np
 from mathutils import Vector, Quaternion, Matrix
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
-from mq import motion, sleeve, soft, yield_, steady, library, hands, prop, fall, armfacts, lies, mantle
+from mq import motion, sleeve, soft, yield_, steady, library, hands, prop, fall, armfacts, lies, mantle, slip
 from mq.motion import set_world, rest_dir, reset, rot
 
 arm = bpy.data.objects['rig']; P = arm.pose.bones; B = arm.data.bones; RIGI = None
@@ -149,10 +149,10 @@ def build_colliders():
         if c in ('sleeve', 'held') or (c == 'hair') or o.name in mantle.parts(info): continue
         bb = [v[0] for v in o.bound_box]
         if c == 'cloth' and not (min(bb) < -.02 and max(bb) > .02) and not (info.get('yield') and yield_.solid(o)): continue   # a ribbon's tail or a flower at the side gives way to an arm
-        gi = {g.index: g.name for g in o.vertex_groups}; own = {}
+        gi = {g.index: g.name for g in o.vertex_groups}; own = {}; was = slip.owners(o)      # (cloth round a slipped edge is in an arm's way as if it had not slipped: its bones follow that very arm)
         for v in o.data.vertices:
             if not v.groups: continue
-            b = soft.carrier(gi[max(v.groups, key=lambda x: x.weight).group], yield_.parents(info))
+            b = soft.carrier(was[v.index] if was and was[v.index] else gi[max(v.groups, key=lambda x: x.weight).group], yield_.parents(info))
             if c == 'head': b = 'head'
             elif b.startswith('skirt'): b = 'hips'
             elif b not in torso and not (c == 'skin' and ('Leg' in b or 'Arm' in b)): continue
@@ -568,6 +568,7 @@ SPR = {'hair': dict(stiff=.05, damp=.1, grav=1., pad=.008, limit=35), 'sleeve': 
        'tail': dict(stiff=.028, damp=.1, grav=0., pad=.006, limit=33, wag=1.2)}      # a tail and a long ear: each bone follows the one before it (Springs.trail), so they bend along their length; wag: how much a tail sways by itself (degrees more at every bone); limit: of each joint
 LED = .55                                                                    # how far a third of a frame takes hair and skirt to where the film has them
 BEND = 15.                                                                   # so far hair bends freely where it leaves the head or its bone before (degrees), .7 of that more at most; a thin lock that lies on her twice that, a ponytail tears
+LIMP = .92                                                                   # a long thin lock has no stiffness to tilt with her head: this much of it hangs as it hung (over.narrow)
 DRESSED = .034                                                               # a sleeve round an arm, for the hair
 def kind_of(ch): return 'skirt' if ch.startswith('skirt') else ch.split('_')[0]
 
@@ -598,9 +599,9 @@ class Springs:
         return s.seen[b]
     def fall(s, c, bs, tg, led, D):
         """Where a lock of hair would come to rest now: what lies on her along the way it lies, wherever her skin has taken that; what hangs free, as it was drawn, turned with her head but still tilted for the most part (a ponytail has a tie, and tears if it bends right there); what lay on her and does no more, straight down. The film is believed only for what hangs free, and as far as it is sure over the whole clip."""
-        Y = lies.yaw(D); path, lie = s.locks.path(c) if s.locks else (None, [0.] * len(bs)); lay = s.locks.at[c]['lie'] if s.locks else lie; out = [tg[0]]; Q = D
+        Y = lies.yaw(D); path, lie = s.locks.path(c) if s.locks else (None, [0.] * len(bs)); lay = s.locks.at[c]['lie'] if s.locks else lie; out = [tg[0]]; Q = D; limp = RIGI.get('hair', {}).get(c, {}).get('limp')
         for i, b in enumerate(bs):
-            L = (tg[i + 1] - tg[i]).length; d0 = rest_dir(arm, b); d = (D @ d0).lerp((Y @ d0).lerp(Vector((0, 0, -1)), lay[i]), lies.ramp((-d0.z - .1) / .4) * (.35 + .65 * lay[i])).normalized()
+            L = (tg[i + 1] - tg[i]).length; d0 = rest_dir(arm, b); d = (D @ d0).lerp((Y @ d0).lerp(Vector((0, 0, -1)), lay[i]), lies.ramp((-d0.z - .1) / .4) * max(.35 + .65 * lay[i], LIMP if limp else 0.)).normalized()
             if led: d = d.lerp(D @ led[i][0], s.sure(b) * (1 - lay[i])).normalized()
             if lie[i] > 0: a, w = s.locks.along(path, out[-1], L); lie[i] *= w; d = d.lerp(a, lie[i]).normalized()
             e = Q @ d0; a = math.degrees(e.angle(d, 0.)); m = BEND * (1 + lay[i])
@@ -793,7 +794,7 @@ def bake(c, conf, springs=True, data=None):
         for b, (q, l) in r.items():
             pb = P[b]; q = q if i == 0 or q.dot(prevq.get(b, q)) >= 0 else -q; prevq[b] = q   # one hemisphere: no flips between keys
             pb.rotation_quaternion = q; pb.keyframe_insert('rotation_quaternion', frame=i + 1)
-            if b == 'hips' or b.startswith('sleeve_') or b.endswith(('ElbowHelper', 'KneeHelper', soft.SUF)): pb.location = l; pb.keyframe_insert('location', frame=i + 1)
+            if b == 'hips' or b.startswith('sleeve_') or 'Slip' in b or b.endswith(('ElbowHelper', 'KneeHelper', soft.SUF)): pb.location = l; pb.keyframe_insert('location', frame=i + 1)
     for b in {b for r in SIZE for b in r}:                                 # joints and fingers that swell as they fold
         for i, r in enumerate(SIZE): P[b].scale = r.get(b, (1., 1., 1.)); P[b].keyframe_insert('scale', frame=i + 1)
     REC.clear(); SIZE.clear(); prevq.clear()

@@ -28,7 +28,7 @@ in their own environment or signs in with the program's own login.
 | Always, before a long run | Time and cost: a chibi with four clips takes about 8 hours, 0.5 million output and 70 million cached input tokens; full size longer. On a plan that is usage; with an API key it is real money | a run in the background, with a look at it after the face and the body |
 
 How to reach each model, and the exact `config.env` line for each program: [docs/models.md](docs/models.md). Why these: they see
-fine detail in pictures, and this work is looking. The project has no affiliation with OpenAI, Google, Microsoft or anyone else named here.
+fine detail in pictures, and this work is looking. The project has no affiliation with anyone named here.
 
 Write the answers into `config.env` (copy `config.example.env`), so that nobody is asked twice.
 
@@ -39,7 +39,7 @@ The modeller measures front, side and back, so these must be flat, level, and ag
 1. They have one: go to 3. Else `./maquette refs draw sheet DRAWING work/NAME --heads 2.5 --note "..."` (`--heads`: how many heads tall she is; 6.5 for full size). With an image tool of your own instead:
    `./maquette refs prompts sheet --note "..."` prints the prompt, what to attach and the shape. Make three.
 2. Look at all three beside the drawing: same face and clothes, arms away from the body, same heights in every view, no ink rim, nothing invented. **Sleeves have one cut**: a wide sleeve whose outer edge is long in front is open just as tall from the side (image
-   models like to close it into a round cuff with a sealed bag; that is another garment, it cannot hang, and the model copies it). **Show the best
+   models like to close it into a round cuff with a sealed bag: it cannot hang, and the model copies it). **Show the best
    one to the person and get a yes**: everything after it copies it. 
    **Her build too**: image models shorten and thicken legs and enlarge heads, and every gate then enforces it. `refs cut SHEET work/NAME front side back side_r`, then `./maquette refs compare DRAWING work/NAME/front.png work/NAME/design_check.jpg` puts both at one height with rulers; read chin, shoulder, waist, crotch, knee off it
    and run it again with `chin=.79/.78 knee=.27/.25 ...` (drawing/turnaround): it warns over 4%. A width it cannot measure (tail, arm) you give: `knee=.27*.07/.25*.08`. **Over 4%, do not draw the sheet again, it drifts again**: `refs bend FRONT SIDE BACK work/NAME/bent MARKS` moves the views to the drawing's heights,
@@ -57,11 +57,11 @@ The modeller measures front, side and back, so these must be flat, level, and ag
 `./maquette new TASK LABEL` makes the workspace `runs/LABEL`. Then one of:
 
 - **You model**, if you run on a model fit for it: go into the workspace and follow its AGENTS.md from there on.
-- **A separate agent models**: `./maquette new TASK LABEL --go` starts `MQ_AGENT` in the background. `./maquette status LABEL` every few minutes: gates passed, commands so far, time at work and time spent waiting for a Blender slot, last change; `./maquette journal LABEL restore ID DIR` brings back her source as it was before any command. If nothing has changed for
+- **A separate agent models**: `./maquette new TASK LABEL --go` starts `MQ_AGENT` in the background. `./maquette status LABEL` every few minutes: gates passed, commands so far, time at work and waiting, last change; `./maquette journal LABEL restore ID DIR` brings back her source as it was before any command. If nothing has changed for
   half an hour, read the end of `run.log`.
 
 **Let somebody else draw her, early** (recommended, needs `MQ_VIDEO` or a service the person has). As soon as body, hands, clothes and hair stand, `./mq.sh film-look` in her workspace has a video model film the unrigged model: hands up and
-turned, arms over the head, a wide step, a deep bow. A modeller who only compares with three still pictures sees nothing of what those hide, and gets used to it: the rig had shrunk Kaede's forearms by a third, no check and no review noticed, and the first film showed it. The modelling agent does this by itself (GUIDE.md step 6);
+turned, arms over the head, a wide step, a deep bow. Three still pictures hide much, and a modeller gets used to it: the rig had shrunk Kaede's forearms by a third, and only the first film showed it. The modelling agent does this by itself (GUIDE.md step 6);
 if you model or supervise, look at `out/look_drawn_*.jpg` yourself.
 
 Headless agents run shell commands without asking. Tell the person that before the first `--go`; the workspace is a folder of its own, not a sandbox.
@@ -73,14 +73,14 @@ every `out/look_*.jpg` yourself**. Then show the person `look_turn.jpg`, `look_f
 
 ## 5. Rig and animation: work in progress
 
-Say this before you start: **rig and animation work and come out clean; how natural they are depends on where the motion comes from.** Clips read off a film of her come out best, then library clips, the hand-written ready moves last. Weights may want painting.
+Say this before you start: **rig and animation come out clean; how natural they are depends on where the motion comes from**: best off a film of her, then library clips, the hand-written ready moves last. Weights may want painting.
 
 1. `./maquette rig FROM LABEL --go`: skeleton (VRM names), weights, a check of the rig in eleven poses, idle and walk on trial, a few minutes without AI; then an agent looks at it and finishes it by `kit/RIG.md` (half an hour). Without `--go` it says what failed: do that work yourself in `runs/LABEL`.
    **Do not go on to films and clips before every gate of `out/rig_report.md` passes and you looked at `out/look_rig.jpg`**: what is wrong there is wrong in every clip.
 2. Which actions do they want? `kit/ACTIONS.md` says which of the 38 library clips shows each and what her clothes allow; `moves.play` fits one to her. Ask too whether they have an animation library they may use (Mixamo, mocap, a pack
    they bought: glb, fbx, bvh, vrm, blend): `./maquette motion FILE [CLIP] --out runs/LABEL/motion` adds a clip under its name. Their files stay out of git.
    **Best of all: a film.** A video model with a first and a last frame acts it out on a render of her, seen by three cameras at once, and the kit reads body and face back (`./mq.sh film-make`; `MQ_VIDEO`, [models](docs/models.md)). Ask which video model they can use.
-3. `./maquette animate LABEL 'who she is, in two sentences'`: one agent a clip, with sharp eyes (Opus at medium will do: xhigh is a touch smoother, half as slow again): what a film leaves open is fingers, touches, cuffs and small things in the face. `./mq.sh vary` bakes many candidates of an arm, a hand, a sleeve side by side under the film, measures and ranks them, and takes the best of each side: an hour a clip instead of a day; or do a clip yourself by `runs/LABEL/ANIM.md`. Then `./maquette join LABEL NAME`.
+3. `./maquette animate LABEL 'who she is, in two sentences'`: one agent a clip, with sharp eyes (Opus at medium will do: xhigh is a touch smoother, half as slow again): what a film leaves open is fingers, touches, cuffs and small things in the face. `./mq.sh vary` bakes many candidates of an arm, a hand, a sleeve side by side, ranks them and takes the best of each side: an hour a clip instead of a day; or do a clip yourself by `runs/LABEL/ANIM.md`. Then `./maquette join LABEL NAME`.
 
 What is known to be weak and what would help: [docs/animation.md](docs/animation.md).
 
@@ -96,7 +96,7 @@ What is known to be weak and what would help: [docs/animation.md](docs/animation
 |---|---|
 | `maquette` | the commands (`./maquette help`) |
 | `kit/` | what every workspace gets a copy of: `GUIDE.md` and `CRAFT.md` (modelling), `RIG.md` (finishing a rig), `ANIM.md` and `ACTIONS.md` (animation; what each action looks like, measured), `library/` (motion made by people, for any body), `mq.sh`, `mq/` (the code) |
-| `kit/mq/` | every file says in its first lines what it does. **Model**: `geom` blocks, `limbs` arm, leg and hand, `paint`, `expr`, `build`; checks `gates` `inspect_mesh` `faceform` `unseen` `bare` (the body under the clothes); `headfit` `lean` `headfilm` (her head against drawings and films), `film_look`, `review`. **Rig**: `rig` `sort` (what each garment is, by its shape) `poses` `rig_check` `soft` `fasten`. **Clips**: films in and out `still` `filmpts` `track` `filmfit` `filmclip` `filmcloth` `facemap` `facedict` `faceread` `mouthtrace`; `clip` the solver, `armfacts` what an arm can do, `library` `moves` `adjust` `vary` `varyshot`; `prop` `hands` what she holds; `sleeve` `steady` `fall` `takes` cloth; `lies` hair on her; checks `anim_check` `flicker` `slice`; looking close `hand` `beside` `eye` `touch`. Around it: `journal` (every command, her source state by state: `./maquette journal LABEL`), `slot` (how many Blenders at once), `dress` (mix finished characters) |
+| `kit/mq/` | every file says in its first lines what it does. **Model**: `geom` blocks, `limbs` arm, leg and hand, `paint`, `expr`, `build`; checks `gates` `inspect_mesh` `faceform` `unseen` `bare` (the body under the clothes); `headfit` `lean` `headfilm` (her head against drawings and films), `film_look`, `review`. **Rig**: `rig` `sort` (what each garment is, by its shape) `poses` `rig_check` `soft` `fasten`. **Clips**: films in and out `still` `filmpts` `track` `filmfit` `filmclip` `filmcloth` `facemap` `facedict` `faceread` `mouthtrace`; `clip` the solver, `armfacts` what an arm can do, `library` `moves` `adjust` `vary` `varyshot`; `prop` `hands` what she holds; `sleeve` `steady` `fall` `takes` cloth; `slip` slipped garments; `mantle` capes, short sleeves; `yield_` cloth under a hanging arm; `lies` hair on her; checks `anim_check` `flicker` `slice`; looking close `hand` `beside` `eye` `touch`. Around it: `journal` (every command, her source state by state: `./maquette journal LABEL`), `slot` (how many Blenders at once), `dress` (mix finished characters) |
 | `tools/` | pictures into tasks, reference motion, films from your own ComfyUI (`comfy_film.py`), background runs |
 | `examples/doll/`, `examples/doll_full/`, `examples/hands/` | the test dolls, chibi and full size: the building blocks in 80 lines each; a bare figure for arms and hands (`tools/hands.sh OUTDIR 2.5 4 6.5`: built, rigged, every hand shape drawn) |
 | `docs/` | [models](docs/models.md), [animation](docs/animation.md), [how it works](docs/how-it-works.md), [more characters from the parts of one](docs/parts.md) |

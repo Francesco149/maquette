@@ -19,6 +19,7 @@ from mq import visage as VS
 from mq import outline as O
 from mq import hang as H
 from mq import fasten as FS
+from mq import over as OV
 A = np.array
 HAIR = ('hair', 'hair_top', 'hair_ornament')
 BARE = 250     # scalp seen beside a hat, in thousandths of her face's height squared: above this the crown is needed
@@ -225,7 +226,11 @@ def main(crown=False):
             HV, HQ = join(h); V, n = under_hat(V, K.tree(HV, HQ), F.skull, ease=.7); note.append(f"{n} points of hair under {h['name']}")
             if face: V, _ = K.clear(V, [K.tree(K.xyz(face['ob'][f['part']]), [tuple(p.vertices) for p in face['ob'][f['part']].data.polygons])], .003 * f['W'] / .046, reach=.2 * f['W'], wide=.12 * f['W'], only=(V[:, 1] < f['ny'] + 1.0 * f['W']).astype(float))
         body = [K.tree(F.skin.V, F.skin.F)] + [K.tree(*join(j)) for j in of('top', 'dress') if j['of'] != i['of']]; low = (V[:, 2] < F.bones['head'][0][2] + .01).astype(float)
+        i['cords'] = OV.find(V0, OV.edges(join(i)[1]), F.bones['head'][0][2] + .01)
+        for k in i['cords']: V[k.i] = V0[k.i]; low[k.i] = 0               # long thin locks: laid at the end, over all she has on
         if low.any() and (len(body) > 1 or True): V, w = K.clear(V, body, .005, reach=.04, wide=.02, only=low); note.append(f'hair off the clothes {w * 1000:.0f} mm') if w > .001 else None
+        for j in of('tail') if low.any() else ():
+            V, w = OV.drape(V, join(i)[1], join(j)[0], K.tree(*join(j)), F.bones['head'][0][:2], low); note.append(f"hair over the {j['name']} tail {w * 1000:.0f} mm") if w > .001 else None
         set_(i, split(i, V), old)
     if hats and not crown and any(i.get('crown') and os.path.exists(f"{lib}/{L['frame']}/{i['crown']}/item.json") for i in of('hair')) or hats and not crown and any(it.startswith('hair_top/') for it in L['wear']):
         fq = [tuple(p.vertices) for p in scalp.data.polygons]; q = bare_scalp(K.xyz(scalp), fq, [K.tree(*join(i)) for i in of('hair', 'hat', 'ears', 'hair_ornament', 'face')] + [K.tree(F.skin.V, F.skin.F)], f['H']); print(f'SCALP bare under {of("hat")[0]["name"]}: {q:.0f}')
@@ -309,11 +314,28 @@ def main(crown=False):
             if n not in toes: C.put(F.ob[n], P[k:k + c])
             k += c
         if (need > .0005).any(): note.append(f'{int((need > .0005).sum())} points of skin drawn in under cloth, up to {need.max() * 1000:.0f} mm')
+    was_ = {id(i): join(i)[0] for i in of('hair') if i.get('cords')}
     if HL:                                                               # hair last, over all she has on: cords of one length, not skin
         V = np.vstack([K.xyz(o) for o in HL]); n = np.cumsum([0] + [len(o.data.vertices) for o in HL]); E = np.vstack([A([e.vertices[:] for e in o.data.edges]) + k for o, k in zip(HL, n)]); up = [0, 0, lift]
         Y = H.hang(V, E, B1['head'][0][2] + lift, lambda X: fld.at(X - up, [[('head', 1.)]] * len(X)), hair0, functools.partial(H.buried, bare(), K.tree(*all_of(SOFT_OUT)) if CL else None)); w = np.linalg.norm(Y - V, axis=1).max()
         for o, a, b in zip(HL, n, n[1:]): d = (Y - V)[a:b]; np.abs(d).max(initial=0) > 1e-7 and C.through(o, lambda Q: Q + d)
         if w > .001: note.append(f'long hair laid on her anew, up to {w * 1000:.0f} mm')
+    for i in of('hair'):
+        if not i.get('cords'): continue
+        V, Q, k = [], [], 0
+        for o in bodies + CL + [o for j in of('tail') for o in j['ob'].values()]: V.append(K.xyz(o)); a = OV.off_arms(V[-1] - [0, 0, lift], C.weights(o), B1); Q += [[v + k for v in p.vertices] for p in o.data.polygons if a[list(p.vertices)].all()]; k += len(o.data.vertices)
+        old = X(i); a = split_(old); b = a.copy()
+        for c in i['cords']: b[c.i] = was_[id(i)][c.i]
+        b, w = OV.lay(b, i['cords'], K.tree(np.vstack(V), Q), B1['head'][0][:2], B1['head'][0][2] + lift - .01); set_(i, split(i, b), old); note.append(f"{len(i['cords'])} long thin locks laid over all of it, out by up to {w * 1000:.0f} mm") if w > .001 else None
+    if of('hair', 'hair_top') and not hats:
+        T_ = K.tree(*all_of(('hair', 'hair_top')))
+        for i in of('ears'):
+            for sd in ('.L', '.R') if not i['name'].startswith('human') else ():
+                ns = [n for n in i['ob'] if n.endswith(sd)]
+                if not ns: continue
+                old = X(i); V, Q, k = [], [], 0; [(V.append(old[n]), Q.extend([[v + k for v in p.vertices] for p in i['ob'][n].data.polygons]), k := k + len(old[n])) for n in ns]; V = np.vstack(V); W, w = OV.seat(V, Q, T_); new = dict(old); k = 0
+                for n in ns: new[n] = W[k:k + len(old[n])]; k += len(old[n])
+                set_(i, new, old); note.append(f"{i['name']}{sd} seated in her hair, {w * 1000:.0f} mm") if w > .003 else None
     # colours: her skin is the face's, the scalp the hair's
     if face and L.get('face'): VS.wash(face['ob'], f, vis, main_colour([face['ob'][f['part']]]))
     base = main_colour([F.ob['body']]); hair_ = [o for i in of('hair') for o in i['ob'].values()]; skin = rgb(L['skin']) if L.get('skin') else main_colour([face['ob'][f['part']]]) if face else base; reskin([F.ob[n] for n in F.info['parts']], base, skin)

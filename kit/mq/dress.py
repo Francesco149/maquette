@@ -66,7 +66,7 @@ class Source:
 
 def fold(b):
     """The bone whose move a vertex shares: helpers and twist bones their limb's, hair the head's; a skirt and a hanging sleeve keep frames of their own."""
-    if b.endswith('Helper'): sd = 'left' if b.startswith('left') else 'right'; k = b[len(sd):-6]; return sd + {'Shoulder': 'UpperArm', 'Elbow': 'LowerArm', 'Knee': 'LowerLeg'}[k]
+    if b.endswith('Helper'): sd = 'left' if b.startswith('left') else 'right'; k = b[len(sd):-6]; return sd + {'Shoulder': 'UpperArm', k if k.startswith('Slip') else '': 'UpperArm', 'Elbow': 'LowerArm', 'Knee': 'LowerLeg'}[k]
     if b.endswith('Soft'): return {'Bust': 'chest', 'Seat': 'hips', 'belly': 'spine'}.get(b.replace('left', '').replace('right', '')[:-4]) or b.replace('ThighSoft', 'UpperLeg')
     if b.endswith('ForearmTwist'): return b.replace('ForearmTwist', 'LowerArm')
     if b.startswith('hair'): return 'hair'

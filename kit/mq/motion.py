@@ -6,6 +6,7 @@ bends the spine forward, +Z turns the head to her left, -Z swings her left arm f
 import math
 import bpy
 from mathutils import Vector, Quaternion, Matrix
+from mq import slip
 
 AX = {'x': Vector((1, 0, 0)), 'y': Vector((0, 1, 0)), 'z': Vector((0, 0, 1))}
 
@@ -138,6 +139,7 @@ def helpers(arm):
                 if ax.length < 1e-4 or out.length < 1e-4: pb.scale = (1, 1, 1); pb.location = (0, 0, 0); continue
                 ax = rl.inverted() @ (qa.inverted() @ ax.normalized()); w = 1 - ax.y * ax.y; k, o = fold(math.degrees(2 * math.acos(min(1, abs(q.w)))))
                 pb.scale = (1 + k * w * (1 - ax.x * ax.x), 1, 1 + k * w * (1 - ax.z * ax.z)); pb.location = rl.inverted() @ out.normalized() * (o * w * pb.bone.length)      # elbow and knee: across the fold, never along the hinge. Skin shared by two bones cuts the corner: the point of the joint comes out, the crook gives way
+        slip.drive(arm, sd, delta, rest_dir)                                # the edge of a garment slipped off that shoulder
         t = sd + 'ForearmTwist'
         if t in arm.pose.bones:
             bpy.context.view_layer.update(); ql, qh = delta(arm, sd + 'LowerArm'), delta(arm, sd + 'Hand'); rel = ql.inverted() @ qh

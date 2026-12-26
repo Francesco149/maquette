@@ -265,6 +265,26 @@ def pressed(C, X):
     from scipy.spatial import cKDTree
     q = Y['give'] > .001; d, i = cKDTree(Y['X'][q]).query(X); return X + (Y['m'][q] * Y['give'][q][:, None])[i] * np.clip(1 - d / .012, 0, 1)[:, None]
 
+def carry(X, w, sm, Z, Rp):
+    """The net's bones, frames x net x 3 x 4, that bring the cloth X (its shares of them w, how much of it is theirs sm) to Z (frames x points x 3). Rp: how the bones that carry them are turned."""
+    F, K = len(Z), w.shape[1]; om = w * sm[:, None] ** 2; om = np.where(w > .05, om, 0); out = np.zeros((F, K, 3, 4)); tot = np.maximum(om.sum(0), 1e-9); xc = (om.T @ X) / tot[:, None]; yc = np.einsum('ik,fij->fkj', om, Z) / tot[:, None]
+    H = np.einsum('ik,ia,fib->fkab', om, X, Z) - tot[:, None, None] * np.einsum('ka,fkb->fkab', xc, yc); H = H + 2e-3 * tot[:, None, None] * .03 * np.swapaxes(Rp, 2, 3)      # leaning on the bone that carries it: too few points do not say how they are turned
+    U, _, Vt = np.linalg.svd(H); d = np.sign(np.linalg.det(np.swapaxes(Vt, 2, 3) @ np.swapaxes(U, 2, 3))); Vt[..., 2, :] *= d[..., None]; R = np.swapaxes(Vt, 2, 3) @ np.swapaxes(U, 2, 3); out[..., :3] = R; out[..., 3] = yc - np.einsum('fkab,kb->fka', R, xc)
+    for _ in range(12):                                                  # then moved, not turned, until all of them together carry it
+        e = Z - np.einsum('ik,fkab,ib->fia', w, out[..., :3], X) - np.einsum('ik,fka->fia', w, out[..., 3]); out[..., 3] += .8 * np.einsum('ik,fia->fka', om, e) / tot[:, None]
+    return out, e
+
+def still(arm, info, ws):
+    """A still pose (poses, lab): the net where the cloth it carries goes by its own weights, as in a clip where nothing presses. Left to the trunk it held a skirt's side back while a leg lifted the rest."""
+    import bpy
+    from mathutils import Matrix
+    f = ws + '/out/yield.npz'
+    if not info.get('yield') or not os.path.exists(f): return
+    bpy.context.view_layer.update(); Y = np.load(f); q = np.flatnonzero(Y['s'] > .06); X, S = Y['X'][q], Y['WY'][q]; sm = S.sum(1); B = arm.data.bones; P = arm.pose.bones; mv = lambda b: np.array(P[b].matrix @ B[b].matrix_local.inverted())
+    Z = np.einsum('ij,jkl,il->ik', Y['W0'][q], np.array([mv(str(b))[:3] for b in Y['names']]), np.c_[X, np.ones(len(X))]); par = [info['yield'][str(b)] for b in Y['bones']]; Mp = [mv(p) for p in par]; out, _ = carry(X, S / np.maximum(sm[:, None], 1e-9), sm, Z[None], np.array([m[:3, :3] for m in Mp])[None])
+    for b, p, m, o in zip((str(b) for b in Y['bones']), par, Mp, out[0]): P[b].matrix_basis = Matrix((np.linalg.inv(np.array(B[b].matrix_local)) @ np.linalg.inv(m) @ np.vstack([o, [0, 0, 0, 1.]]) @ np.array(B[b].matrix_local)).tolist())
+    bpy.context.view_layer.update()
+
 class Give:
     def __init__(s, C):
         s.C, s.Y = C, cloud(C); s.caps = []; cls = C.RIGI['classes']; sheets = C.RIGI.get('sheets') or {}; on = []; wide = {}
@@ -297,11 +317,7 @@ class Give:
         for k in range(K):                                               # what goes in beside comes out before and behind, where nothing presses
             n = [j for j in range(K) if side[j] == side[k] and Y['row'][j] == Y['row'][k] and abs(Y['col'][j] - Y['col'][k]) == 1]
             if n: B[:, k] = A[:, k] - np.minimum(BULGE * np.maximum(A[:, n].max(1) - 1.6 * A[:, k], 0), .15 * room[k] + .003)
-        s.A = B; Z = X0 + D * (B @ w.T)[..., None]; om = w * sm[:, None] ** 2; om = np.where(w > .05, om, 0); out = np.zeros((F, K, 3, 4)); tot = np.maximum(om.sum(0), 1e-9); xc = (om.T @ X) / tot[:, None]; yc = np.einsum('ik,fij->fkj', om, Z) / tot[:, None]
-        H = np.einsum('ik,ia,fib->fkab', om, X, Z) - tot[:, None, None] * np.einsum('ka,fkb->fkab', xc, yc); par = [at[s.C.RIGI['yield'][str(b)]] for b in Y['bones']]; H = H + 2e-3 * tot[:, None, None] * .03 * np.swapaxes(M[:, par][..., :3], 2, 3)      # leaning on the bone that carries it: too few points do not say how they are turned
-        U, _, Vt = np.linalg.svd(H); d = np.sign(np.linalg.det(np.swapaxes(Vt, 2, 3) @ np.swapaxes(U, 2, 3))); Vt[..., 2, :] *= d[..., None]; R = np.swapaxes(Vt, 2, 3) @ np.swapaxes(U, 2, 3); out[..., :3] = R; out[..., 3] = yc - np.einsum('fkab,kb->fka', R, xc)
-        for _ in range(12):                                              # then moved, not turned, until all of them together carry it
-            e = Z - np.einsum('ik,fkab,ib->fia', w, out[..., :3], X) - np.einsum('ik,fka->fia', w, out[..., 3]); out[..., 3] += .8 * np.einsum('ik,fia->fka', om, e) / tot[:, None]
+        s.A = B; Z = X0 + D * (B @ w.T)[..., None]; par = [at[s.C.RIGI['yield'][str(b)]] for b in Y['bones']]; out, e = carry(X, w, sm, Z, M[:, par][..., :3])
         s.miss = float(np.percentile(np.linalg.norm(e, axis=2) * sm, 98)); return out
 
 def bake(C, c, REC, SIZE, Ms=None, names=None, pre=0):

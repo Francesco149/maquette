@@ -7,6 +7,7 @@ import math
 import numpy as np
 from mathutils import Vector, Quaternion
 from mathutils.bvhtree import BVHTree
+from mq import over
 
 LIMBS = ('UpperArm', 'LowerArm', 'Hand', 'Thumb', 'Index', 'Middle', 'Ring', 'Little', 'LowerLeg', 'Foot', 'Toes', 'Elbow')
 CLEAR = .002; NEAR, FAR = .010, .025      # how far a lock keeps off her; a lock this near lies on her, one this far hangs beside her
@@ -51,15 +52,16 @@ class Skin:
 class Trunk:
     def __init__(s, arm, info, obs, low=0.):
         """low: nothing further down is looked at (the lowest hair)."""
-        s.arm = arm; cls = info['classes']; s.F = []; ix = {}; V, F, W = [], [], []; n = 0
+        # Ft: a tail, the ends of a bow: hair goes over them too (over.Outside), but no lock is carried by them
+        s.arm = arm; s.hair = info.get('hair') or {}; cls = info['classes']; tails = {n for n, t in (info.get('tails') or {}).items() if t['parent'] in ('hips', 'spine', 'chest', 'upperChest')}; s.F = []; s.Ft = []; ix = {}; own = []; V, F, W = [], [], []; n = 0
         for o in obs:
-            if o.type != 'MESH' or cls.get(o.name) not in ('skin', 'cloth', 'band', 'skirt', 'sleeve') or o.name in (info.get('sheets') or {}) or o.name.startswith('hand'): continue
+            if o.type != 'MESH' or cls.get(o.name) not in ('skin', 'cloth', 'band', 'skirt', 'sleeve') and o.name not in tails or o.name in (info.get('sheets') or {}) or o.name.startswith('hand'): continue
             gi = {g.index: g.name for g in o.vertex_groups}; rows = [[(gi[g.group], g.weight) for g in v.groups if gi[g.group] in arm.data.bones] for v in o.data.vertices]; X = np.array([v.co for v in o.data.vertices])
             ok = np.array([bool(r) and not any(x in max(r, key=lambda q: q[1])[0] for x in LIMBS) for r in rows]) & (X[:, 2] > low)
             for r in rows: [ix.setdefault(b, len(ix)) for b, _ in r]
-            V.append(X); W += [[(ix[b], w) for b, w in r] for r in rows]; F += [tuple(i + n for i in p.vertices) for p in o.data.polygons if all(ok[i] for i in p.vertices)]; n += len(X)
+            V.append(X); own += [o.name in tails] * len(X); W += [[(ix[b], w) for b, w in r] for r in rows]; F += [tuple(i + n for i in p.vertices) for p in o.data.polygons if all(ok[i] for i in p.vertices)]; n += len(X)
         if not F: return
-        V = np.vstack(V); F = outer(V, F); use = np.unique([i for f in F for i in f]); new = {int(i): k for k, i in enumerate(use)}; s.F = [tuple(new[i] for i in f) for f in F]; s.V0 = np.c_[V[use], np.ones(len(use))]; s.names = list(ix); s.W = np.zeros((len(use), len(ix)))
+        V = np.vstack(V); F = outer(V, F); use = np.unique([i for f in F for i in f]); new = {int(i): k for k, i in enumerate(use)}; s.F = [tuple(new[i] for i in f) for f in F if not own[f[0]]]; s.Ft = [tuple(new[i] for i in f) for f in F if own[f[0]]]; s.V0 = np.c_[V[use], np.ones(len(use))]; s.names = list(ix); s.W = np.zeros((len(use), len(ix)))
         for k, i in enumerate(use):
             for b, w in W[i]: s.W[k, b] += w
         s.W /= np.maximum(s.W.sum(1, keepdims=True), 1e-9); s.rest = {b: np.array(arm.data.bones[b].matrix_local.inverted()) for b in s.names}; s.T0 = BVHTree.FromPolygons(s.V0[:, :3].tolist(), s.F); s.S = s.S0 = Skin(s.V0[:, :3], s.F)
@@ -92,7 +94,7 @@ class Locks:
             J = [B[bs[0]].head_local.copy()] + [B[b].tail_local.copy() for b in bs]; lie = []; V, W = skin.get(c, (np.zeros((0, 3)), np.zeros((0, 1 + len(bs)))))
             for i, b in enumerate(bs):
                 X = V[W.argmax(1) == i + 1] if len(V) else V; u = (X - np.array(J[i])) @ np.array(J[i + 1] - J[i]) / B[b].length ** 2; X = X[u > .55]; g = trunk.S0.off(X[spread(X, 24)])[0] if len(X) else (); lie.append(near(max(0., min(g))) if len(X) else 0.)
-            s.at[c] = dict(J=J, lie=lie, spot=[trunk.spot(p) for p in J], V=V, W=W)
+            s.at[c] = dict(cord=trunk.hair.get(c, {}).get('cord', False), J=J, lie=lie, spot=[trunk.spot(p) for p in J], V=V, W=W)
     def path(s, c):
         """The way this lock lies on her now, from its root down and on past its tip, and how much each bone keeps to it."""
         a = s.at[c]; P, hold = [], [1.]
@@ -121,7 +123,7 @@ class Settle:
     SPAN = 2.5; SWEEPS = 18; GAIN = 1.4; LEAK = .94; POINTS = 48; DEEP = -.012; BACK = .9      # frames a push is spread over; how often all is looked at; how much of what is missing is given each time, and kept of what was given (what no turn can mend must not pile up); points a chain; modelled further in than this a point is rooted in her
     def __init__(s, trunk, Ms, arms, loop, pad, dressed):
         """Ms: her trunk's bones in every frame (Trunk.M); arms: frames x capsules x 7; dressed: how much thicker a sleeve makes them."""
-        s.n = len(arms); s.arms = np.array(arms, float); s.pad, s.dressed = pad, dressed; s.S0 = trunk.S0 if trunk else None; s.S = [trunk.skin(M) for M in Ms] if trunk else []; r = int(3 * s.SPAN) + 1; g = np.exp(-.5 * (np.arange(-r, r + 1) / s.SPAN) ** 2); i = np.arange(s.n)[:, None] + np.arange(-r, r + 1); i = i % s.n if loop else np.clip(i, 0, s.n - 1); s.even = np.zeros((s.n, s.n))
+        s.n = len(arms); s.arms = np.array(arms, float); s.pad, s.dressed = pad, dressed; s.S0 = trunk.S0 if trunk else None; s.t = trunk; s.Ms = Ms; s.S = [trunk.skin(M) for M in Ms] if trunk else []; r = int(3 * s.SPAN) + 1; g = np.exp(-.5 * (np.arange(-r, r + 1) / s.SPAN) ** 2); i = np.arange(s.n)[:, None] + np.arange(-r, r + 1); i = i % s.n if loop else np.clip(i, 0, s.n - 1); s.even = np.zeros((s.n, s.n))
         for f in range(s.n): np.add.at(s.even[f], i[f], g / g.sum())
     def aside(s, p, q, lay):
         """How far the arms push the end q of a bone from p: halfway along and at its end, backward rather than forward. What lies on her lies under the sleeve: only the arm itself moves it."""
@@ -140,7 +142,8 @@ class Settle:
     def lay(s, at, H, X):
         """at: Locks.at of a chain; H: frames x 3 x 3; X: frames x joints x 3, as it swings. -> X laid on her"""
         J = np.array(at['J']); R = nrm(np.diff(J, axis=0)); L = np.linalg.norm(np.diff(X[0], axis=0), axis=1); k, n = len(R), s.n; V, W, hold = at['V'], at['W'], np.array(at['lie']) * s.BACK; D = nrm(np.diff(X, axis=1)); U = np.zeros((n, k, 3)); Y = X.copy(); d = np.empty_like(D)
-        if s.S and len(V): g0 = s.S0.off(V)[0]; i = np.flatnonzero((g0 > s.DEEP) & (g0 < .09) & (W[:, 0] < .97)); i = i[spread(V[i], s.POINTS)] if len(i) else i; V, W, keep = V[i], W[i], np.minimum(CLEAR, g0[i])      # what was modelled a little inside may stay so
+        cord = over.Outside(s.t, s.Ms, V, s.t.F + s.t.Ft) if at['cord'] and s.S and len(V) else None; tail = over.tails(s.t, s.Ms, V) if s.S and len(V) and not cord else None
+        if s.S and len(V): g0 = cord.rest() if cord else s.S0.off(V)[0]; i = np.flatnonzero((g0 > s.DEEP) & (g0 < .09) & (W[:, 0] < .97)); i = i[spread(V[i], s.POINTS * (2 if cord else 1))] if len(i) else i; V, W, keep = V[i], W[i], np.minimum(CLEAR, g0[i]); [q.only(i) for q in (cord, tail) if q]      # what was modelled a little inside may stay so
         else: V = V[:0]
         lever = np.zeros((len(V), k)); heard = [None] * n; look = np.ones(n, bool)      # how far each point goes along with the end of each bone: all the way out on that bone, and less with every bone after it, which strives back to where it lay
         for i in range(k):
@@ -152,9 +155,12 @@ class Settle:
             if z == s.SWEEPS: return Y
             push = np.stack([s.aside(Y[:, i], Y[:, i + 1], at['lie'][i]) for i in range(k)], 1); E = np.zeros((n, k, 3)); P = s.carry(V, W, J, R, H, Y) if len(V) else None; fresh = z in (0, 2, 5, 10, 17); look |= fresh
             for f in np.flatnonzero(look) if len(V) else ():
-                if fresh: g, N = s.S[f].off(P[f]); i = np.flatnonzero(g < .03); heard[f] = i, s.S[f].heard(P[f, i], .015) if len(i) else i      # between looks at all of it only what is near counts
+                if cord: g, N = cord.off(f, P[f])
+                elif fresh: g, N = s.S[f].off(P[f]); i = np.flatnonzero(g < .03); heard[f] = i, s.S[f].heard(P[f, i], .015) if len(i) else i      # between looks at all of it only what is near counts
                 else: i, h = heard[f]; g, N = np.full(len(V), 9.), np.zeros((len(V), 3)); g[i], N[i] = s.S[f].off(P[f, i], h) if len(i) else (9., 0.)
-                look[f] = g.min() < .03; w = ss((.012 + keep - g) / .012)[:, None] * lever
+                if tail:
+                    a, b = tail.off(f, P[f]); m = a < g; g, N = np.where(m, a, g), np.where(m[:, None], b, N)
+                look[f] = g.min() < .03 or bool(tail); w = ss((.012 + keep - g) / .012)[:, None] * lever
                 for i in np.flatnonzero(np.abs(push[f]).max(1) > 0):       # an arm does not push into her what is near her, nor does it lift over itself what lies on her: that slides aside
                     m = nrm((N * w[:, i:i + 1]).sum(0)); o = push[f, i] @ m; push[f, i] -= m * o * min(1., 2 * w[:, i].max()) * (1. if o < 0 else at['lie'][i])
                 q = np.flatnonzero(g < keep + .02); G = lever[q][:, :, None] * (N[q][:, None] - (N[q] @ d[f].T)[:, :, None] * d[f]); G2 = (G ** 2).sum((1, 2)); miss = np.minimum(keep[q] - g[q], .02) * ss((np.sqrt(G2) - .25) / .35); G2 = np.maximum(G2, .2)      # only what turns a bone helps: a point at its root, or one that would have to be drawn out along it, asks for nothing
