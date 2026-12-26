@@ -1,6 +1,6 @@
 """Spatial tints on a part's existing picture: use the actual triangles, not UV height.
-A stripe crosses seams and neighbouring pieces at the same place. Mirrored UVs within
-one mesh are still shared. Keep the working set to a batch of texels, not a 3D atlas."""
+A stripe crosses seams and neighbouring pieces at the same place. Mirrored UVs marked
+by the modeller can take a second colour. Keep the working set to a batch of texels, not a 3D atlas."""
 import numpy as np
 from mq import paint, fit, visage
 
@@ -20,6 +20,31 @@ def check(spec):
         else: raise ValueError(f'no tint zone {k}')
 
 
+def unfold(group, pixels):
+    """A symmetrical cap has one picture for two sides *inside* the same mesh.
+    Give the right half a copy of just its strip of the atlas. No vertex splits."""
+    h, w = pixels.shape[:2]; lo, hi, maps = h, 0, []
+    for o in group:
+        me = o.data
+        uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers[0].data.foreach_get('uv', uv)
+        uv = uv.reshape(-1, 2)
+        if o.get('sym') == o.name:
+            loops = [j for f in me.polygons if f.center.x < 0 for j in f.loop_indices]
+            if loops:
+                y = uv[loops, 1] * h
+                lo = min(lo, max(0, int(y.min()) - 3))
+                hi = max(hi, min(h, int(y.max()) + 4))
+        else: loops = []
+        maps.append((me, uv, loops))
+    if hi <= lo: return pixels
+    for me, uv, loops in maps:
+        uv[:, 1] *= h
+        uv[loops, 1] += h - lo
+        uv[:, 1] /= h + hi - lo
+        me.uv_layers[0].data.foreach_set('uv', uv.ravel())
+    return np.concatenate([pixels, pixels[lo:hi]])
+
+
 def colour(obs, spec, ref, bounds):
     import bpy
     colours = {k: visage.rgb(spec[k]).astype(np.float32) for k in COLOURS if k in spec}
@@ -37,9 +62,11 @@ def colour(obs, spec, ref, bounds):
         if mirror:
             mat = mat.copy()
             for o in group: o.data.materials[0] = mat
-    for group in groups.values():
+    for (_, mirror), group in groups.items():
         tex = next(n for n in group[0].data.materials[0].node_tree.nodes if n.type == 'TEX_IMAGE')
         w, h = tex.image.size; pixels = np.empty((h, w, 4), np.float32); tex.image.pixels.foreach_get(pixels.ravel())
+        if 'left' in spec and not mirror:
+            pixels = unfold(group, pixels); h = len(pixels)
         tone = (pixels[:, :, :3] @ np.array(visage.LUM, np.float32)) / max(ref, .001)
         # Pad by two pixels. True interiors take precedence over a neighbour's padding.
         best = np.full((h, w), -3., np.float32)
