@@ -133,7 +133,7 @@ def together(rig, Y, W0, WY, out, far=.045):
     from mathutils.bvhtree import BVHTree
     from scipy.spatial import cKDTree
     out['moved'] = np.zeros(len(W0), bool); N = [n for n in Y['N'] if n in rig.weights]; big = [n for n in N if len(rig.V(n)) > 60 and max(rig.ob[n].dimensions) > .12 and rig.cls[n] in ('cloth', 'skirt', 'sleeve')]; at = {n: np.flatnonzero(out['part'] == Y['N'].index(n)) for n in big}; V = {n: rig.V(n) for n in big}; T = {n: BVHTree.FromPolygons(V[n].tolist(), rig.tri(n).tolist()) for n in big}; K = {n: cKDTree(V[n]) for n in big}; took = {}
-    depth = {n: float(np.median(out['g'][at[n]])) for n in big}
+    depth = {n: float(np.median(out['g'][at[n]])) for n in big}; unseen = inside(rig); VB = rig.V('body'); tb = rig.tri('body'); trunk = np.ones(len(VB), bool); trunk[np.unique(tb[arms(VB, tb, {sd + b: tuple(np.array(p) for p in rig.bones[sd + b][:2]) for sd in ('left', 'right') for b in ('UpperArm', 'LowerArm')}, .1)])] = False; unseen = unseen[trunk]; near_ = cKDTree(VB[trunk]).query      # over skin that is never seen it may go as deep as what covers it: nothing shows under it, and the order holds
     for n in sorted(big, key=lambda n: -depth[n]):                          # the outermost first
         X, m = V[n], out['m'][at[n]]; Q = np.array([v.normal for v in rig.ob[n].data.vertices]); Q = np.where((Q * m).sum(1, keepdims=True) > 0, -Q, Q); best = np.full(len(X), far); by = [None] * len(X); P = np.zeros_like(X)
         for o in big:
@@ -150,7 +150,7 @@ def together(rig, Y, W0, WY, out, far=.045):
             if not len(i): continue
             d, q = K[o].query(P[i], 4); g = 1 / (d + .002) ** 2; g = g / g.sum(1, keepdims=True); src, dst, f = at[o][q], at[n][i], c[i]
             for M in (W0, WY): M[dst] = M[dst] * (1 - f[:, None]) + np.einsum('ij,ijk->ik', g, M[src]) * f[:, None]
-            t = WY[dst].sum(1); own_ = np.where(out['g'][dst] > 1e-6, out['room'][dst], (g * out['s'][src]).sum(1)); out['s'][dst] = np.maximum(out['s'][dst], own_ * f); WY[dst] *= (out['s'][dst] / np.maximum(t, 1e-9))[:, None]; WY[dst[t < 1e-6]] = 0; out['s'][dst] = WY[dst].sum(1)      # as deep as its own room, not the other's: pressed in with a coat, a wrap went into her belly right beside the coat's hem. (Its own room, also where it hung on her shoulder until now: a shirt's side stayed where it was under a vest pressed in by 30 mm. Beside an arm nothing says how much room it has: there it goes as deep as what covers it)
+            t = WY[dst].sum(1); as_ = (g * out['s'][src]).sum(1); own_ = np.where(out['g'][dst] > 1e-6, out['room'][dst], as_); own_ = np.where(unseen[near_(X[i])[1]], np.maximum(own_, as_), own_); out['s'][dst] = np.maximum(out['s'][dst], own_ * f); WY[dst] *= (out['s'][dst] / np.maximum(t, 1e-9))[:, None]; WY[dst[t < 1e-6]] = 0; out['s'][dst] = WY[dst].sum(1)      # as deep as its own room, not the other's: pressed in with a coat, a wrap went into her belly right beside the coat's hem. (Its own room, also where it hung on her shoulder until now: a shirt's side stayed where it was under a vest pressed in by 30 mm. Beside an arm nothing says how much room it has: there it goes as deep as what covers it)
             out['moved'][dst] = True; took.setdefault(n, []).append(f'{o} {len(i)}')
     if took: print('RIGGED yield: goes with what covers it:', '; '.join(f'{n} with {", ".join(v)}' for n, v in took.items()))
 
