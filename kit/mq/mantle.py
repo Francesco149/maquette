@@ -144,6 +144,7 @@ def hands_out(NS, c, info, least=.004):
             L['off'][:] = .002
         U.look(X)
         for L, (p, m, on) in zip(U.L, U.at): h = on * (L['off'][:, None] - ((X - p) * m).sum(2)); i = h.argmax(0); f = np.arange(len(i)); q = m[i, f] * np.clip(h[i, f], 0, .05)[:, None]; D = np.where((np.linalg.norm(q, axis=1) > np.linalg.norm(D, axis=1))[:, None], q, D)
+        q = under_skirt(NS, bpy, P, X, bi, S, ('hips', nm + 'Hand'), info); D = np.where((np.linalg.norm(q, axis=1) > np.linalg.norm(D, axis=1))[:, None], q, D)
         d = np.linalg.norm(D, axis=1); D = D[:n]
         if np.percentile(d, 90) < least: continue
         take = getattr(c, 'take', None); ik = sd in c.ik and not take; ref = bi[c.ik[sd]] if ik else 0; k = ('turn' if take else 'hand' if ik else 'arm', sd)
@@ -151,6 +152,22 @@ def hands_out(NS, c, info, least=.004):
         else: x = np.einsum('fji,fj->fi', S[:n, ref, :3, :3], D) if ik else np.stack([np.degrees(np.linalg.norm(D, axis=1) / NS.BODY['arm']), 0 * d[:n]], 1); NS.CURVE[k] = NS.slow(c, NS.CURVE.get(k, 0.) + x); again = True
         print(f'NOTE {c.name}: the {nm} hand sat up to {d.max() * 1000:.0f} mm in her clothes as they hang: brought out, and baked again')
     return again
+def under_skirt(NS, bpy, P, X, bi, S, bones, info, room=.004, most=.13):
+    """How far a hand is under a skirt: from each of its points level outward, to her side and a little the way it swings (straight away from her hips a hand that swings before her was driven forward, the arm stretched out); what is met there is over the hand, however far off. (The nearest cloth of a wide stiff skirt with several layers of petals is as often the layer inside as the one outside.) -> frames x 3"""
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    n = X.shape[1]; D = np.zeros((n, 3)); O = [o for o in bpy.data.objects if o.type == 'MESH' and info['classes'].get(o.name) == 'skirt']
+    for o in O:
+        V = skinned(np.array([v.co for v in o.data.vertices]), table(o, bi), S); F = [p.vertices[:] for p in o.data.polygons]; h = np.array(NS.B['hips'].head_local); c = np.einsum('fij,j->fi', S[:, bi['hips'], :3], np.r_[h, 1])
+        for f in range(n):
+            lo, hi = V[:, f].min(0), V[:, f].max(0); Y = X[:, f]; Y = Y[(Y[:, 2] > lo[2]) & (Y[:, 2] < hi[2])]
+            if not len(Y): continue
+            u = Y.mean(0) - c[f]; a = S[f, bi['hips'], :3, 0] * (1, 1, 0); a /= np.linalg.norm(a) + 1e-9; a = a * np.sign((P[:, 0]).mean()); u = a + .35 * (u - (u @ a) * a) / max(np.linalg.norm(u[:2]), 1e-6); u[2] = 0; u /= np.linalg.norm(u) + 1e-9; t = BVHTree.FromPolygons(V[:, f].tolist(), F); far = 0.
+            for y in Y:
+                a = t.ray_cast(Vector(y + u * most), Vector(-u), most)
+                if a[0] is not None: far = max(far, most - a[3] + room)
+            if far > np.linalg.norm(D[f]): D[f] = u * far
+    return D
 def table(o, bi):
     """Points x bones, dense: whatever moves this mesh."""
     gi = {g.index: g.name for g in o.vertex_groups}; W = np.zeros((len(o.data.vertices), len(bi)))
@@ -307,7 +324,9 @@ def shorts(arm, info, Ms, R, loop, clip):
         out_b += c['bones']; out_L.append(np.linalg.inv(np.linalg.inv(R[par]) @ R[mb])[None] @ np.linalg.inv(Ms[:, par]) @ (G @ R[mb][None])); say.append(f'NOTE {clip}: {part} hangs from its armhole and goes where the arm points; its bones miss that by {np.linalg.norm(Z - Y, axis=2).mean() * 1000:.1f} mm, {U.push(Z, MOST)[1].max() * 1000:.0f} mm in arm or body at most')
     return (out_b, np.concatenate(out_L, 1)), say
 
-LAID = (('cuffs', shorts), ('mantle', lay))
+def ride(*a):
+    from mq import rider; return rider.lay(*a)      # what sits on top of all that
+LAID = (('cuffs', shorts), ('mantle', lay), ('riders', ride))
 def still(arm, info):
     """The same in a still pose (poses, lab). Left to their parents they stood there as no clip shows them: stiff as the arm, drawn out to four times their length at the armhole of a raised one."""
     import bpy

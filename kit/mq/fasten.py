@@ -4,6 +4,7 @@ A bow, a badge, a bag with its flap and the parcel in it are solid: another figu
   groups   which parts of an item are one solid thing: what its words (`on:...`) say is stiff and touches, unless it goes round her (a breastplate takes her shape, a cuff her wrist); and with it whatever lies on it (whole)
   hold     each such thing brought back to its own shape where the cloth round it went, out of that cloth as a whole; it never turns by more than the cloth does (points sent out of the cloth one by one turned a button by 29 degrees and a ladle by 27)
   tie      a bow that was cut from what it was tied round (a sleeve this one does not wear) hung in the air and each of its loops went with whatever was nearest: it gets a band of its own round the limb it was made for, and is seated on it
+  cuffed   the end of a sleeve that runs into a firm cuff goes with the cuff
   sewn     a sleeve in one piece with nothing (`suit` on one arm) is the bodice's at the seam and its arm's further out, and nothing of the flank beside it
   cape     cloth that hangs over plates which ride on an arm keeps clear of them wherever that arm goes"""
 import math
@@ -260,6 +261,20 @@ def elbow(s):
         g = ease((u + .29 * La) / (.29 * La + .28 * end)); h = 2.4 * g * (1 - g)
         for b, x in zip(B, ((1 - g) * (1 - h), g * (1 - h), h)): W[:, names.index(b)] += tot * x
         s.weights[n] = (names, W); print(f'NOTE elbow of {n}: it ends {end * 1000:.0f} mm past it, the forearm has it from {end * 280:.0f} on')
+
+def cuffed(s, before=.4):
+    """A firm cuff round the forearm holds the end of the sleeve that runs into it: from the cuff's edge on they go as one, whatever the elbow does. A third of the sleeve's last ring still hung on the upper arm; bent, it slid out of the cuff and left a window of bare arm between them."""
+    for n, k in s.kind.items():
+        if k not in ('on:leftLowerArm', 'on:rightLowerArm') or s.cls[n] != 'cloth': continue
+        e, w = (A(p) for p in s.bones[k[3:]][:2]); L = np.linalg.norm(w - e); at = lambda X: ((X - e) @ (w - e) / L ** 2, np.linalg.norm(X - e - ((X - e) @ (w - e) / L ** 2)[:, None] * (w - e), axis=1)); C = s.V(n); t, r = at(C); an = sort.round_axis(C, e, w)[2]; lo = float(np.percentile(t, 3)); rc = float(np.percentile(r, 90))
+        if len(np.unique(np.floor(an / (math.pi / 4)))) < 8 or np.ptp(t) < .15: continue      # a patch or a tab on it
+        for m, q in s.kind.items():
+            if m == n or q not in ('suit', 'sleeve', 'cloth') or m in s.sheets or m in getattr(s, 'cuffs', {}): continue
+            X = s.V(m); t, r = at(X); on = (r < 1.45 * rc) & (t < 1.5) & (X[:, 0] * e[0] > 0); inn = on & (t > lo)
+            if inn.sum() < 6 or (r[inn] < rc * 1.05).mean() < .5: continue
+            f = np.where(on, ease((t - lo) / before + 1), 0); names, W = s.weights[m]; names = list(names); W = W / (W.sum(1, keepdims=True) + 1e-12); b = k[3:]
+            if b not in names: names.append(b); W = np.hstack([W, np.zeros((len(W), 1))])
+            W = W * (1 - f)[:, None]; W[:, names.index(b)] += f; s.weights[m] = (names, W); print(f'NOTE {m} runs into {n}: its end goes with it, {int(inn.sum())} points')
 
 def ends(s, near=.008, fade=.08):
     """Last, when every piece has its weights: a strap that lies on a vest and is sewn to a bag goes with the vest where it lies on it and with the bag at its ends. Not the tails of a sash that lie on a skirt: held by their knot above, their middle sank into the hip that was pushed out."""
