@@ -174,8 +174,10 @@ def lining(cages, items, bones):
             # At an open edge the closest point runs back up the shell.
             # Seat that corner above the binding too, not only further in.
             delta[:, 2] = np.minimum(gap, np.maximum(0., near[:, 2] - x[:, 2]) * 1.5)
-            # At the bottom the lining must stop inside the binding.
+            # Ease in only the side corners, not the whole hem. Lifting
+            # the entire lining turns a waist-length layer into a cape.
             height = np.ptp(x[:, 2])
             bottom = np.clip(1 - (x[:, 2] - x[:, 2].min()) / max(.001, .24 * height), 0., 1.)
-            delta[:, 2] += bottom * min(.014, .08 * height)
+            corner = fit.smooth((np.abs(radial[:, 0]) - .28) / .42)
+            delta[:, 2] += bottom * corner * min(.014, .08 * height)
             cut.through(o, lambda p: p + delta)
