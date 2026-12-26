@@ -223,7 +223,7 @@ def back(rig, most=.007):
     free = cKDTree(X[~at]).query(X)[0] if (~at).any() else np.full(len(X), 1.); q = rig._yield['s'] > .15; near = cKDTree(rig._yield['X'][q]).query(X)[0]; return most * at * ss((free - .008) / .025) * ss((.09 - near) / .03)
 
 def hide(rig, skin=.028, cloth=.02):
-    """Marks what lies deep under a bulky garment, that far from where it ends: skin inside a one-piece, a layer under another. Nobody sees it, and in a lifted armpit or on a breast it peeped out by a millimetre. The rig keeps it (hulls, checks); shed() leaves it out of the model that is played."""
+    """Marks what lies deep under a bulky garment, that far from where it ends: skin inside a one-piece, a layer under another. Nobody sees it, and in a lifted armpit or on a breast it peeped out by a millimetre. (Not under a cape or a wide collar: that is laid over her arms by itself and lifts.) The rig keeps it (hulls, checks); shed() leaves it out of the model that is played."""
     if not rig.give: return
     from mathutils.bvhtree import BVHTree
     from mathutils import Vector
@@ -248,7 +248,7 @@ def hide(rig, skin=.028, cloth=.02):
     f = [all(deep[i] for i in p.vertices) for p in rig.ob['body'].data.polygons]
     if sum(f): at = rig.ob['body'].data.attributes.new('mq_hidden', 'BOOLEAN', 'FACE'); at.data.foreach_set('value', f); said.append(f'body {sum(f)} of {len(f)}')
     for n in N:
-        X = rig.V(n); Q = np.array([v.normal for v in rig.ob[n].data.vertices]); m = _where(rig, X)[2]; Q = np.where((Q * m).sum(1, keepdims=True) > 0, -Q, Q); O = [o for o in N if o != n and rig.cls[o] != 'skirt']; over = np.array([any(T[o].ray_cast(Vector(x) + Vector(q) * 1e-4, Vector(q), .05)[0] is not None for o in O) for x, q in zip(X, Q)], bool)
+        X = rig.V(n); Q = np.array([v.normal for v in rig.ob[n].data.vertices]); m = _where(rig, X)[2]; Q = np.where((Q * m).sum(1, keepdims=True) > 0, -Q, Q); O = [o for o in N if o != n and rig.cls[o] != 'skirt' and o not in (getattr(rig, 'mantle', None) or {}).get('parts', ())]; over = np.array([any(T[o].ray_cast(Vector(x) + Vector(q) * 1e-4, Vector(q), .05)[0] is not None for o in O) for x, q in zip(X, Q)], bool)
         mark(n, over, cloth)
     if said: print('RIGGED yield: never seen, left out of the model:', ', '.join(said))
 
