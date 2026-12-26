@@ -4,10 +4,10 @@ cloth comes out a little before and behind it. So:
             home, the outer lies on the inner and the inner on her, in the order they were. Skin gets none of it. out/yield.npz keeps the cloud they are fitted to.
   clip.py   hulls() tells the arm solve how far the cloth goes in: down to her and its own thickness, never into her; Give, once the whole clip is posed and before any sleeve falls: where arm, sleeve and hand press, how deep, as slow curves over
             the whole clip (no frame decides by itself); the neighbours in front and behind bulge; then each bone is fitted to the cloth it carries. Where nothing presses, that is the cloth as it was.
-A garment that lies close (KEEP) has nothing to give, and gets no bones."""
+A breast gives way by itself (soft.py): the net leaves it alone. A garment that lies close (KEEP) has nothing to give, and gets no bones."""
 import math, os
 import numpy as np
-from mq.soft import ss, SUF
+from mq.soft import ss, reach, SUF
 KEEP = .010; DEEPEST = .07; HOME = .90; ANG = (-58., 0., 58.); ROW = .072; BULGE = .28; SKINNED = .0025; FLESH = .5; LAYER = .006      # cloth this near her does not count as bulky, nor what is this far off; how much of its room cloth gives at most; where round a flank the bones sit (degrees, front below 0); a row's height; what comes out before and behind of what goes in beside; cloth between arm and cloth; under an upper arm flesh gives too, unseen in her clothes (in the arm's own radius); what stays between two layers pressed home
 def off(P, a, q): t = np.clip((P - a) @ (q - a) / ((q - a) @ (q - a)), 0, 1); return np.linalg.norm(P - a - t[:, None] * (q - a), axis=1), t
 def parents(info): return {k: d['parent'] for k, d in (info.get('soft') or {}).items()} | (info.get('yield') or {})
@@ -44,8 +44,8 @@ def _cloud(rig):
             S, E = (np.array(p) for p in rig.bones['leftUpperArm'][:2]); W = np.array(rig.bones['leftLowerArm'][1]); L = np.linalg.norm(E - S) + np.linalg.norm(W - E); H = np.array(rig.bones['leftHand'][1]); top, low = S[2] - .035, S[2] - L - 1.6 * np.linalg.norm(H - W)
             from scipy.spatial import cKDTree
             a, sd, m, r = _where(rig, X); g = _room(rig, X); rho = np.median(r[(np.abs(a) < 60) & (X[:, 2] < top) & (X[:, 2] > low)]) if len(X) else .1; U = np.stack([np.radians(a) * rho, X[:, 2], sd * 9.], 1); kd = cKDTree(U); G = np.array([g[k].max() for k in kd.query_ball_point(U, .022)])
-            P = ss((top - X[:, 2]) / .045) * ss((X[:, 2] - low) / .03) * ss((np.where(a < 0, 90, 104) - np.abs(a)) / 36); s = P * np.clip(g / np.maximum(G, 1e-6), 0, 1) * ss((G - KEEP * .7) / KEEP); pn = np.concatenate([np.full(len(rig.V(n)), j) for j, n in enumerate(N)]); below = np.array([any(pn[j] != pn[i] and .003 < g[j] < g[i] - .003 for j in k) for i, k in enumerate(kd.query_ball_point(U, .014))]); s = s * np.where(below, np.clip(1 - LAYER / np.maximum(g, 1e-6), .3, 1), 1); q = s > .35
-            if q.sum() > 12 and max(G[q].max(), 0) > KEEP * 1.5: rig._yield = dict(N=N, at=np.cumsum([0] + [len(rig.V(n)) for n in N]), X=X, a=a, sd=sd, m=m, r=r, g=g, G=G, s=s, U=U, rho=rho, lo=X[q, 2].min(), hi=X[q, 2].max())
+            P = ss((top - X[:, 2]) / .045) * ss((X[:, 2] - low) / .03) * ss((np.where(a < 0, 90, 104) - np.abs(a)) / 36); s = P * np.clip(g / np.maximum(G, 1e-6), 0, 1) * ss((G - KEEP * .7) / KEEP); pn = np.concatenate([np.full(len(rig.V(n)), j) for j, n in enumerate(N)]); below = np.array([any(pn[j] != pn[i] and .003 < g[j] < g[i] - .003 for j in k) for i, k in enumerate(kd.query_ball_point(U, .014))]); soft_ = np.max([np.zeros(len(X))] + [reach(X, dict(root=rig.bones[b][0], tip=rig.bones[b][1], r=d['r'] * 1.25)) for b, d in getattr(rig, 'soft', {}).items() if d['kind'] == 'bust'], 0); s = s * (1 - ss(soft_ * 2.5)); s = s * np.where(below, np.clip(1 - LAYER / np.maximum(g, 1e-6), .3, 1), 1); q = s > .35
+            if q.sum() > 12 and max(G[q].max(), 0) > KEEP * 1.5: rig._yield = dict(N=N, at=np.cumsum([0] + [len(rig.V(n)) for n in N]), X=X, a=a, sd=sd, m=m, r=r, g=g, G=G, s=s, soft=soft_, U=U, rho=rho, lo=X[q, 2].min(), hi=X[q, 2].max())
     return rig._yield
 
 def bones(rig):
@@ -67,12 +67,12 @@ def nest(rig, clear=.0065):
     from scipy.spatial import cKDTree
     Y = _cloud(rig); N = [n for n in Y['N'] if n in rig.weights]; big = [n for n in N if len(rig.V(n)) > 60 and min(sorted(rig.ob[n].dimensions)[1:]) > .1]; T = {n: BVHTree.FromPolygons(rig.V(n).tolist(), rig.tri(n).tolist()) for n in big}; said = []
     for n in big:
-        j = Y['N'].index(n); g = Y['g'][Y['at'][j]:Y['at'][j + 1]]; X = rig.V(n); Q = np.array([v.normal for v in rig.ob[n].data.vertices]); m = Y['m'][Y['at'][j]:Y['at'][j + 1]]; Q = np.where((Q * m).sum(1, keepdims=True) > 0, -Q, Q); d = np.zeros(len(X)); under = np.full(len(X), 1.)      # a lining looks in: its cloth lies the other way
+        j = Y['N'].index(n); g = Y['g'][Y['at'][j]:Y['at'][j + 1]]; X = rig.V(n); Q = np.array([v.normal for v in rig.ob[n].data.vertices]); m = Y['m'][Y['at'][j]:Y['at'][j + 1]]; Q = np.where((Q * m).sum(1, keepdims=True) > 0, -Q, Q); d = np.zeros(len(X)); under = np.full(len(X), 1.); more = clear + .008 * ss(Y['soft'][Y['at'][j]:Y['at'][j + 1]] * 2)      # over a breast further: a coarse coat bridges it there; # a lining looks in: its cloth lies the other way
         for o in big:
             if o == n: continue
             for i in np.flatnonzero(g > .008):
-                h = T[o].ray_cast((X[i] - Q[i] * .003).tolist(), Q[i].tolist(), clear + .003)
-                if h[0] is not None: d[i] = max(d[i], min(clear + .003 - h[3], g[i] - .005))
+                h = T[o].ray_cast((X[i] - Q[i] * .003).tolist(), Q[i].tolist(), more[i] + .003)
+                if h[0] is not None: d[i] = max(d[i], min(more[i] + .003 - h[3], g[i] - .005))
             for i in np.flatnonzero(g > .004):                              # and never under what it lies on itself
                 h = T[o].ray_cast((X[i] - Q[i] * .0005).tolist(), (-Q[i]).tolist(), .02); under[i] = min(under[i], h[3] - .003) if h[0] is not None else under[i]
         if d.max() < .001 or sum(d > 0) > .6 * len(d): continue
@@ -81,8 +81,23 @@ def nest(rig, clear=.0065):
         d = np.minimum(d, np.maximum(np.minimum(g - .004, under), 0)); Z = X - Q * d[:, None]; [setattr(v, 'co', z.tolist()) for v, z in zip(rig.ob[n].data.vertices, Z)]; said.append(f'{n} {d.max() * 1000:.0f} mm')
     if said: print('RIGGED yield: drawn in under what covers it:', ', '.join(said))
 
+def firm(rig):
+    """A rolled sleeve and the arm in it: from the middle of the upper arm on both are the arm's alone. Beside a boxy coat they had taken some of its shoulder, stayed back as she reached out, and the elbow came through."""
+    from scipy.spatial import cKDTree
+    V = rig.V('body'); T = rig.tri('body')
+    for n, sl in rig.sleeve.items():
+        if not sl.get('rolled'): continue
+        sd = 'left' if sl['side'] == '.L' else 'right'; a, e = (np.array(q) for q in rig.bones[sd + 'UpperArm'][:2]); w = np.array(rig.bones[sd + 'LowerArm'][1]); me = np.zeros(len(V), bool); me[np.unique(T[arms(V, T, {sd + 'UpperArm': (a, e), sd + 'LowerArm': (e, w)}, .3)])] = True
+        o = rig.ob[n]; k = int(o.get('shell', 0)); X = rig.V(n); L = sorted((l for l in SL_loops([list(p.vertices) for p in o.data.polygons if not k or max(p.vertices) < k]) if len(l) > 5), key=lambda l: np.linalg.norm(X[l].mean(0) - a)); seam, lip = L[0], L[-1]
+        for part, X, on in ((n, rig.V(n), None), ('body', V, me)):
+            nm, W = rig.weights[part]; W = np.asarray(W, float); W = W / np.maximum(W.sum(1, keepdims=True), 1e-9); t = (X - a) @ (e - a) / ((e - a) @ (e - a)); f = ss((t - .3) / .3) * on if on is not None else ss(((ds := cKDTree(X[seam]).query(X)[0]) / np.maximum(ds + cKDTree(X[lip]).query(X)[0], 1e-6) - .06) / .5); nm = list(nm)      # a deep armhole reaches far down the arm: the sleeve leaves the coat by its way from that seam
+            for b in ('UpperArm', 'LowerArm'):
+                if sd + b not in nm: nm.append(sd + b); W = np.hstack([W, np.zeros((len(W), 1))])
+            arm = np.array([b.startswith(sd) and any(x in b for x in ('UpperArm', 'LowerArm', 'Elbow', 'Forearm', 'Hand')) for b in nm]); lost = W[:, ~arm].sum(1) * f; W[:, ~arm] *= (1 - f)[:, None]; own = W[:, arm].sum(1); k = own > .02
+            W[np.ix_(k, arm)] *= (1 + lost[k] / own[k])[:, None]; W[~k, nm.index(sd + 'UpperArm')] += lost[~k] * (t[~k] < 1); W[~k, nm.index(sd + 'LowerArm')] += lost[~k] * (t[~k] >= 1); rig.weights[part] = (nm, W)
+
 def together(rig, Y, W0, WY, out, far=.045):
-    """What lies under another garment goes with it, point by point: pressed, bent or swung differently, the lower one stood out through the upper (a wrap through a coat at the breast, shorts through a shirt). It may go into her there: nobody sees it, and the upper one never does."""
+    """What lies under another garment goes with it, point by point: pressed, bent or swung differently, the lower one stood out through the upper (a wrap through a coat at the breast, shorts through a shirt)."""
     from mathutils.bvhtree import BVHTree
     from scipy.spatial import cKDTree
     out['moved'] = np.zeros(len(W0), bool); N = [n for n in Y['N'] if n in rig.weights]; big = [n for n in N if len(rig.V(n)) > 60 and max(rig.ob[n].dimensions) > .12 and rig.cls[n] in ('cloth', 'skirt', 'sleeve')]; at = {n: np.flatnonzero(out['part'] == Y['N'].index(n)) for n in big}; V = {n: rig.V(n) for n in big}; T = {n: BVHTree.FromPolygons(V[n].tolist(), rig.tri(n).tolist()) for n in big}; K = {n: cKDTree(V[n]) for n in big}; took = {}
@@ -103,7 +118,7 @@ def together(rig, Y, W0, WY, out, far=.045):
             if not len(i): continue
             d, q = K[o].query(P[i], 4); g = 1 / (d + .002) ** 2; g = g / g.sum(1, keepdims=True); src, dst, f = at[o][q], at[n][i], c[i]
             for M in (W0, WY): M[dst] = M[dst] * (1 - f[:, None]) + np.einsum('ij,ijk->ik', g, M[src]) * f[:, None]
-            for q_ in ('s', 'g'): out[q_][dst] = out[q_][dst] * (1 - f) + (g * out[q_][src]).sum(1) * f
+            t = WY[dst].sum(1); WY[dst] *= (out['s'][dst] / np.maximum(t, 1e-9))[:, None]; WY[dst[t < 1e-6]] = 0; out['s'][dst] = WY[dst].sum(1)      # as deep as its own room, not the other's: pressed in with a coat, a wrap went into her belly right beside the coat's hem
             out['moved'][dst] = True; took.setdefault(n, []).append(f'{o} {len(i)}')
     if took: print('RIGGED yield: goes with what covers it:', '; '.join(f'{n} with {", ".join(v)}' for n, v in took.items()))
 
@@ -113,6 +128,7 @@ def solid(o):
 
 def weigh(rig):
     """rig.py, once all cloth has its weights and before what sits on it takes them over: the net's share."""
+    firm(rig)
     if not rig.give: return
     nest(rig)
     from scipy.spatial import cKDTree
@@ -142,6 +158,17 @@ def inside(rig):
         if rig.cls[n] != 'cloth' or V[:, 0].max() < E or V[:, 0].min() > -E: continue
         T = BVHTree.FromPolygons(V.tolist(), rig.tri(n).tolist()); out |= np.array([T.ray_cast(Vector(x) + Vector(m) * 1e-4, Vector(m), .09)[0] is not None for x, m in zip(X, N)])
     return out
+
+def back(rig, most=.007):
+    """How far her skin steps back under cloth that is pressed on it, away from where it shows: the cloth is fitted to a few bones and may be some millimetres off."""
+    X = rig.V('body'); d = np.zeros(len(X))
+    if not rig.give: return d
+    from mathutils.bvhtree import BVHTree
+    from mathutils import Vector
+    from scipy.spatial import cKDTree
+    N = np.array([v.normal for v in rig.ob['body'].data.vertices]); T = [BVHTree.FromPolygons(rig.V(n).tolist(), rig.tri(n).tolist()) for n in rig._yield['N'] if n in rig.weights]; at = np.array([any(t.ray_cast(Vector(x) + Vector(m) * 1e-4, Vector(m), .09)[0] is not None for t in T) for x, m in zip(X, N)])
+    if not at.any(): return d
+    free = cKDTree(X[~at]).query(X)[0] if (~at).any() else np.full(len(X), 1.); q = rig._yield['s'] > .15; near = cKDTree(rig._yield['X'][q]).query(X)[0]; return most * at * ss((free - .008) / .025) * ss((.09 - near) / .03)
 
 def rolled(rig, n, a, e, w):
     """A sleeve rolled or pushed up: it ends before the wrist, and its edge is drawn in round the arm: what ends it is a thick firm ring. That goes with the elbow (fasten.elbow), whole and round; as loose cloth it fell apart into rags."""

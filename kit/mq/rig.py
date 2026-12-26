@@ -260,7 +260,7 @@ class Rig:
         for n, c in s.cls.items():
             if c != 'sleeve': continue
             V = s.V(n); sx = '.L' if V[:, 0].mean() > 0 else '.R'; sd = side(sx); a0, el, wr = s.bones[sd + 'UpperArm'][0], s.bones[sd + 'LowerArm'][0], s.bones[sd + 'LowerArm'][1]; wide = (bool(s.ob[n].get('shell', 0)) or SL.wide(V, a0, el, wr, s.R['elbow' + sx])) and not mantle.short(s, V, sx); s.sleeve[n] = dict(side=sx, chain=None, sheet=wide)
-            if wide and yield_.rolled(s, n, a0, el, wr): wide = s.sleeve[n]['sheet'] = False; s.cls[n] = 'sleeve'
+            if wide and yield_.rolled(s, n, a0, el, wr): wide = s.sleeve[n]['sheet'] = False; s.sleeve[n]['rolled'] = True
             if not wide: continue
             X, F, hole, tube = s.sew(n, a0); hole = s.armhole(X, F, hole); at, D = SL.bones(X, F, hole, int(s.conf.get('cloth', {}).get('bones', SL.K_BONES))); nm = f'sleeve_{sd}' + ('' if not any(v['side'] == sd for v in s.sheets.values()) else 'b'); y, z = SL.frame(X, F, at); names = [f'{nm}{k + 1:02d}' for k in range(len(at))]
             for k, i in enumerate(at): p = Vector(X[i]); near = lambda q, r: (p - q - (r - q) * max(0., min(1., (p - q).dot(r - q) / (r - q).length_squared))).length; s.add(names[k], p, p + Vector(y[k]) * .025, sd + ('UpperArm' if near(a0, el) < near(el, wr) else 'LowerArm'), Vector(z[k]))
@@ -867,7 +867,7 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
         """Arms slim down inside wide sleeves, what a suit hides steps back, as the shape key `fit` (on in the rig; a bare outfit turns it off). Not the legs under a skirt: at two thirds, whole again near the hem, they had
         a knee like a wrist and a calf by the ankle, and every slit, step and swing shows them; full legs came through no skirt in the clips tried, and where a robe is cut too close `skin` and `covered` say so."""
         s.suited = getattr(s, 'suited', np.zeros(len(s.V('body')), bool)) | yield_.inside(s)
-        if not getattr(s, 'sleeve', None) and 'suit' not in s.kind.values() and not s.soft and not s.suited.any(): return
+        if not getattr(s, 'sleeve', None) and 'suit' not in s.kind.values() and not s.soft and not s.give: return
         o = s.ob['body']; X = s.V('body'); Y = X.copy(); bl = [b for b in s.bones if not any(b.startswith(c) for c in s.chains) and not b.endswith(('Helper', 'Twist', 'Soft'))]; names = bl; dom = s.seg_dist(X, bl)[0].argmin(1)
         for n, sl in getattr(s, 'sleeve', {}).items():                     # the arm inside its sleeve, full again toward the cuff
             sd = side(sl['side']); V = s.V(n); a0, a1 = np.array(s.bones[sd + 'UpperArm'][0]), np.array(s.bones[sd + 'LowerArm'][1]); La = np.linalg.norm(np.array(s.bones[sd + 'UpperArm'][1]) - a0); ax = (a1 - a0) / np.linalg.norm(a1 - a0)
@@ -875,7 +875,7 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
             long = float(np.clip((cuff - 1.3 * La) / (.5 * La), 0, 1))         # one that ends by the wrist never bares the elbow: a full arm in it only pushes the lining out through its folds
             for b in (sd + 'UpperArm', sd + 'LowerArm'):
                 m = np.array([names[d] == b for d in dom]); p, q = np.array(s.bones[b][0]), np.array(s.bones[b][1]); d = q - p; t = np.clip((X[m] - p) @ d / (d @ d), 0, 1); C = p + t[:, None] * d; u = (X[m] - a0) @ ax; mine = np.linalg.norm(X[m] - C, axis=1) < s.R['elbow' + sl['side']] * 1.5 if n not in getattr(s, 'sheets', {}) else np.ones(m.sum(), bool)      # her ribs are nearer to a long arm than to the spine: drawn toward it they would come out at the side
-                g = np.clip((cuff - .045 - u) / fade, 0, 1) * np.clip((u - max(neck, 0) - .01) / .025, 0, 1) * mine; g = g * g * (3 - 2 * g); sm_ = lambda x: np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1)); lo = .90 - .07 * long; k_ = keep - .04 if not getattr(s, 'sheets', None) else lo + (.97 - lo - .03 * long) * sm_((t - .2) / .3) - (.97 - lo - .03 * long) * sm_((t - .55) / .4) if b.endswith('UpperArm') else lo + (1 - lo) * sm_(t / .5); Y[m] = C + (X[m] - C) * (1 - (1 - k_) * g)[:, None]      # a simulated sleeve slides back when the arm goes up: from the middle of the forearm on she is as she was modelled; a little slimmer round the elbow, where bones cannot fold cloth as sharply as it bends, and no more: it bares the upper arm too, and at two thirds the elbow was thinner than the wrist
+                g = np.clip((cuff - (.015 if sl.get('rolled') else .045) - u) / fade, 0, 1) * np.clip((u - max(neck, 0) - .01) / .025, 0, 1) * mine; g = g * g * (3 - 2 * g); sm_ = lambda x: np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1)); lo = .90 - .07 * long; k_ = keep - .04 if not getattr(s, 'sheets', None) else lo + (.97 - lo - .03 * long) * sm_((t - .2) / .3) - (.97 - lo - .03 * long) * sm_((t - .55) / .4) if b.endswith('UpperArm') else lo + (1 - lo) * sm_(t / .5); Y[m] = C + (X[m] - C) * (1 - (1 - k_) * g)[:, None]      # a simulated sleeve slides back when the arm goes up: from the middle of the forearm on she is as she was modelled; a little slimmer round the elbow, where bones cannot fold cloth as sharply as it bends, and no more: it bares the upper arm too, and at two thirds the elbow was thinner than the wrist
         in_ = getattr(s, 'suited', np.zeros(len(X), bool))
         if in_.any():                                                      # inside a suit nobody sees her: she steps back toward her bones, or a low armpit drags her out through the waist; whole again where the suit ends
             from scipy.spatial import cKDTree
@@ -887,6 +887,7 @@ Two coarse layers a millimetre apart cross, so a third of the faces have the oth
             E = np.array([e.vertices for e in o.data.edges]); n_ = np.bincount(E.ravel(), minlength=len(X)) + 1e-9; m_ = (np.bincount(E[:, 0], in_[E[:, 1]], len(X)) + np.bincount(E[:, 1], in_[E[:, 0]], len(X))) / n_; far = sort.KD(X[in_ == 0]).query(X)[0] if (in_ == 0).any() else np.full(len(X), 1.); more = .006 * bust * np.clip((far - .022) / .02, 0, 1)      # deep under the cloth of a breast nobody misses a finger's width of it
             nm, W_ = s.weights['body']; lift = W_[:, [nm.index(b) for b in ('leftUpperArm', 'rightUpperArm') if b in nm]].sum(1) / (W_.sum(1) + 1e-12); more = np.maximum(more, .009 * near * np.clip((lift - .3) / .4, 0, 1))      # a robe worn off the shoulder lies on an arm it does not go with: lifted, that arm came out through it
             Y -= N * ((.0045 + more) * in_ * np.clip((m_ - .2) / .4, 0, 1))[:, None]
+        Y -= np.array([v.normal for v in o.data.vertices]) * yield_.back(s)[:, None]
         if not o.data.shape_keys: o.shape_key_add(name='Basis', from_mix=False)
         k = o.shape_key_add(name='fit', from_mix=False); k.data.foreach_set('co', Y.astype(np.float32).ravel()); k.value = 1.
 
