@@ -50,6 +50,14 @@ A short cape, a sailor collar, a wide collar worn off the shoulders lie on trunk
 every point starts where trunk and arm carry it between them, then all frames together get threads of one length, what lies out over an arm hangs, and everything is pushed off skin, clothes and sleeves as they are in that frame. Two things it took: **which way is out goes with the cloth as it was sewn**, for in a fold a face's own normal turns over; and a bone leans on the turn of its whole neighbourhood, for a few points in a row do not say how they are turned (without it a cape's tip jumped 60 mm in a frame).
 A sleeve that ends about the elbow (`cuffs`, `shorts`) goes with the blouse all round its armhole and then where the upper arm points, never rolling with it: rolled, a hand on the hip drew its underside across the flank. A long sleeve's bag that fell to a cord under a steep arm is carried broad and flat, as such sleeves are drawn (`bags`). And a hand that sinks into her clothes as they really hang (a robe on a hip pushed out hangs plumb, beside the hull the arms are solved against) is brought out by a slow curve, and the clip baked again (`hands_out`).
 
+## A garment slipped off one shoulder
+
+Its armhole lies a third of the way down the upper arm. Sewn to collarbone and trunk like any other it stands still while the arm swings, and with a hand on her hip the arm leaves it over the edge. `kit/mq/slip.py` finds such a side by itself (the top of the armhole more than
+a fifth of the way to the elbow) and hangs the cloth round that edge on 18 bones (`leftSlip1Helper` ..), most of them along the edge. They follow from the pose, like the elbow's helpers: with the trunk and with the edge's own place on the arm, each by its share, turned where the arm points and never rolled with it.
+Then each comes out of what lies under the garment (some 220 points of skin, breast and inner clothes, posed with her): between her back and an arm swung forward the straight way is through her. The sleeve is sewn to the same weights. An arm keeps clear of the garment as if it had not slipped: cloth that follows an arm must not push it.
+
+Any wide sleeve, slipped or not, whose edge lies within 15 mm of an armhole all along is laid just under that armhole's edge, and every corner of the armhole gets a point of the sleeve's edge: fitted to her figure one by one the two had left a few millimetres of skin between them.
+
 ## Soft parts
 
 Bust, seat, thighs and belly each get one bone: a bust always, by its size (`soft.amount`; `bust=0` for none), the others if a character asks for them (`RIG = dict(soft=dict(seat=.7))`). A weight on a spring at its tip lags, overshoots once or twice and dies down; how fast depends on the size of the part.
