@@ -141,12 +141,12 @@ def build_colliders():
     every part that moves with it (skin, kosode, obi, skirt); above the hips worn cloth counts up to SLACK off the skin (a looser
     flap gives way to an arm). Capsules for the legs and arms from their skin."""
     from mathutils.bvhtree import BVHTree
-    info = json.load(open(WS + '/out/rig.json')); cls = info['classes']; acc = {}; F_ = {}; big = info.get('wide') or ()      # (a big bow on her back is solid: arms go round it)  # F_[bone] = {'tight': faces, 'loose': faces}
+    info = json.load(open(WS + '/out/rig.json')); cls = info['classes']; acc = {}; F_ = {}; big = info.get('wide') or ()      # (a big bow on her back is no part of this hull: where a bone's own body ends it was taken for a trunk 17 cm wide, and an arm that hung beside it was driven straight out before her. Arms go round it as it is: crossed.Bow)  # F_[bone] = {'tight': faces, 'loose': faces}
     torso = {'hips', 'spine', 'chest', 'upperChest', 'neck'}
     for o in bpy.data.objects:
         if o.type != 'MESH' or o.get('face_mode') == 'swap': continue
         c = cls.get(o.name, 'cloth')
-        if c in ('sleeve', 'held') or (c == 'hair') or o.name in mantle.parts(info): continue
+        if c in ('sleeve', 'held') or (c == 'hair') or o.name in mantle.parts(info) or o.name in big: continue
         bb = [v[0] for v in o.bound_box]
         if c == 'cloth' and not (min(bb) < -.02 and max(bb) > .02) and not (info.get('yield') and yield_.solid(o)): continue   # a ribbon's tail or a flower at the side gives way to an arm
         hard = c == 'cloth' and bool(info.get('yield')) and not (min(bb) < -.02 and max(bb) > .02)      # what hangs at one side and is no ribbon: solid all through
@@ -161,7 +161,7 @@ def build_colliders():
         V = [tuple(v.co) for v in o.data.vertices]
         for p in o.data.polygons:
             for b in {own[i] for i in p.vertices if i in own}:
-                if b in torso or b == 'head': F_.setdefault(b, {}).setdefault('loose' if c in ('cloth', 'band') and b != 'hips' and not hard and o.name not in big else 'tight', []).append([V[i] for i in p.vertices])
+                if b in torso or b == 'head': F_.setdefault(b, {}).setdefault('loose' if c in ('cloth', 'band') and b != 'hips' and not hard else 'tight', []).append([V[i] for i in p.vertices])
     def cast(polys, Mi, zs, ths):
         """The outermost surface round a bone's axis: rays from outside, one a height and angle."""
         if not polys: return np.full((len(zs), len(ths)), np.nan)
@@ -901,7 +901,7 @@ def merge(ws):
     for n in out:
         L = f'{ws}/out/anim/{n}'
         if os.path.exists(L + '.lod') and os.path.exists(L + '.gates.json') and RIGI.get('sheets'): fall.put(arm, ws, n, ','.join(f'{p}:{t}' for p, t in json.load(open(L + '.takes.json'))['now'].items()), pickle.load(open(L + '.lod', 'rb')))      # the simple version has the same body: the same sleeves
-        [mantle.put(arm, ws, n, True, w_) for w_ in ('bags', 'cuffs', 'mantle')]
+        [mantle.put(arm, ws, n, True, w_) for w_ in ('bags', 'cuffs', 'mantle', 'riders')]
     arm.animation_data.action = left; reset(arm)
     for o in bpy.data.objects:
         if o.type == 'MESH' and o.data.shape_keys and 'fit' not in o.data.shape_keys.key_blocks: o.data.shape_keys.animation_data_create()
@@ -924,7 +924,7 @@ if __name__ == '__main__':
             R = pickle.load(open(B_ + '.run', 'rb')); CURVE.update(R['curve']); DROP.update(R['drop']); c.take and c.take.__dict__.update(R['touch']); bake(c, conf, False); bpy.data.libraries.write(B_ + '.lod.blend', {a for a in bpy.data.actions if a.name.startswith(name + '_lod')}, fake_user=True, compress=True)
             pickle.dump(RUN[name + '_lod']['Ms'] if SLV.on else None, open(B_ + '.lod', 'wb')); print(f'LOD {name}'); continue
         solve_pass(c, conf); data = []; bake(c, conf, True, data)
-        for _ in range(2):                                             # a hand that sank into her clothes as they really hang
+        for _ in range(4):                                             # a hand that sank into her clothes as they really hang
             if not mantle.hands_out(NS, c, RIGI): break
             arm.animation_data.action = None; bpy.data.actions.remove(bpy.data.actions[name]); data.clear(); bake(c, conf, True, data)
         meshes_out(False); t = c.take if getattr(c, 'take', None) and c.take.cloth and 'free' not in c.springs else None

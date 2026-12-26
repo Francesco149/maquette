@@ -6,7 +6,7 @@ import numpy as np
 from mathutils import Vector
 from mq import hems
 ARM = ('UpperArm', 'LowerArm', 'Elbow', 'Forearm', 'Hand', 'Thumb', 'Index', 'Middle', 'Ring', 'Little'); WORDS = (('UpperArm', 'upper arm'), ('Elbow', 'elbow'), ('LowerArm', 'forearm'), ('Forearm', 'forearm'))
-LEAST = 3; WIDE = .008; SINK = .004; OUT = .0015                                       # crossings, how far apart, that count; so far a leg may stand out unseen
+LEAST = 3; WIDE = .008; SINK = .004; OUT = .0015; PUFF = .3                                       # crossings, how far apart, that count; so far a leg may stand out unseen; how much of a puffed sleeve is as solid as the arm in it (all of it: an arm that hung beside a big bow was driven straight out in front of her)
 
 class Bow:
     """A solid thing behind her (rig.json `wide`) for clip.py's arm solve: how deep an upper arm in its sleeve is in it or beyond it. The trunk's hull knows it only in steps of 15 degrees, and arms as thick as their skin: a puffed sleeve swinging back in a walk came through the loops."""
@@ -22,10 +22,10 @@ class Bow:
         s.t = BVHTree.FromPolygons(V, F) if F else None; s.b = on.most_common(1)[0][0] if on else None
     def pen(s, sd):
         if s.t is None: return -1.
-        C = s.C; nm = C.SIDES[sd][0]; r = C.cap_of(nm + 'UpperArm') * s.fat; a, b = C.wpos(nm + 'UpperArm'), C.wpos(nm + 'UpperArm', 'tail'); M = C.B[s.b].matrix_local @ C.P[s.b].matrix.inverted() @ C.arm.matrix_world.inverted(); w = -1.
+        C = s.C; nm = C.SIDES[sd][0]; r = C.cap_of(nm + 'UpperArm') * (1 + PUFF * (s.fat - 1)); a, b = C.wpos(nm + 'UpperArm'), C.wpos(nm + 'UpperArm', 'tail'); M = C.B[s.b].matrix_local @ C.P[s.b].matrix.inverted() @ C.arm.matrix_world.inverted(); w = -1.
         for u in (.35, .55, .75, .95):
             p = M @ a.lerp(b, u); c, n, _, d = s.t.find_nearest(p, .12)
-            if c is not None: w = max(w, r + d if (p - c).dot(n) < 0 or p.y > c.y and abs(p.x - c.x) < d * .5 else r - d)      # behind it is as wrong as in it
+            if c is not None: w = max(w, r + d if (p - c).dot(n) < 0 and d < .02 or p.y > c.y and abs(p.x - c.x) < d * .5 else r - d)      # behind it is as wrong as in it; from further off the nearest is as often the rim of a loop, whose normal says nothing
         return w
 
 class Trims:

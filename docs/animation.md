@@ -56,6 +56,12 @@ A long thin lock pushed off her clothes point by point goes into a bow on one si
 and from the ribbon near its end on it is one solid thing with one bone. `wear.py` lays cords last, over all she has on; `rig.py` gives them bones of about 55 thousandths of her height, up to nine and one for the end; in a clip it hangs plumb whatever her head does, and is kept off what lies under it as seen
 from outside: the nearest surface alone does not know the right side of a bow. A curtain of hair goes over a tail as one soft hill, all its locks the same way. Where a tail is long and curls up beside her hair, a cage in the look gives it a place of its own: `"cage": {"tail/NAME": {"chest": {"front": 20}}}`.
 
+## Small things that ride on cloth
+
+A snail or a bird on a shoulder (`on:leftShoulder` in the part, touching a wide sleeve or a cape with its foot only) gets a bone of its own (`kit/mq/rider.py`). Hung on the collarbone it was swallowed by the sleeve of a raised arm. Last of all, over the whole clip, it is laid on the spot of cloth it sat on, nearly upright, and lifted until its foot is no deeper in any cloth than it was made.
+A sleeve that runs into a firm cuff (`on:leftLowerArm`, all the way round) goes with that cuff from its edge on (`fasten.cuffed`): a third of its last ring on the upper arm opened a window of bare arm at every bent elbow.
+A hand that hangs beside a wide skirt is looked for from outside (`mantle.under_skirt`): the nearest cloth of a skirt of several layers is often the one inside. It is brought out sideways, as a slow curve, and the clip is baked again.
+
 ## A garment slipped off one shoulder
 
 Its armhole lies a third of the way down the upper arm. Sewn to collarbone and trunk like any other it stands still while the arm swings, and with a hand on her hip the arm leaves it over the edge. `kit/mq/slip.py` finds such a side by itself (the top of the armhole more than
