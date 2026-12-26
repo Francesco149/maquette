@@ -6,7 +6,7 @@ import numpy as np
 from mathutils import Vector
 from mq import hems
 ARM = ('UpperArm', 'LowerArm', 'Elbow', 'Forearm', 'Hand', 'Thumb', 'Index', 'Middle', 'Ring', 'Little'); WORDS = (('UpperArm', 'upper arm'), ('Elbow', 'elbow'), ('LowerArm', 'forearm'), ('Forearm', 'forearm'))
-LEAST = 3; WIDE = .008; OUT = .0015                                       # crossings, how far apart, that count; so far a leg may stand out unseen
+LEAST = 3; WIDE = .008; SINK = .004; OUT = .0015                                       # crossings, how far apart, that count; so far a leg may stand out unseen
 
 class Trims:
     def __init__(s, K):
@@ -36,7 +36,8 @@ class Trims:
                     for A, X, B in ((f, V, Tt), (g, W, T)):
                         for a, b in zip(A, A[1:] + A[:1]):
                             p = Vector(X[a]); d = Vector(X[b]) - p; l = d.length; h = B.ray_cast(p, d / l, l) if l > 1e-6 else (None,)
-                            if h[0] is not None and h[2] == (j - lt if B is Tt else i - lo_): hits.append((h[0], next((w for q, w in WORDS if q in dom[f[0]]), 'hand')))
+                            if h[0] is not None and h[2] == (j - lt if B is Tt else i - lo_):
+                                e = max((h[0] - Vector(X[a])).dot(h[1]), (h[0] - Vector(X[b])).dot(h[1])); e >= SINK and hits.append((h[0], next((w for q, w in WORDS if q in dom[f[0]]), 'hand')))      # the end that is in: a hand laid on cloth sinks in by a little
                 if len(hits) >= LEAST:
                     X = np.array([h[0] for h in hits]); seen = {tuple(p) for p in K.visible(X)}; hits = [h for h, x in zip(hits, X) if tuple(x) in seen]
                     if len(hits) >= LEAST and np.linalg.norm(np.ptp(np.array([h[0] for h in hits]), 0)) > WIDE: out.setdefault((sd, t.name), []).extend(hits)

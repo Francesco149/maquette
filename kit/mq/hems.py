@@ -5,7 +5,7 @@ thigh as it is made comes through between two columns, and the ribbed hem of a l
            outward by what it lacks, as slow curves over the whole clip (no frame decides by itself), and all is looked at again.
   Out      the same look at any posed skirt, for anim_check.py: how far her legs stand out through it, and where.
 What lies in front of the cloth as she was made (a slit's edge, a hem drawn in) is let be as deep as it was."""
-import math
+import math, os
 import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
@@ -55,6 +55,13 @@ def skin(o, bi):
         for g in v.groups:
             if gi[g.group] in bi: W[v.index, bi[gi[g.group]]] += g.weight
     W[W < np.sort(W, 1)[:, -4:-3]] = 0; return W / np.maximum(W.sum(1, keepdims=True), 1e-9)
+def worn(ws, o, bi):
+    """The same of cloth that gives way to an arm (yield_.py), as it hangs before any arm presses it: the net it hangs on besides is set later, to the place this gives."""
+    f = ws + '/out/yield.npz'
+    if os.path.exists(f):
+        D = np.load(f); N = [str(x) for x in D['parts']]
+        if o.name in N and len(k := np.flatnonzero(D['part'] == N.index(o.name))) == len(o.data.vertices): W = np.zeros((len(k), len(bi))); W[:, [bi[str(b)] for b in D['names']]] = D['W0'][k]; return W / np.maximum(W.sum(1, keepdims=True), 1e-9)
+    return skin(o, bi)
 def posed(V, W, M): T = np.einsum('ij,jkl->ikl', W, M); return np.einsum('ikl,il->ik', T[..., :3], V) + T[..., 3]
 
 def over(C, c, REC, SIZE):
@@ -62,18 +69,18 @@ def over(C, c, REC, SIZE):
     objs = C.bpy.data.objects; G = skirts(C.RIGI, objs); L = under(C.RIGI, objs)
     if not G or not L: return
     bs = [b.name for b in C.B]; bi = {b: i for i, b in enumerate(bs)}; ri = [np.linalg.inv(np.array(b.matrix_local)) for b in C.B]; n = len(REC); M = np.zeros((n, len(bs), 3, 4)); Q = []; cols = {k: v for k, v in C.CH.items() if k.startswith('skirt')}; y0 = C.B['hips'].head_local.y
-    legs = [(np.array([v.co for v in o.data.vertices]), skin(o, bi), F) for o, F in L]; worst = [0., 0., 0]
+    legs = [(np.array([v.co for v in o.data.vertices]), worn(C.WS, o, bi), F) for o, F in L]; worst = [0., 0., 0]
     for f, r in enumerate(REC):
         for b, (q, l) in r.items(): p = C.P[b]; p.rotation_quaternion = q; p.location = l; p.scale = SIZE[f].get(b, (1., 1., 1.))
         C.upd(); M[f] = np.array([(np.array(C.P[b].matrix) @ ri[i])[:3] for i, b in enumerate(bs)]); Q.append({b: C.delta(b) for v in cols.values() for b in v} | {'hips': C.delta('hips')})
     LV = [[(posed(V, W, M[f]), F) for V, W, F in legs] for f in range(n)]; turn = [np.array(q['hips'].to_matrix()) for q in Q]
     for o in G:
-        names = C.RIGI['skirt'][o.name]['chains']; N = len(names); s = Out(o, C.RIGI, [(V, F) for V, _, F in legs], y0); V = np.array([v.co for v in o.data.vertices]); W = skin(o, bi); ch = [cols[k] for k in names]; A = np.zeros((n, 2 * N)); Wp = (W[s.I] * s.S[..., None]).sum(1)
+        names = C.RIGI['skirt'][o.name]['chains']; N = len(names); s = Out(o, C.RIGI, [(V, F) for V, _, F in legs], y0); V = np.array([v.co for v in o.data.vertices]); W = worn(C.WS, o, bi); ch = [cols[k] for k in names]; A = np.zeros((n, 2 * N)); Wp = (W[s.I] * s.S[..., None]).sum(1)
         th = 2 * math.pi * np.arange(N) / N; way = np.stack([np.sin(th), -np.cos(th), 0 * th], 1); ids = np.array([[bi[b] for b in v[:2]] for v in ch]); H = np.array([[C.B[b].head_local[:] for b in v[:2]] for v in ch]); tail = np.array([C.B[v[0]].tail_local[:] for v in ch]); along = np.clip((s.d @ way.T), 0, 1)
         J = np.zeros((len(s.X), 2 * N))                                    # how far a point comes out when a column's upper or lower bone turns by a radian
         for k in range(N):
             w0, w1 = Wp[:, ids[k, 0]], Wp[:, ids[k, 1]]; J[:, 2 * k] = along[:, k] * (w0 * np.maximum(H[k, 0, 2] - s.X[:, 2], 0) + w1 * (H[k, 0, 2] - tail[k, 2])); J[:, 2 * k + 1] = along[:, k] * w1 * np.maximum(H[k, 1, 2] - s.X[:, 2], 0)
-        J2 = np.maximum((J ** 2).sum(1), 2e-5)
+        J2 = np.maximum((J ** 2).sum(1), 2e-5); near = np.sqrt((J ** 2).sum(1)); near = np.clip(near / near.max() / .16 - .75, 0, 1)      # by the waistband a column has no hold on the cloth: a millimetre there would open all of it
         def opened(f, a):
             m = M[f].copy(); turns = {}
             for k in range(N):
@@ -85,7 +92,7 @@ def over(C, c, REC, SIZE):
         for r in range(ROUNDS):
             D = np.zeros_like(A); deep = np.zeros(n)
             for f in on:
-                m, _ = opened(f, A[f]); x, _ = s.look(s.now(posed(V, W, m)), LV[f], turn[f]); need = np.maximum(x, 0); deep[f] = need.max(); q = np.flatnonzero(need > 1e-4)
+                m, _ = opened(f, A[f]); x, _ = s.look(s.now(posed(V, W, m)), LV[f], turn[f]); need = np.maximum(x, 0) * near; deep[f] = need.max(); q = np.flatnonzero(need > 1e-4)
                 if not len(q): continue
                 a = np.zeros(2 * N); Jq = J[q]
                 for _ in range(20): v = np.maximum(need[q] - Jq @ a, 0) / J2[q]; a += .6 * (v[:, None] * Jq).max(0)

@@ -141,7 +141,7 @@ def build_colliders():
     every part that moves with it (skin, kosode, obi, skirt); above the hips worn cloth counts up to SLACK off the skin (a looser
     flap gives way to an arm). Capsules for the legs and arms from their skin."""
     from mathutils.bvhtree import BVHTree
-    info = json.load(open(WS + '/out/rig.json')); cls = info['classes']; acc = {}; F_ = {}                            # F_[bone] = {'tight': faces, 'loose': faces}
+    info = json.load(open(WS + '/out/rig.json')); cls = info['classes']; acc = {}; F_ = {}; big = info.get('wide') or ()      # (a big bow on her back is solid: arms go round it)  # F_[bone] = {'tight': faces, 'loose': faces}
     torso = {'hips', 'spine', 'chest', 'upperChest', 'neck'}
     for o in bpy.data.objects:
         if o.type != 'MESH' or o.get('face_mode') == 'swap': continue
@@ -160,7 +160,7 @@ def build_colliders():
         V = [tuple(v.co) for v in o.data.vertices]
         for p in o.data.polygons:
             for b in {own[i] for i in p.vertices if i in own}:
-                if b in torso or b == 'head': F_.setdefault(b, {}).setdefault('loose' if c in ('cloth', 'band') and b != 'hips' else 'tight', []).append([V[i] for i in p.vertices])
+                if b in torso or b == 'head': F_.setdefault(b, {}).setdefault('loose' if c in ('cloth', 'band') and b != 'hips' and o.name not in big else 'tight', []).append([V[i] for i in p.vertices])
     def cast(polys, Mi, zs, ths):
         """The outermost surface round a bone's axis: rays from outside, one a height and angle."""
         if not polys: return np.full((len(zs), len(ths)), np.nan)
@@ -233,18 +233,18 @@ def set_limb(kind, sd, d, bend, twist=0., hinge=None):
         l0 = rest_dir(arm, lo); hl = (h0 - l0 * h0.dot(l0)).normalized(); set_world(arm, lo, frame_map(l0, hl, Quaternion(hinge, math.radians(bend)) @ d, hinge)); upd(); return
     P[lo].rotation_quaternion = Quaternion((1, 0, 0, 0)); rot(arm, lo, tuple(h0), bend); upd()
 
-def ik2(S, T, a, b, pole):
-    D = T - S; L = a + b; ds = .03 * L; dist = D.length; u = D.normalized()
+def ik2(S, T, a, b, pole, soft=.03):
+    D = T - S; L = a + b; ds = soft * L; dist = D.length; u = D.normalized()
     if dist > L - ds: dist = L - ds * math.exp(-(dist - L + ds) / ds)         # soft at full reach: the knee of a nearly straight leg turns ever faster the straighter it is, and pops
     w = (pole - u * pole.dot(u)); w = w.normalized() if w.length > 1e-6 else Vector((0, 0, 1))
     ca = max(-1, min(1, (a * a + dist * dist - b * b) / (2 * a * dist + 1e-9))); E = S + u * a * ca + w * a * math.sqrt(max(0, 1 - ca * ca))
     T2 = S + u * dist; return E, T2
 
-def solve_limb_ik(kind, sd, T, pole, axis=None):
+def solve_limb_ik(kind, sd, T, pole, axis=None, soft=.03):
     nm, s = SIDES[sd]; up = nm + ('UpperArm' if kind == 'arm' else 'UpperLeg'); a, b = REST[('alen' if kind == 'arm' else 'llen') + sd]
     S = wpos(up)
     if axis is not None: u_ = (T - S).normalized(); ax = (axis - u_ * axis.dot(u_)).normalized(); pole = u_.cross(ax)      # the hinge itself is given (a clip's): the limb bends about it, nothing flips however it points
-    E, T2 = ik2(S, T, a, b, pole); d1 = (E - S).normalized(); dl = (T2 - E).normalized()
+    E, T2 = ik2(S, T, a, b, pole, soft); d1 = (E - S).normalized(); dl = (T2 - E).normalized()
     bend = math.degrees(math.atan2(d1.cross(dl).length, d1.dot(dl)))
     wp = pole - d1 * pole.dot(d1); h1 = d1.cross(-wp)                    # the hinge from the pole: steady even with the limb straight
     if axis is not None: h1 = d1.cross(dl) if d1.cross(dl).length > 1e-4 else ax; h1 = h1 if h1.dot(ax) >= 0 else -h1
@@ -353,7 +353,7 @@ def hand_to(c, sd, t, v, pad, ask, aim=None):
             NEED.setdefault(k, {})[int(round(t))] = tuple(delta(ref).inverted() @ (T0 - T) * min(1., w * 1.5))
         ke = ('elbow', sd); a = curve(c, ke, t); ln = (T - S0).normalized(); a = float(a[0]) if a is not None else 0.
         def swing(x):
-            solve_limb_ik('arm', sd, T, Quaternion(ln, math.radians(x)) @ pole)      # the target was already moved out of the body and head
+            solve_limb_ik('arm', sd, T, Quaternion(ln, math.radians(x)) @ pole, soft=.14 if aim else .03)      # (a played clip's touch may lie further off than a short arm reaches, and the elbow snap as it comes back within reach) the target was already moved out of the body and head
             if w < 1:                                                # on the way there and back: between the keyed and the solved arm, rotation by rotation (the two define the elbow's hinge differently: a blended target would snap the roll)
                 for b, q0 in zip(('UpperArm', 'LowerArm'), fk): q1 = delta(nm + b); fk_ = q0.slerp(q1 if q0.dot(q1) >= 0 else -q1, w); set_world(arm, nm + b, fk_); upd()
             return max(hull_pen(q, pressed=True)[0] + r + pad for q, r in arm_points(sd)[1:5]) if ask else 0.
@@ -727,7 +727,6 @@ def contact_locks(c, f):
 ARMS = [nm + b for nm, _ in SIDES.values() for b in ('Shoulder', 'UpperArm', 'LowerArm', 'Hand')]; LOCKS = {}; REC = []; SIZE = []; prevq = {}; CYCLE = [0]; RUN = {}
 def solve_pass(c, conf):
     """Where the arms and hands need help, worked out over the whole clip: every frame says what it lacks, the slowest curve that gives it is laid over them, and they are asked again."""
-    if getattr(c, 'take', None) and not c.held and not any(m[0] == 'hit' for m in c.marks): c.take.unhurried()
     CURVE.clear(); LOCKS.clear(); c.soft = {}; d = solve_hips(c); n = c.frames + (0 if c.loop else 1); pad = conf.get('arm_pad', .004)
     if d > .004: print(f'NOTE {c.name}: the hips are up to {d * 1000:.0f} mm too high for the legs to reach their plants (lowered by the solve): key root.z lower or shorten the step')
     for i in range(5):
