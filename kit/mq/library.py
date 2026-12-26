@@ -168,6 +168,20 @@ class Take:
             for i in range(len(Q)): Q[i] = fix @ Quaternion(Q[i])
             for i in range(1, len(Q)):
                 if Q[i] @ Q[i - 1] < 0: Q[i] *= -1
+    def unhurried(s, most=16.):
+        """An elbow that opens or folds by more than `most` degrees in one of our frames, though nothing is struck, is a film's arm lost for a moment (seen from the front, a nearly straight one is as long at 5 degrees as at 40): there, and only there, arm and hand are spread over the frames beside."""
+        for sd in 'LR':
+            v, h = s.T['arm' + sd], s.T.get('hand' + sd); d = lambda v: np.abs(np.diff(np.r_[v[:, 6], v[:1, 6] if s.loop else v[-1:, 6]])) * s.rate
+            if v.shape[1] < 7 or d(v).max() <= most * 1.15: continue
+            for _ in range(30):
+                x = d(v); x = np.maximum(x, np.r_[x[-1:] if s.loop else x[:1], x[:-1]])
+                if x.max() <= most: break
+                w = np.clip(s.blur(sm((x / most - .8) / .4)[:, None], 1.5) * 1.6, 0, 1)
+                for k in ('arm', 'hand') if h is not None else ('arm',):
+                    y = s.T[k + sd]; y = y * (1 - w) + s.blur(y, 1.3) * w
+                    for a, b in ((0, 3), (3, 6)): y[:, a:b] /= np.maximum(np.linalg.norm(y[:, a:b], axis=1, keepdims=True), 1e-9)
+                    s.T[k + sd] = y
+                v = s.T['arm' + sd]
     def blur(s, X, sg):
         w = int(math.ceil(sg * 3)); g = np.exp(-.5 * (np.arange(-w, w + 1) / sg) ** 2); g /= g.sum(); return np.stack([np.convolve(np.pad(X[:, i], w, mode='wrap' if s.loop else 'edge'), g, 'valid') for i in range(X.shape[1])], 1)
     def more(s, k):

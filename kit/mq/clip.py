@@ -16,7 +16,7 @@ import bpy, sys, os, json, math, pickle
 import numpy as np
 from mathutils import Vector, Quaternion, Matrix
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
-from mq import motion, sleeve, soft, yield_, steady, library, hands, prop, fall, armfacts, lies, mantle, slip
+from mq import motion, sleeve, soft, yield_, steady, library, hands, prop, fall, armfacts, lies, mantle, slip, hems
 from mq.motion import set_world, rest_dir, reset, rot
 
 arm = bpy.data.objects['rig']; P = arm.pose.bones; B = arm.data.bones; RIGI = None
@@ -727,6 +727,7 @@ def contact_locks(c, f):
 ARMS = [nm + b for nm, _ in SIDES.values() for b in ('Shoulder', 'UpperArm', 'LowerArm', 'Hand')]; LOCKS = {}; REC = []; SIZE = []; prevq = {}; CYCLE = [0]; RUN = {}
 def solve_pass(c, conf):
     """Where the arms and hands need help, worked out over the whole clip: every frame says what it lacks, the slowest curve that gives it is laid over them, and they are asked again."""
+    if getattr(c, 'take', None) and not c.held and not any(m[0] == 'hit' for m in c.marks): c.take.unhurried()
     CURVE.clear(); LOCKS.clear(); c.soft = {}; d = solve_hips(c); n = c.frames + (0 if c.loop else 1); pad = conf.get('arm_pad', .004)
     if d > .004: print(f'NOTE {c.name}: the hips are up to {d * 1000:.0f} mm too high for the legs to reach their plants (lowered by the solve): key root.z lower or shorten the step')
     for i in range(5):
@@ -782,7 +783,7 @@ def bake(c, conf, springs=True, data=None):
             w = (j + 1) / (K + 1); r = REC[len(REC) - K + j]
             for b, (q, l) in r.items():
                 if b.startswith(('hair', 'sleeve', 'skirt', 'tail_')) or b.endswith(soft.SUF): q0 = REC[0][b][0]; r[b] = (q.slerp(q0 if q.dot(q0) >= 0 else -q0, w), l.lerp(REC[0][b][1], w))
-    if not lent: steady_chains(c, HIPS, UPS, ('skirt', 'tail_')); springs and sp.hair(HIPS, 1 / c.fps / sub); steady_chains(c, HIPS, UPS, ('hair',))
+    if not lent: steady_chains(c, HIPS, UPS, ('skirt', 'tail_')); hems.over(NS, c, REC, SIZE); springs and sp.hair(HIPS, 1 / c.fps / sub); steady_chains(c, HIPS, UPS, ('hair',))
     if springs: yield_.bake(NS, c, REC, SIZE, MS, SLV.names if SLV.on else None, len(MS) - n)
     if os.environ.get('MQ_LEND') and springs and not lent: Lent.keep(os.environ['MQ_LEND'])
     if SLV.on: RUN[name] = dict(Ms=np.array(MS)[:, :, :3], pre=len(MS) - n)      # the sleeves are laid apart from all this, once everything they hang from and rest on is known (fall.py)
