@@ -16,7 +16,7 @@ import bpy, sys, os, json, math, pickle
 import numpy as np
 from mathutils import Vector, Quaternion, Matrix
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
-from mq import motion, sleeve, soft, yield_, steady, library, hands, prop, fall, armfacts, lies, mantle, slip
+from mq import motion, sleeve, soft, yield_, steady, library, hands, prop, fall, armfacts, lies, mantle, slip, hems, crossed
 from mq.motion import set_world, rest_dir, reset, rot
 
 arm = bpy.data.objects['rig']; P = arm.pose.bones; B = arm.data.bones; RIGI = None
@@ -141,7 +141,7 @@ def build_colliders():
     every part that moves with it (skin, kosode, obi, skirt); above the hips worn cloth counts up to SLACK off the skin (a looser
     flap gives way to an arm). Capsules for the legs and arms from their skin."""
     from mathutils.bvhtree import BVHTree
-    info = json.load(open(WS + '/out/rig.json')); cls = info['classes']; acc = {}; F_ = {}                            # F_[bone] = {'tight': faces, 'loose': faces}
+    info = json.load(open(WS + '/out/rig.json')); cls = info['classes']; acc = {}; F_ = {}; big = info.get('wide') or ()      # (a big bow on her back is solid: arms go round it)  # F_[bone] = {'tight': faces, 'loose': faces}
     torso = {'hips', 'spine', 'chest', 'upperChest', 'neck'}
     for o in bpy.data.objects:
         if o.type != 'MESH' or o.get('face_mode') == 'swap': continue
@@ -161,7 +161,7 @@ def build_colliders():
         V = [tuple(v.co) for v in o.data.vertices]
         for p in o.data.polygons:
             for b in {own[i] for i in p.vertices if i in own}:
-                if b in torso or b == 'head': F_.setdefault(b, {}).setdefault('loose' if c in ('cloth', 'band') and b != 'hips' and not hard else 'tight', []).append([V[i] for i in p.vertices])
+                if b in torso or b == 'head': F_.setdefault(b, {}).setdefault('loose' if c in ('cloth', 'band') and b != 'hips' and not hard and o.name not in big else 'tight', []).append([V[i] for i in p.vertices])
     def cast(polys, Mi, zs, ths):
         """The outermost surface round a bone's axis: rays from outside, one a height and angle."""
         if not polys: return np.full((len(zs), len(ths)), np.nan)
@@ -234,18 +234,18 @@ def set_limb(kind, sd, d, bend, twist=0., hinge=None):
         l0 = rest_dir(arm, lo); hl = (h0 - l0 * h0.dot(l0)).normalized(); set_world(arm, lo, frame_map(l0, hl, Quaternion(hinge, math.radians(bend)) @ d, hinge)); upd(); return
     P[lo].rotation_quaternion = Quaternion((1, 0, 0, 0)); rot(arm, lo, tuple(h0), bend); upd()
 
-def ik2(S, T, a, b, pole):
-    D = T - S; L = a + b; ds = .03 * L; dist = D.length; u = D.normalized()
+def ik2(S, T, a, b, pole, soft=.03):
+    D = T - S; L = a + b; ds = soft * L; dist = D.length; u = D.normalized()
     if dist > L - ds: dist = L - ds * math.exp(-(dist - L + ds) / ds)         # soft at full reach: the knee of a nearly straight leg turns ever faster the straighter it is, and pops
     w = (pole - u * pole.dot(u)); w = w.normalized() if w.length > 1e-6 else Vector((0, 0, 1))
     ca = max(-1, min(1, (a * a + dist * dist - b * b) / (2 * a * dist + 1e-9))); E = S + u * a * ca + w * a * math.sqrt(max(0, 1 - ca * ca))
     T2 = S + u * dist; return E, T2
 
-def solve_limb_ik(kind, sd, T, pole, axis=None):
+def solve_limb_ik(kind, sd, T, pole, axis=None, soft=.03):
     nm, s = SIDES[sd]; up = nm + ('UpperArm' if kind == 'arm' else 'UpperLeg'); a, b = REST[('alen' if kind == 'arm' else 'llen') + sd]
     S = wpos(up)
     if axis is not None: u_ = (T - S).normalized(); ax = (axis - u_ * axis.dot(u_)).normalized(); pole = u_.cross(ax)      # the hinge itself is given (a clip's): the limb bends about it, nothing flips however it points
-    E, T2 = ik2(S, T, a, b, pole); d1 = (E - S).normalized(); dl = (T2 - E).normalized()
+    E, T2 = ik2(S, T, a, b, pole, soft); d1 = (E - S).normalized(); dl = (T2 - E).normalized()
     bend = math.degrees(math.atan2(d1.cross(dl).length, d1.dot(dl)))
     wp = pole - d1 * pole.dot(d1); h1 = d1.cross(-wp)                    # the hinge from the pole: steady even with the limb straight
     if axis is not None: h1 = d1.cross(dl) if d1.cross(dl).length > 1e-4 else ax; h1 = h1 if h1.dot(ax) >= 0 else -h1
@@ -278,11 +278,12 @@ def arm_points(sd, tips=False):
     if tips and not HANDS.get(sd): pts += [(wpos(nm + f + g, 'tail'), .005) for f in ('Index', 'Middle', 'Little') for g in ('Intermediate', 'Distal') if nm + f + g in P] + [(wpos(nm + 'Thumb' + g, 'tail'), .009) for g in ('Proximal', 'Distal') if nm + 'Thumb' + g in P]      # a hand hanging at her side curls into her skirt
     return pts
 
+BOW = []
 def arm_pen(sd, pad, tips=False):
     worst = 0.
     for p, r in arm_points(sd, tips):
         pen, _ = hull_pen(p, pressed=True); worst = max(worst, pen + r + pad)
-    return worst
+    return max(worst, BOW[0].pen(sd) + .002) if BOW else worst
 
 # Contacts. No frame decides anything by itself: where arm or hand would be inside her, a slow curve over the whole clip moves it (Gleicher's motion displacement maps: a correction may not be faster than
 # what it corrects). A curve cannot fit every frame to the millimetre, and need not: a millimetre in cloth nobody sees, a hand that jumps one everybody.
@@ -307,7 +308,7 @@ def need_arm(sd, out, fwd, twist, bend, pad, put, tips=False):
     put(out, fwd)
     if arm_pen(sd, pad, tips) <= 0: return 0., 0.
     sg = 1 if fwd - REST['arm' + sd][1] >= 0 else -1; best = None            # push the way the arm already swings: never flips front to back
-    for do, df in ((1, 0), (.8, sg * .6), (.4, sg * .9), (0, sg)):
+    for do, df in ((1, 0), (.8, sg * .6), (.4, sg * .9), (0, sg)) + (((.8, .6), (.4, .9), (0, 1)) if BOW and sg < 0 else ()):      # (back into a bow behind her: less far back)
         lo, hi = 0., None
         for r in (4., 9., 16., 25., 38.):
             put(out + do * r, fwd + df * r)
@@ -354,7 +355,7 @@ def hand_to(c, sd, t, v, pad, ask, aim=None):
             NEED.setdefault(k, {})[int(round(t))] = tuple(delta(ref).inverted() @ (T0 - T) * min(1., w * 1.5))
         ke = ('elbow', sd); a = curve(c, ke, t); ln = (T - S0).normalized(); a = float(a[0]) if a is not None else 0.
         def swing(x):
-            solve_limb_ik('arm', sd, T, Quaternion(ln, math.radians(x)) @ pole)      # the target was already moved out of the body and head
+            solve_limb_ik('arm', sd, T, Quaternion(ln, math.radians(x)) @ pole, soft=.14 if aim else .03)      # (a played clip's touch may lie further off than a short arm reaches, and the elbow snap as it comes back within reach) the target was already moved out of the body and head
             if w < 1:                                                # on the way there and back: between the keyed and the solved arm, rotation by rotation (the two define the elbow's hinge differently: a blended target would snap the roll)
                 for b, q0 in zip(('UpperArm', 'LowerArm'), fk): q1 = delta(nm + b); fk_ = q0.slerp(q1 if q0.dot(q1) >= 0 else -q1, w); set_world(arm, nm + b, fk_); upd()
             return max(hull_pen(q, pressed=True)[0] + r + pad for q, r in arm_points(sd)[1:5]) if ask else 0.
@@ -786,7 +787,7 @@ def bake(c, conf, springs=True, data=None):
             w = (j + 1) / (K + 1); r = REC[len(REC) - K + j]
             for b, (q, l) in r.items():
                 if b.startswith(('hair', 'sleeve', 'skirt', 'tail_')) or b.endswith(soft.SUF): q0 = REC[0][b][0]; r[b] = (q.slerp(q0 if q.dot(q0) >= 0 else -q0, w), l.lerp(REC[0][b][1], w))
-    if not lent: steady_chains(c, HIPS, UPS, ('skirt', 'tail_')); springs and sp.hair(HIPS, 1 / c.fps / sub); steady_chains(c, HIPS, UPS, ('hair',))
+    if not lent: steady_chains(c, HIPS, UPS, ('skirt', 'tail_')); hems.over(NS, c, REC, SIZE); springs and sp.hair(HIPS, 1 / c.fps / sub); steady_chains(c, HIPS, UPS, ('hair',))
     if springs: yield_.bake(NS, c, REC, SIZE, MS, SLV.names if SLV.on else None, len(MS) - n)
     if os.environ.get('MQ_LEND') and springs and not lent: Lent.keep(os.environ['MQ_LEND'])
     if SLV.on: RUN[name] = dict(Ms=np.array(MS)[:, :, :3], pre=len(MS) - n)      # the sleeves are laid apart from all this, once everything they hang from and rest on is known (fall.py)
@@ -880,7 +881,7 @@ def load_clips(ws):
     import glob
     from mq import moves, adjust; adjust.BODY = BODY
     env = {'Clip': Clip, 'math': math, 'BODY': BODY}; moves.WS = ws; moves.Clip, moves.BODY, moves.chan, moves.ankle_up = Clip, BODY, chan, lambda pitch: sole_at('L', (0, 0), 0., pitch).z; env['moves'] = moves
-    measure_fold(moves)
+    BOW[:] = [crossed.Bow(NS, moves._fat(moves._k()))] if RIGI.get('wide') else []; measure_fold(moves)
     for f in [ws + '/clips.py'] + sorted(glob.glob(ws + '/clips/*.py')):
         if os.path.exists(f): exec(compile(open(f).read(), os.path.basename(f), 'exec'), env)
     return env
