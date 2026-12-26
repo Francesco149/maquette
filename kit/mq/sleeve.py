@@ -64,13 +64,13 @@ def wide(V, a0, el, wr, rad):
     a0, el, wr = (np.array(p, float) for p in (a0, el, wr)); La, Lb = np.linalg.norm(el - a0), np.linalg.norm(wr - el); u = np.linspace(0, (La + Lb) * 1.08, 220)[:, None]; AX = np.where(u <= La, a0 + (el - a0) * u / La, el + (wr - el) * (u - La) / Lb)
     d = np.linalg.norm(V[:, None] - AX[None], axis=2); j = d.argmin(1); below = V[:, 2] < AX[j, 2]; depth = np.percentile(d.min(1)[below], 95) if below.sum() > 8 else 0.; return bool(depth >= max(2.6 * rad, .05))
 
-def plain(X, F, d, far, tuck):
+def plain(X, F, d, far, tuck, shut=False):
     """Which faces' lining is painted like the cloth, so that no tuck shows a wrong colour: deep inside by the shoulder, and the wall in front down past the crook, where a sharp elbow folds it inside out. That wall's inside
-    looks away from whoever looks into the sleeve. d: how far down each point is, of far."""
+    looks away from whoever looks into the sleeve. d: how far down each point is, of far. shut: its cuff lies round the wrist: nobody looks into it at all, but for the cuff's own rim."""
     t = np.clip(d / far, 0, 1); r = (t * 11.99).astype(int); mid = np.bincount(r, X[:, 1], 12) / np.maximum(np.bincount(r, minlength=12), 1); f = [list(q) for q in F]
-    return np.array([t[q].mean() < DEEP or (t[q].mean() < tuck and X[q, 1].mean() < mid[r[q]].mean()) for q in f], bool)
+    return np.array([t[q].mean() < (.86 if shut else DEEP) or (t[q].mean() < tuck and X[q, 1].mean() < mid[r[q]].mean()) for q in f], bool)
 
-def prepare(V, F, UV, inner, top, shell=0):
+def prepare(V, F, UV, inner, top, shell=0, shut=False):
     """(V, F, UV, n, the points held, is it a tube with an armhole): the sleeve made ready to move. inner[i]: face i is lining; UV: per face, per corner; top: where the shoulder is; shell: geom.sleeve's count, 0 for a
     sleeve modelled some other way. Out: vertices 0..n-1 the cloth, n..2n-1 its lining."""
     oF = [list(f) for f, i in zip(F, inner) if not i and (not shell or max(f) < shell)]; oU = [[np.array(x, float) for x in u] for f, u, i in zip(F, UV, inner) if not i and (not shell or max(f) < shell)]
@@ -103,7 +103,7 @@ def prepare(V, F, UV, inner, top, shell=0):
     if lU is None: lU = oU
     if arm:                                                            # deep inside, by the shoulder, nobody sees the lining, but cloth tucks hardest there: it gets the cloth's own paint, so no tuck shows a wrong colour
         from scipy.sparse.csgraph import dijkstra
-        d = dijkstra(graph(X, oF)[2], directed=False, indices=arm).min(0); far = np.percentile(d[np.isfinite(d)], 98); lU = [u if p else l for p, u, l in zip(plain(X, oF, np.where(np.isfinite(d), d, far), far, TUCK), oU, lU)]
+        d = dijkstra(graph(X, oF)[2], directed=False, indices=arm).min(0); far = np.percentile(d[np.isfinite(d)], 98); lU = [u if p else l for p, u, l in zip(plain(X, oF, np.where(np.isfinite(d), d, far), far, TUCK, shut), oU, lU)]
     G = [f[:1] + f[:0:-1] for f in oF]; gU = [[u[0]] + u[:0:-1] for u in lU]; Fn = oF + [[i + n for i in f] for f in G]; Un = oU + gU; at = {}
     for f, u, lu in zip(oF, oU, lU):
         for i in range(len(f)): at[(f[i], f[(i + 1) % len(f)])] = (u[i], u[(i + 1) % len(f)], lu[i], lu[(i + 1) % len(f)])
