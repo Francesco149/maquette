@@ -161,17 +161,21 @@ def lining(cages, items, bones):
     for key in cages:
         obs = items[key]['ob']
         # Separate linings have a coarser mesh. After fitting the shell,
-        # bring proud vertices inside it, without shortening an open edge.
+        # bring proud vertices inside it, including the corners by the binding.
         for n, o in obs.items():
             if not n.endswith('_lining') or n[:-7] not in obs: continue
             shell = obs[n[:-7]]
             tree = fit.tree(fit.xyz(shell), [f.vertices[:] for f in shell.data.polygons])
-            x = fit.xyz(o); near, _, d = fit.closest(tree, x, .024)
+            x = fit.xyz(o); near, _, d = fit.closest(tree, x, .036)
             radial = x - bones['chest'][0]; radial[:, 2] = 0
             radial /= np.linalg.norm(radial, axis=1)[:, None] + 1e-8
-            gap = np.where(np.isnan(d), 0, np.clip(.007 + d, 0, .018))
+            gap = np.where(np.isnan(d), 0, np.clip(.011 + d, 0, .031))
             delta = -gap[:, None] * radial
             # At an open edge the closest point runs back up the shell.
             # Seat that corner above the binding too, not only further in.
             delta[:, 2] = np.minimum(gap, np.maximum(0., near[:, 2] - x[:, 2]) * 1.5)
+            # At the bottom the lining must stop inside the binding.
+            height = np.ptp(x[:, 2])
+            bottom = np.clip(1 - (x[:, 2] - x[:, 2].min()) / max(.001, .24 * height), 0., 1.)
+            delta[:, 2] += bottom * min(.014, .08 * height)
             cut.through(o, lambda p: p + delta)
