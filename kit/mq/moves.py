@@ -291,11 +291,12 @@ def _trunk_mesh():
         def bone(b): b = C.soft.carrier(b, inf); return bones.index('hips' if b.startswith('skirt') else b) if b.startswith('skirt') or b in bones else -1
         for o in C.bpy.data.objects:
             if o.type != 'MESH' or o.get('face_mode') == 'swap' or C.RIGI['classes'].get(o.name) in ('hair', 'head', 'shoe', 'held') or not (min(b[0] for b in o.bound_box) < -.02 and max(b[0] for b in o.bound_box) > .02) and o.name not in wide: continue
-            of = {g.index: bone(g.name) for g in o.vertex_groups}; own = {}
+            of = {g.index: bone(g.name) for g in o.vertex_groups}; own = {}; was = C.slip.owners(o)      # (cloth of a slipped edge as it hung before: slip.py)
             for v in o.data.vertices:
                 w = [0.] * 6; q = 0.
                 for g in v.groups:
-                    if of.get(g.group, -1) >= 0: w[of[g.group]] += g.weight
+                    j = of.get(g.group, -1); j = bone(was[v.index]) if j < 0 and was and was[v.index] and 'Slip' in o.vertex_groups[g.group].name else j
+                    if j >= 0: w[j] += g.weight
                     else: q += g.weight
                 if sum(w) > max(q, 1e-6): own[v.index] = len(X); X.append(tuple(v.co)); Wt.append([x / sum(w) for x in w])
             (G if o.name in wide else F).extend(tuple(own[i] for i in q.vertices) for q in o.data.polygons if all(i in own for i in q.vertices))

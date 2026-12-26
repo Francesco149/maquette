@@ -16,7 +16,7 @@ import bpy, sys, os, json, math, pickle
 import numpy as np
 from mathutils import Vector, Quaternion, Matrix
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
-from mq import motion, sleeve, soft, yield_, steady, library, hands, prop, fall, armfacts, lies, mantle
+from mq import motion, sleeve, soft, yield_, steady, library, hands, prop, fall, armfacts, lies, mantle, slip
 from mq.motion import set_world, rest_dir, reset, rot
 
 arm = bpy.data.objects['rig']; P = arm.pose.bones; B = arm.data.bones; RIGI = None
@@ -149,10 +149,10 @@ def build_colliders():
         if c in ('sleeve', 'held') or (c == 'hair') or o.name in mantle.parts(info): continue
         bb = [v[0] for v in o.bound_box]
         if c == 'cloth' and not (min(bb) < -.02 and max(bb) > .02): continue   # a ribbon's tail or a flower at the side gives way to an arm
-        gi = {g.index: g.name for g in o.vertex_groups}; own = {}
+        gi = {g.index: g.name for g in o.vertex_groups}; own = {}; was = slip.owners(o)      # (cloth round a slipped edge is in an arm's way as if it had not slipped: its bones follow that very arm)
         for v in o.data.vertices:
             if not v.groups: continue
-            b = soft.carrier(gi[max(v.groups, key=lambda x: x.weight).group], yield_.parents(info))
+            b = soft.carrier(was[v.index] if was and was[v.index] else gi[max(v.groups, key=lambda x: x.weight).group], yield_.parents(info))
             if c == 'head': b = 'head'
             elif b.startswith('skirt'): b = 'hips'
             elif b not in torso and not (c == 'skin' and ('Leg' in b or 'Arm' in b)): continue
@@ -791,7 +791,7 @@ def bake(c, conf, springs=True, data=None):
         for b, (q, l) in r.items():
             pb = P[b]; q = q if i == 0 or q.dot(prevq.get(b, q)) >= 0 else -q; prevq[b] = q   # one hemisphere: no flips between keys
             pb.rotation_quaternion = q; pb.keyframe_insert('rotation_quaternion', frame=i + 1)
-            if b == 'hips' or b.startswith('sleeve_') or b.endswith(('ElbowHelper', 'KneeHelper', soft.SUF)): pb.location = l; pb.keyframe_insert('location', frame=i + 1)
+            if b == 'hips' or b.startswith('sleeve_') or 'Slip' in b or b.endswith(('ElbowHelper', 'KneeHelper', soft.SUF)): pb.location = l; pb.keyframe_insert('location', frame=i + 1)
     for b in {b for r in SIZE for b in r}:                                 # joints and fingers that swell as they fold
         for i, r in enumerate(SIZE): P[b].scale = r.get(b, (1., 1., 1.)); P[b].keyframe_insert('scale', frame=i + 1)
     REC.clear(); SIZE.clear(); prevq.clear()

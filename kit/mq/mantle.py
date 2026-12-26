@@ -135,7 +135,7 @@ def hands_out(NS, c, info, least=.004):
         for o in bpy.data.objects:
             if o.type == 'MESH' and o.name.startswith('hand') and sum(v.co.x for v in o.data.vertices) * g > 0: V = np.array([v.co for v in o.data.vertices]); k = np.arange(0, len(V), 5); P.append(V[k]); X.append(skinned(V[k], table(o, bi)[k], S))
         if not P: continue
-        P, X = np.vstack(P), np.concatenate(X); U = Under([o for o in bpy.data.objects if left.get(o.name) in ('skirt', 'cloth', 'band')], info, bi, S, P, [seg(b) for b in ('hips', 'spine', 'chest', 'upperChest') if b in bi], near=9.)
+        P, X = np.vstack(P), np.concatenate(X); U = Under([o for o in bpy.data.objects if left.get(o.name) in ('skirt', 'cloth', 'band')], info, bi, S, P, [seg(b) for b in ('hips', 'spine', 'chest', 'upperChest') if b in bi], near=9., but='Slip')      # (cloth of a slipped edge goes with this very arm: it would drive it on and on)
         U.L = [L for L in U.L if np.ptp(L['V'][:, 0]) > .1]; D = np.zeros((X.shape[1], 3))
         for L in U.L:
             L['off'][:] = .002
@@ -173,8 +173,8 @@ def spread(V, F, step=.007):
     return np.array(T), np.array(G)
 
 class Under:
-    """What lies under it: skin and each garment for itself, only what comes near, as it is in every frame. side: how far off each point sat at rest."""
-    def __init__(s, objs, info, bi, S, P, lines, near=.12):
+    """What lies under it: skin and each garment for itself, only what comes near, as it is in every frame. side: how far off each point sat at rest. but: not the cloth that bones of this name carry."""
+    def __init__(s, objs, info, bi, S, P, lines, near=.12, but=''):
         from scipy.spatial import cKDTree
         mine = parts(info); cls = info['classes']; kinds = info.get('kinds') or {}; s.L = []; kd = cKDTree(P)
         for o in objs:
@@ -182,6 +182,8 @@ class Under:
             if o.type != 'MESH' or o.name in mine or c not in ('skin', 'cloth', 'sleeve', 'band', 'skirt') or o.name.startswith('hand') or kinds.get(o.name, '').split(':')[0] in ('on', 'over', 'span', 'tail') or o.get('face_mode') == 'swap': continue
             V = np.array([v.co for v in o.data.vertices]); Q = o.data.polygons[int(o.get('lined', 0)):]; F = np.array([(p.vertices[0], p.vertices[i], p.vertices[i + 1]) for p in Q for i in range(1, len(p.vertices) - 1)], int).reshape(-1, 3)
             F = F[(kd.query(V)[0] < near)[F].any(1)]
+            if but and (k := [i for b, i in bi.items() if but in b]): F = F[~(table(o, bi)[:, k].sum(1) > .15)[F].any(1)]
+            if not len(F): continue
             m = V[F].mean(1); k = np.stack([((m - a - np.clip((m - a) @ (e - a) / ((e - a) @ (e - a)), 0, 1)[:, None] * (e - a)) ** 2).sum(1) for a, e in lines], 1).argmin(1); a, e = (np.array([x[i] for x in lines])[k] for i in (0, 1)); d = e - a; q = m - a - np.clip(((m - a) * d).sum(1) / (d * d).sum(1), 0, 1)[:, None] * d; F = F[(nrm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])) * nrm(q)).sum(1) > .35]      # the outside only: a lining, a hem turned in or the rim of an armhole would push the wrong way
             if len(F) < 8: continue
             u, G = np.unique(F, return_inverse=True); T, g = spread(V[u], G.reshape(-1, 3)); tb = table(o, bi)[u]; X = skinned(V[u], tb, S); G = G.reshape(-1, 3); m = np.zeros((len(u), 3)); fn = nrm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])); [np.add.at(m, G[:, i], fn) for i in range(3)]; m = nrm(m)

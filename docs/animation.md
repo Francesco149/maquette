@@ -56,6 +56,14 @@ A long thin lock pushed off her clothes point by point goes into a bow on one si
 and from the ribbon near its end on it is one solid thing with one bone. `wear.py` lays cords last, over all she has on; `rig.py` gives them bones of about 55 thousandths of her height, up to nine and one for the end; in a clip it hangs plumb whatever her head does, and is kept off what lies under it as seen
 from outside: the nearest surface alone does not know the right side of a bow. A curtain of hair goes over a tail as one soft hill, all its locks the same way. Where a tail is long and curls up beside her hair, a cage in the look gives it a place of its own: `"cage": {"tail/NAME": {"chest": {"front": 20}}}`.
 
+## A garment slipped off one shoulder
+
+Its armhole lies a third of the way down the upper arm. Sewn to collarbone and trunk like any other it stands still while the arm swings, and with a hand on her hip the arm leaves it over the edge. `kit/mq/slip.py` finds such a side by itself (the top of the armhole more than
+a fifth of the way to the elbow) and hangs the cloth round that edge on 18 bones (`leftSlip1Helper` ..), most of them along the edge. They follow from the pose, like the elbow's helpers: with the trunk and with the edge's own place on the arm, each by its share, turned where the arm points and never rolled with it.
+Then each comes out of what lies under the garment (some 220 points of skin, breast and inner clothes, posed with her): between her back and an arm swung forward the straight way is through her. The sleeve is sewn to the same weights. An arm keeps clear of the garment as if it had not slipped: cloth that follows an arm must not push it.
+
+Any wide sleeve, slipped or not, whose edge lies within 15 mm of an armhole all along is laid just under that armhole's edge, and every corner of the armhole gets a point of the sleeve's edge: fitted to her figure one by one the two had left a few millimetres of skin between them.
+
 ## Soft parts
 
 Bust, seat, thighs and belly each get one bone: a bust always, by its size (`soft.amount`; `bust=0` for none), the others if a character asks for them (`RIG = dict(soft=dict(seat=.7))`). A weight on a spring at its tip lags, overshoots once or twice and dies down; how fast depends on the size of the part.
