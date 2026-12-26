@@ -181,8 +181,11 @@ def main(crown=False):
         if abs(k - 1) > .005: [C.through(o, lambda Q: mid(Q, k)) for o in i['ob'].values()]
         z = L.get('size', {}).get(f"{i['slot']}/{i['name']}", 1.)
         if i['slot'] == 'hat' and abs(z - 1) > .005:                      # round the skull's middle, stiff pieces and all; what of it lies on her neck stays
+            # A small hat sits higher. Shrinking it straight into her skull
+            # used to leave most of the crown inside her hair.
+            perch = 1.36 * skull.r[3] * max(0., 1 - z)
             for o in i['ob'].values():
-                if K.xyz(o)[:, 2].mean() > f['chin']: C.through(o, lambda Q: (Q - skull.c) * z + skull.c)
+                if K.xyz(o)[:, 2].mean() > f['chin']: C.through(o, lambda Q: (Q - skull.c) * z + skull.c + [0, 0, perch])
             note.append(f"{i['name']} {z:g} times as large")
     if bare_:                                                            # hair lies outside the skull, whichever head it was made on: this gives every head its round
         for i in of('hair', 'hair_top', 'hair_ornament'):
@@ -355,6 +358,7 @@ def main(crown=False):
                 old = X(i); V, Q, k = [], [], 0; [(V.append(old[n]), Q.extend([[v + k for v in p.vertices] for p in i['ob'][n].data.polygons]), k := k + len(old[n])) for n in ns]; V = np.vstack(V); W, w = OV.seat(V, Q, T_); new = dict(old); k = 0
                 for n in ns: new[n] = W[k:k + len(old[n])]; k += len(old[n])
                 set_(i, new, old); note.append(f"{i['name']}{sd} seated in her hair, {w * 1000:.0f} mm") if w > .003 else None
+    if auto: SH.lining(auto, IT, B1)
     # colours: her skin is the face's, the scalp the hair's
     if face and L.get('face'): VS.wash(face['ob'], f, vis, main_colour([face['ob'][f['part']]]))
     base = main_colour([F.ob['body']]); hair_ = [o for i in of('hair') for o in i['ob'].values()]; skin = rgb(L['skin']) if L.get('skin') else main_colour([face['ob'][f['part']]]) if face else base; reskin([F.ob[n] for n in F.info['parts']], base, skin)

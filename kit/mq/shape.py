@@ -20,8 +20,10 @@ SIZE = dict(size=(1., .78, 1.28, 'size about the base of each ear'))
 def controls(slot, parts):
     """Offer sleeve and skirt moves only when the piece has them."""
     if slot == 'hair': return HAIR
+    if slot == 'hat': return dict(tilt=(0., -7., 7., 'roll on the head in degrees; positive lowers her left side'))
     if slot == 'ears': return SIZE
     if slot == 'shoes': return dict(sole=(1., .8, 1.4, 'sole thickness below the foot'))
+    if slot == 'nails': return dict(length=(1., .8, 1.48, 'length along each fingertip, from its cuticle'))
     if slot == 'socks': return dict(height=(1., .8, 1.18, 'height above the ankle'))
     if slot == 'tail': return dict(length=(1., .72, 1.05, 'scale from the root, fluff included'))
     if slot in ('hair_ornament', 'ears_worn'): return dict(size=(1., .8, 1.24, 'size about the place of attachment'))
@@ -77,6 +79,24 @@ def apply(spec, items, frame, face):
                 scale = v.get('length', v.get('size'))
                 for o in side: cut.through(o, lambda p: base + (p - base) * scale)
             continue
+        if slot == 'hat':
+            angle = math.radians(v['tilt']); co, si = math.cos(angle), math.sin(angle)
+            turn = np.array([[co, 0, -si], [0, 1, 0], [si, 0, co]])
+            c = frame.skull.c
+            for o in obs.values():
+                if fit.xyz(o)[:, 2].mean() > face['chin']: cut.through(o, lambda p: (p - c) @ turn + c)
+            continue
+        if slot == 'nails':
+            # Nail names are free. Use the closest fingertip, not a global axis.
+            fingers = [np.array(q[-2:]) for hand in frame.info['hands'].values() for q in hand.values()]
+            if not fingers: raise ValueError(f'{key}: no fingertips on this frame')
+            for o in obs.values():
+                x = fit.xyz(o)
+                joint, tip = min(fingers, key=lambda f: np.linalg.norm(f[1] - x.mean(0)))
+                axis = (tip - joint) / np.linalg.norm(tip - joint)
+                start = (x @ axis).min()
+                cut.through(o, lambda p: p + np.outer(p @ axis - start, axis * (v['length'] - 1)))
+            continue
         if slot in ('shoes', 'socks'):
             level = (frame.skin.V[:, 2].min() + .003 if slot == 'shoes' else
                      min(frame.bones[s + 'Foot'][0][2] for s in ('left', 'right')))
@@ -99,11 +119,16 @@ def apply(spec, items, frame, face):
                     if i is item or i['slot'] == 'hair_top':
                         for o in i['ob'].values():
                             cut.through(o, lambda p: p * [-1, 1, 1]); o.data.flip_normals()
-            h = face['H']; chin = face['chin']; fall = max(.5 * h, chin - min(fit.xyz(o)[:, 2].min() for o in obs.values()))
+            h = face['H']; drop = face['chin'] - min(fit.xyz(o)[:, 2].min() for o in obs.values())
+            fall = max(.5 * h, drop)
             grow = 1000 * (1 - v.get('length', 1)); width = v.get('volume', 1) - 1
             for name, gain in [('crown', .46), ('eyes', .38), ('jaw', .65), ('tips', .68)]:
                 w = 1 + width * gain + (.16 * v.get('tips', 0) if name == 'tips' else 0)
                 c[name] = dict(wide=w, deep=1 + .65 * (w - 1))
+            # Crops end at the jaw, above the lowest cage row.
+            if 'tips' in v:
+                crop = max(0., 1 - drop / (.28 * h))
+                c['jaw']['wide'] += .13 * min(crop, 1.) * v['tips']
             c['jaw']['up'] = grow * h * .65; c['tips']['up'] = grow * (fall + .65 * h)
             c['eyes.front'] = dict(up=-185 * h * v.get('bangs', 0))
         else:
@@ -128,3 +153,25 @@ def apply(spec, items, frame, face):
                         c[k + '.' + side] = dict(side=x, front=-y, up=z)
         if c and any(k != 'reverse' for k in v): cages[key] = c
     return cages
+
+
+def lining(cages, items, bones):
+    import numpy as np
+    from mq import cut, fit
+    for key in cages:
+        obs = items[key]['ob']
+        # Separate linings have a coarser mesh. After fitting the shell,
+        # bring proud vertices inside it, without shortening an open edge.
+        for n, o in obs.items():
+            if not n.endswith('_lining') or n[:-7] not in obs: continue
+            shell = obs[n[:-7]]
+            tree = fit.tree(fit.xyz(shell), [f.vertices[:] for f in shell.data.polygons])
+            x = fit.xyz(o); near, _, d = fit.closest(tree, x, .024)
+            radial = x - bones['chest'][0]; radial[:, 2] = 0
+            radial /= np.linalg.norm(radial, axis=1)[:, None] + 1e-8
+            gap = np.where(np.isnan(d), 0, np.clip(.007 + d, 0, .018))
+            delta = -gap[:, None] * radial
+            # At an open edge the closest point runs back up the shell.
+            # Seat that corner above the binding too, not only further in.
+            delta[:, 2] = np.minimum(gap, np.maximum(0., near[:, 2] - x[:, 2]) * 1.5)
+            cut.through(o, lambda p: p + delta)
